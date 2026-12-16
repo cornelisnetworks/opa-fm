@@ -1,6 +1,7 @@
 /* BEGIN_ICS_COPYRIGHT7 ****************************************
 
 Copyright (c) 2015-2020, Intel Corporation
+Copyright (c) 2021-2026, Cornelis Networks
 
 Redistribution and use in source and binary forms, with or without
 modification, are permitted provided that the following conditions are met:
@@ -10,7 +11,7 @@ modification, are permitted provided that the following conditions are met:
     * Redistributions in binary form must reproduce the above copyright
       notice, this list of conditions and the following disclaimer in the
       documentation and/or other materials provided with the distribution.
-    * Neither the name of Intel Corporation nor the names of its contributors
+    * Neither the name of Cornelis Networks nor the names of its contributors
       may be used to endorse or promote products derived from this software
       without specific prior written permission.
 
@@ -95,9 +96,12 @@ Status_t
 sm_AdaptiveRoutingSwitchUpdate(ParallelSweepContext_t *psc, SmMaiHandle_t *fd, Topology_t* topop, Node_t* switchp) 
 {
 	Status_t 	status = VSTATUS_OK;
-	STL_LID	dlid;
+	SmpAddr_t addr;
 	
 	if (!sm_adaptiveRouting.enable || !switchp->arSupport) return VSTATUS_OK;
+
+       if (switchp->switchInfo.CapabilityMask.s.IsFineGrainedSupported)
+               return VSTATUS_OK;
 
 	if (!switchp->initPorts.nset_m &&
 		!switchp->arChange &&
@@ -119,7 +123,9 @@ sm_AdaptiveRoutingSwitchUpdate(ParallelSweepContext_t *psc, SmMaiHandle_t *fd, T
 	}
 
 	Port_t *portp = sm_get_port(switchp, 0);
-	dlid = portp->portData->lid;
+
+	if (!sm_valid_port(portp))
+		return VSTATUS_NODEV;
 
 	// Update the port group table. By definition, this will never take more 
 	// than two MADs, so we send the first half and, if needed, send the rest.
@@ -144,7 +150,7 @@ sm_AdaptiveRoutingSwitchUpdate(ParallelSweepContext_t *psc, SmMaiHandle_t *fd, T
 		// AMOD = NNNN NNNN PP 00 0000 0000 00AB BBBB
 		// AMOD = # blocks  00 ------------ --00 0000
 		amod = blocks<<24;
-		SmpAddr_t addr = SMP_ADDR_CREATE_LR(sm_lid, dlid);
+		smp_addr_set_stl_lr(topop, sm_lid, portp->portData->lid, portp, &addr);
 		
 		psc_unlock(psc);
 		status = SM_Set_PortGroup(fd, amod, &addr,
@@ -190,7 +196,9 @@ sm_AdaptiveRoutingSwitchUpdate(ParallelSweepContext_t *psc, SmMaiHandle_t *fd, T
 		STL_LID		currentLid;
 		uint16_t	currentSet, numBlocks;
 		uint32_t	amod;
-		SmpAddr_t	addr = SMP_ADDR_CREATE_LR(sm_lid, dlid);
+
+		smp_addr_set_stl_lr(topop, sm_lid, portp->portData->lid, portp, &addr);
+
 		const uint16_t  lids_per_mad = sm_config.lft_multi_block * MAX_LFT_ELEMENTS_BLOCK;
 		PORT * pgft = sm_Node_get_pgft_wr(switchp);
 		const uint32_t pgftSize = sm_Node_get_pgft_size(switchp);
@@ -247,7 +255,8 @@ sm_AdaptiveRoutingSwitchUpdate(ParallelSweepContext_t *psc, SmMaiHandle_t *fd, T
 		// Set(SwitchInfo) to update PortGroupTop on the target switch
 		// and clear the pause
 		switchp->switchInfo.AdaptiveRouting.s.Pause = 0;
-		SmpAddr_t addr = SMP_ADDR_CREATE_LR(sm_lid, portp->portData->lid);
+
+		smp_addr_set_stl_lr(topop, sm_lid, portp->portData->lid, portp, &addr);
 
 		psc_unlock(psc);
 		status = SM_Set_SwitchInfo(fd, 0, &addr, &switchp->switchInfo, sm_config.mkey);
@@ -266,17 +275,72 @@ sm_AdaptiveRoutingSwitchUpdate(ParallelSweepContext_t *psc, SmMaiHandle_t *fd, T
 	return status;
 }
 
+// Returns non-zero iff a Set(SwitchInfo) is needed to address an AR setting
+// discrepancy between the desired configuration and the current switch state.
 uint8_t
 sm_VerifyAdaptiveRoutingConfig(Node_t *switchp) {
+	if (switchp->switchInfo.CapabilityMask.s.IsFineGrainedSupported) {
+		uint16_t prevPortGroupTop = switchp->switchInfo.PortGroupTop;
+		uint8_t prevEnable = switchp->switchInfo.AdaptiveRouting.s.Enable;
+		uint8_t prevFineGrained = switchp->switchInfo.AdaptiveRouting.s.FineGrained;
+
+		// MGAR (port groups) unsupported — see defensive guard below
+		switchp->switchInfo.PortGroupTop = 0;
+
+		switchp->switchInfo.AdaptiveRouting.s.Enable = sm_adaptiveRouting.enable ? 1 : 0;
+		switchp->switchInfo.AdaptiveRouting.s.FineGrained = sm_adaptiveRouting.fineGrained ? 1 : 0;
+
+		// Defensive guard: part of this function's responsibility is to ensure that
+		// switchInfo does not indicate MGAR on CN5K/CN6K (FGAR-capable) switches.
+		// The primary enforcement is in sm_switch_info.c (_switch_info_worker), which
+		// aborts the sweep with VSTATUS_UNRECOVERABLE before reaching this function
+		// when MGAR is configured on such a switch. This guard is retained as
+		// defense-in-depth to fully satisfy that responsibility within this function.
+		if (!switchp->switchInfo.AdaptiveRouting.s.FineGrained &&
+			switchp->switchInfo.AdaptiveRouting.s.Enable) {
+			switchp->switchInfo.AdaptiveRouting.s.Enable = 0;
+			IB_LOG_WARN_FMT(__func__,
+				"Disabling AR on switch %s guid "FMT_U64
+				" because MGAR is not supported",
+				sm_nodeDescString(switchp), switchp->nodeInfo.NodeGUID);
+		}
+
+		// prev* captures hardware state as of the SM_Get_SwitchInfo call earlier
+		// this sweep (sm_switch_info.c). Comparing against the desired values detects
+		// any drift that needs a Set(SwitchInfo).
+		// PortGroupTop is switch-controlled and may be non-zero on hardware
+		// even when the FM targets 0. A switch that does not persist PortGroupTop=0
+		// across reboots will cause this function to return 1 for that node each
+		// sweep until the Set(SwitchInfo) takes effect — this is bounded to the
+		// individual node and is strictly better than the prior always-return-1 behavior.
+		return (switchp->switchInfo.PortGroupTop != prevPortGroupTop ||
+			switchp->switchInfo.AdaptiveRouting.s.Enable != prevEnable ||
+			switchp->switchInfo.AdaptiveRouting.s.FineGrained != prevFineGrained);
+	} else
 	if (switchp->switchInfo.CapabilityMask.s.IsAdaptiveRoutingSupported) {
-		if (switchp->switchInfo.AdaptiveRouting.s.Enable != sm_adaptiveRouting.enable ||
+		uint8_t targetEnable = sm_adaptiveRouting.enable ? 1 : 0;
+
+		// Make sure that MGAR is not utilized on switches that do not support FGAR
+		// if FGAR is configured
+		if (sm_IsFgarConfigured() && !switchp->switchInfo.CapabilityMask.s.IsFineGrainedSupported) {
+			targetEnable = 0;
+			// Switch was previously using AR, warn that it is being disabled
+			if (switchp->switchInfo.AdaptiveRouting.s.Enable) {
+				IB_LOG_WARN_FMT(__func__,
+					"Disabling AR on switch %s guid "FMT_U64
+					" because FGAR is configured and switch does not support FGAR",
+					sm_nodeDescString(switchp), switchp->nodeInfo.NodeGUID);
+			}
+		}
+
+		if (switchp->switchInfo.AdaptiveRouting.s.Enable != targetEnable ||
 			switchp->switchInfo.AdaptiveRouting.s.Algorithm != sm_adaptiveRouting.algorithm ||
 			switchp->switchInfo.AdaptiveRouting.s.Frequency != sm_adaptiveRouting.arFrequency ||
 			switchp->switchInfo.AdaptiveRouting.s.LostRoutesOnly != sm_adaptiveRouting.lostRouteOnly ||
 			switchp->switchInfo.AdaptiveRouting.s.Threshold != sm_adaptiveRouting.threshold ||
-			(switchp->switchInfo.PortGroupTop && !sm_adaptiveRouting.enable)) {
+			(switchp->switchInfo.PortGroupTop && !targetEnable)) {
 
-			switchp->switchInfo.AdaptiveRouting.s.Enable = sm_adaptiveRouting.enable ? 1 : 0;
+			switchp->switchInfo.AdaptiveRouting.s.Enable = targetEnable;
 			switchp->switchInfo.AdaptiveRouting.s.LostRoutesOnly = sm_adaptiveRouting.lostRouteOnly ? 1 : 0;
 			switchp->switchInfo.AdaptiveRouting.s.Algorithm = sm_adaptiveRouting.algorithm;
 			switchp->switchInfo.AdaptiveRouting.s.Frequency = sm_adaptiveRouting.arFrequency;

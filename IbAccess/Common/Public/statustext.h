@@ -1,6 +1,7 @@
 /* BEGIN_ICS_COPYRIGHT3 ****************************************
 
 Copyright (c) 2015, Intel Corporation
+Copyright (c) 2021-2026, Cornelis Networks
 
 Redistribution and use in source and binary forms, with or without
 modification, are permitted provided that the following conditions are met:
@@ -10,7 +11,7 @@ modification, are permitted provided that the following conditions are met:
     * Redistributions in binary form must reproduce the above copyright
       notice, this list of conditions and the following disclaimer in the
      documentation and/or other materials provided with the distribution.
-    * Neither the name of Intel Corporation nor the names of its contributors
+    * Neither the name of Cornelis Networks nor the names of its contributors
       may be used to endorse or promote products derived from this software
       without specific prior written permission.
 
@@ -43,10 +44,10 @@ extern "C"
 extern const char* FStatusText[];
 extern const char* FCmStatusText[];
 
-/* prefered way to convert FSTATUS to a string */
+/* preferred way to convert FSTATUS to a string */
 IBA_API const char* iba_fstatus_msg(FSTATUS status);
 
-/* depricated macro to convert FSTATUS_MSG to a string */
+/* deprecated macro to convert FSTATUS_MSG to a string */
 /* FCM_WAIT_OBJECT0 == 64, < 74 allows for 0-9 */
 #define FSTATUS_MSG(errcode) \
 	(((GET_MODULE(errcode) == IB_MOD_CM) && (GET_MODERR(errcode) < 74)) ? \

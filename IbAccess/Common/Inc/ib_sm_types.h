@@ -1,6 +1,7 @@
 /* BEGIN_ICS_COPYRIGHT3 ****************************************
 
 Copyright (c) 2015-2017, Intel Corporation
+Copyright (c) 2021-2026, Cornelis Networks
 
 Redistribution and use in source and binary forms, with or without
 modification, are permitted provided that the following conditions are met:
@@ -10,7 +11,7 @@ modification, are permitted provided that the following conditions are met:
     * Redistributions in binary form must reproduce the above copyright
       notice, this list of conditions and the following disclaimer in the
       documentation and/or other materials provided with the distribution.
-    * Neither the name of Intel Corporation nor the names of its contributors
+    * Neither the name of Cornelis Networks nor the names of its contributors
       may be used to endorse or promote products derived from this software
       without specific prior written permission.
 
@@ -177,7 +178,7 @@ typedef enum _IB_LINK_WIDTH {
  */
 typedef enum _IB_LINK_SPEED {
 	IB_LINK_SPEED_NOP		=	0,		/* no change, valid only for enabled */
-	IB_LINK_SPEED_DEFAULT	=	1,		/* 2.5Gbps (SDR) */	/* depricated */
+	IB_LINK_SPEED_DEFAULT	=	1,		/* 2.5Gbps (SDR) */	/* deprecated */
 	IB_LINK_SPEED_2_5G		=	1,		/* 2.5Gbps (SDR) */	/* use this one */
 	IB_LINK_SPEED_5G		=	2,		/* 5.0Gbps (DDR) */
 	IB_LINK_SPEED_10G		=	4,		/* 10.0Gbps (QDR) */
@@ -328,7 +329,7 @@ typedef struct _PORT_INFO {
 		uint8	NeighborMTU:		4;
 		uint8	MasterSMSL:			4;
 #else
-		uint8	MasterSMSL:			4;	/* The adminstrative SL of the master  */
+		uint8	MasterSMSL:			4;	/* The administrative SL of the master  */
 										/* SM that is managing this port. */
 		uint8	NeighborMTU:		4;	/* MTU of neighbor endnode connected  */
 										/* to this port */

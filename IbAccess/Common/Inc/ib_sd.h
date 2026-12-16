@@ -1,6 +1,7 @@
 /* BEGIN_ICS_COPYRIGHT3 ****************************************
 
 Copyright (c) 2015-2020, Intel Corporation
+Copyright (c) 2021-2026, Cornelis Networks
 
 Redistribution and use in source and binary forms, with or without
 modification, are permitted provided that the following conditions are met:
@@ -10,7 +11,7 @@ modification, are permitted provided that the following conditions are met:
     * Redistributions in binary form must reproduce the above copyright
       notice, this list of conditions and the following disclaimer in the
       documentation and/or other materials provided with the distribution.
-    * Neither the name of Intel Corporation nor the names of its contributors
+    * Neither the name of Cornelis Networks nor the names of its contributors
       may be used to endorse or promote products derived from this software
       without specific prior written permission.
 
@@ -33,14 +34,14 @@ OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 #define _IBA_IB_SD_H_
 
 /* IB Subnet Data Interface
- * The subnet data interface provides a simplied interface to the SM/SA and
+ * The subnet data interface provides a simplified interface to the SM/SA and
  * automates queries, sets and deletes for commonly required information
  * from the SM/SA.
  *
  * The subnet data interface automatically handles the following:
  * - retries (client configurable)
  * - timeouts (client configurable)
- * - RMPP response coallessing and inter-record padding
+ * - RMPP response coalescing and inter-record padding
  * - extraction of selected fields from a query to provide a concise response
  * 		to client
  * - multi-tiered queries (get paths to a node, etc)
@@ -343,8 +344,11 @@ typedef enum  _QUERY_INPUT_TYPE
 	InputTypeSourceGid       = 22,
 
 	InputTypeStlBase         = 0x1000,
+	InputTypeStlLidInternal  = (InputTypeStlBase+1),
 	InputTypeDeviceGroup     = (InputTypeStlBase+2), /* A single device group name */
 
+	InputTypeLinkCondition   = (InputTypeStlBase+3), /* A link condition specifying a combination
+	                                                  * of slowlinks, misconfiglinks and misconnlinks */
 } QUERY_INPUT_TYPE, *PQUERY_INPUT_TYPE;
 
 typedef struct _QueryInputString {
@@ -427,12 +431,30 @@ typedef enum  _QUERY_RESULT_TYPE
 	OutputTypeStlSCSCTableRecord             = (OutputTypeStlBase+34),
 	OutputTypeStlClassPortInfo               = (OutputTypeStlBase+35),
 	OutputTypeStlFabricInfoRecord            = (OutputTypeStlBase+36),
+	OutputTypeStlBwArbTableRecord            = (OutputTypeStlBase+37),
 	OutputTypeStlSCVLrTableRecord            = (OutputTypeStlBase+38),
+	OutputTypeStlSwitchCongExchRecord        = (OutputTypeStlBase+39),
+	OutputTypeStlHftRecord                   = (OutputTypeStlBase+40),
 	OutputTypeStlDeviceGroupNameRecord       = (OutputTypeStlBase+41),
 	OutputTypeStlDeviceGroupMemberRecord     = (OutputTypeStlBase+42),
 	OutputTypeStlDeviceTreeMemberRecord      = (OutputTypeStlBase+44),
+	OutputTypeStlHftControlRecord            = (OutputTypeStlBase+45),
+	OutputTypeStlHftTableSelectRecord        = (OutputTypeStlBase+47),
+	OutputTypeStlHftTableControlRecord       = (OutputTypeStlBase+48),
+	OutputTypeStlHftOverrideRecord           = (OutputTypeStlBase+49),
 	OutputTypeStlSwitchCostRecord            = (OutputTypeStlBase+53),
-
+	OutputTypeStlHftBcamOverrideRecord       = (OutputTypeStlBase+54),
+	OutputTypeStlSitSCVLtTableRecord         = (OutputTypeStlBase+55),
+	OutputTypeStlHfiCongControlExchRecord        = (OutputTypeStlBase+56),  /* Hex 1038 = 0x1038 */
+	OutputTypeStlSwitchTelemExchRecord       = (OutputTypeStlBase+57),
+	/* IBTA Annex A18 Virtualization SA records (GetTable only) */
+	OutputTypeStlVirtualizationInfoRecord     = (OutputTypeStlBase+58),
+	OutputTypeStlVNodeRecord                  = (OutputTypeStlBase+59),
+	OutputTypeStlVPortInfoRecord              = (OutputTypeStlBase+60),
+	OutputTypeStlVPortGUIDInfoRecord          = (OutputTypeStlBase+61),
+	OutputTypeStlVPortPartitionTableRecord    = (OutputTypeStlBase+62),
+	/* List of LIDs assigned to VPorts (derived from VPortInfoRecord) */
+	OutputTypeStlVLid                         = (OutputTypeStlBase+63),
 } QUERY_RESULT_TYPE, *PQUERY_RESULT_TYPE;
 
 typedef struct _QueryOutputString {
@@ -516,6 +538,7 @@ typedef union _QUERY_INPUT_VALUE
 		uint32 NameLength;
 		char   Name[MAX_DG_NAME];
 	} DeviceGroup;
+	uint16 LinkConditionMask;
 } QUERY_INPUT_VALUE, *PQUERY_INPUT_VALUE;
 
 /* description of a query for QueryFabricInformation */

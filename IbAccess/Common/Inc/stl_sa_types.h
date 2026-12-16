@@ -1,6 +1,7 @@
 /* BEGIN_ICS_COPYRIGHT7 ****************************************
 
 Copyright (c) 2015-2020, Intel Corporation
+Copyright (c) 2021-2026, Cornelis Networks
 
 Redistribution and use in source and binary forms, with or without
 modification, are permitted provided that the following conditions are met:
@@ -10,7 +11,7 @@ modification, are permitted provided that the following conditions are met:
     * Redistributions in binary form must reproduce the above copyright
       notice, this list of conditions and the following disclaimer in the
       documentation and/or other materials provided with the distribution.
-    * Neither the name of Intel Corporation nor the names of its contributors
+    * Neither the name of Cornelis Networks nor the names of its contributors
       may be used to endorse or promote products derived from this software
       without specific prior written permission.
 
@@ -66,6 +67,7 @@ OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 
 #include "iba/stl_mad_types.h"
 #include "iba/ib_sa_records.h"
+#include "iba/stl_sm_types.h"
 
 #if defined (__cplusplus)
 extern "C" {
@@ -101,8 +103,19 @@ extern "C" {
 #define	STL_SA_ATTR_TRACE_RECORD				0x0039
 #define	STL_SA_ATTR_MULTIPATH_GID_RECORD		0x003A 
 #define	STL_SA_ATTR_SERVICEASSOCIATION_RECORD	0x003B	/* not implemented */
-//Available										0x003C-0x007F
-#define	STL_SA_ATTR_INFORM_INFO_RECORD			0x00F3
+
+/* SA attribute IDs -- IBTA Vol 1 Rel 1.4 Annex A18.5.3 Table 652.
+ * These are SA-class attribute IDs, distinct from the SM-class
+ * STL_MCLASS_ATTRIB_ID_VIRTUALIZATION_INFO etc. (0x0040-0x0046) defined in
+ * stl_sm_types.h for Task 1 -- different MAD class, no collision. */
+#define STL_SA_ATTR_VIRT_INFO_RECORD				0x0040
+#define STL_SA_ATTR_VNODE_RECORD					0x0041
+#define STL_SA_ATTR_VPORT_INFO_RECORD				0x0042
+#define STL_SA_ATTR_VPORT_GUID_INFO_RECORD			0x0043	/* handler: sa_VPortGUIDInfoRecord.c */
+#define STL_SA_ATTR_VPORT_PARTITION_TABLE_RECORD	0x0044	/* handler: sa_VPortPartitionTableRecord.c */
+
+//Available										0x003C-0x003F, 0x0045-0x007F
+#define STL_SA_ATTR_INFORM_INFO_RECORD			0x00F3
 
 /*
  * Subnet Administration Attribute IDs New for STL
@@ -121,6 +134,8 @@ extern "C" {
 #define STL_SA_ATTR_PORTGROUP_TABLE_RECORD		0x008B 
 #define STL_SA_ATTR_BUFF_CTRL_TAB_RECORD		0x008C 
 #define STL_SA_ATTR_FABRICINFO_RECORD			0x008D
+#define STL_SA_ATTR_BW_ARBTABLE_RECORD     		0x008E 
+#define STL_SA_ATTR_SW_CONG_EXCH_RECORD   		0x008F 
 #define STL_SA_ATTR_QUARANTINED_NODE_RECORD		0x0090 // Previously vendor specific
 #define STL_SA_ATTR_CONGESTION_INFO_RECORD		0x0091 // Previously vendor specific
 #define STL_SA_ATTR_SWITCH_CONG_RECORD			0x0092 // Previously vendor specific
@@ -129,13 +144,25 @@ extern "C" {
 #define STL_SA_ATTR_HFI_CONG_CTRL_RECORD		0x0095 // Previously vendor specific
 
 
+#define STL_SA_ATTR_HIERARCHICAL_FWDTBL_RECORD	0x0097
+#define STL_SA_ATTR_HIERARCHICAL_CONTROL_RECORD	0x0098
+#define STL_SA_ATTR_HIERARCHICAL_TABSEL_RECORD	0x0099
+#define STL_SA_ATTR_HIERARCHICAL_TABCTRL_RECORD	0x009A
 
 #define STL_SA_ATTR_DG_MEMBER_RECORD			0x009B
 #define STL_SA_ATTR_DG_NAME_RECORD				0x009C
 #define STL_SA_ATTR_DT_MEMBER_RECORD			0x009D
 
+#define STL_SA_ATTR_HIER_OVERRIDE_RECORD		0x00A2
 
 #define STL_SA_ATTR_SWITCH_COST_RECORD			0x00A3
+
+#define STL_SA_ATTR_HIER_BCAM_OVERRIDE_RECORD	0x00A4
+
+#define STL_SA_ATTR_SIT2SC2VL_T_MAPTBL_RECORD	0x00A5 
+
+#define STL_SA_ATTR_SW_TELEM_EXCH_RECORD		0x00A7
+#define STL_SA_ATTR_HFI_CONG_CTRL_EXCH_RECORD   0x00A6 
 
 //#define STL_SA_ATTR_JOB_ROUTE_RECORD			0xffb2  // Never implemented.
 //#define STL_SA_ATTR_CG_RECORD        			0xff40  // Never implemented.
@@ -161,6 +188,12 @@ extern "C" {
 #define STL_SA_CAPABILITY2_SENDONLY_FULL_MEM_SUPPORT	0x0001000
 #define STL_SA_CAPABILITY2_DGDTRECORD_SUPPORT	  		0x1000000
 #define STL_SA_CAPABILITY2_SWCOSTRECORD_SUPPORT   		0x2000000
+/*
+ * IBTA Volume 1, Release 1.4, Annex A18.5.1: SA ClassPortInfo:
+ * CapabilityMask2 (CM2) bit 14, IsVirtualizationSupported. Per CA18-18.1.1,
+ * SA shall set this bit to 1 if SM/SA supports this virtualization annex.
+ */
+#define STL_SA_CAPABILITY2_VIRTUALIZATION_SUPPORT 		0x0004000
 
 /* SA Capmask Bits to return on IB SA ClassPortInfo */
 #define IB_SA_CAPABILITY_MASK(capmask) (capmask & \
@@ -177,7 +210,8 @@ extern "C" {
 	(STL_SA_CAPABILITY2_QOS_SUPPORT   | \
 	STL_SA_CAPABILITY2_MFTTOP_SUPPORT | \
 	STL_SA_CAPABILITY2_FULL_PORTINFO  | \
-	STL_SA_CAPABILITY2_EXT_SUPPORT))
+	STL_SA_CAPABILITY2_EXT_SUPPORT    | \
+	STL_SA_CAPABILITY2_VIRTUALIZATION_SUPPORT))
 
 static __inline void
 StlSaClassPortInfoCapMask(char buf[80], uint16 cmask)
@@ -202,12 +236,14 @@ StlSaClassPortInfoCapMask2(char buf[80], uint32 cmask)
 	if (!cmask) {
 		snprintf(buf, 80, "-");
 	} else {
-		snprintf(buf, 80, "%s%s%s%s%s%s%s",
+		snprintf(buf, 80, "%s%s%s%s%s%s%s%s",
 			(cmask & STL_SA_CAPABILITY2_QOS_SUPPORT) ? "QoS " : "",
 			(cmask & STL_SA_CAPABILITY2_MFTTOP_SUPPORT) ? "MFTTop " : "",
 			(cmask & STL_SA_CAPABILITY2_FULL_PORTINFO) ? "FullPortInfo " : "",
 			(cmask & STL_SA_CAPABILITY2_EXT_SUPPORT) ? "ExtSpeed " : "",
 			(cmask & STL_SA_CAPABILITY2_SENDONLY_FULL_MEM_SUPPORT) ? "SendOnlyFullMember " : "",
+			/* Short label: the 80 byte caller buffer must still fit every bit */
+			(cmask & STL_SA_CAPABILITY2_VIRTUALIZATION_SUPPORT) ? "Virt " : "",
 			(cmask & STL_SA_CAPABILITY2_DGDTRECORD_SUPPORT) ? "DG/DT " : "",
 			(cmask & STL_SA_CAPABILITY2_SWCOSTRECORD_SUPPORT) ? "SwCost " : "");
 	}
@@ -313,16 +349,31 @@ static __inline__ int STL_LINKDOWN_REASON_LAST_INDEX(STL_LINKDOWN_REASON* ldr) {
 typedef struct {
 	struct {
 		STL_LID	EndPortLID;				
-		uint8	PortNum;			/* for switch or HFI: port numnber */
+		uint8	PortNum;			/* for switch or HFI: port number */
+		uint8	Reserved;
+	} PACK_SUFFIX RID;
+	
+	uint16		Reserved1;	
+
+	STL_PORT_INFO PortInfo;
+    STL_LINKDOWN_REASON LinkDownReasons[STL_NUM_LINKDOWN_REASONS];
+	STL_PORT_INFO_EXTENSION PortInfoExt;
+	
+} PACK_SUFFIX STL_PORTINFO_RECORD;
+
+typedef struct {
+	struct {
+		STL_LID	EndPortLID;				
+		uint8	PortNum;			/* for switch or HFI: port number */
 		uint8	Reserved;
 	} PACK_SUFFIX RID;
 	
 	uint16		Reserved;	
 
-	STL_PORT_INFO PortInfo;
-    STL_LINKDOWN_REASON LinkDownReasons[STL_NUM_LINKDOWN_REASONS];
+	STL_PORT_INFO_EXTENSION PortInfoExt;
 	
-} PACK_SUFFIX STL_PORTINFO_RECORD;
+} PACK_SUFFIX STL_PORTINFO_EXT_RECORD;
+
 
 /* ComponentMask bits */
 /* 
@@ -348,7 +399,7 @@ typedef struct {
 	struct {
 		uint32	LID;
 		uint16	Blocknum;
-		uint8	PortNum;			/* for switch or HFI: port numnber */
+		uint8	PortNum;			/* for switch or HFI: port number */
 	} PACK_SUFFIX RID;
 	
 	uint8		Reserved;	 
@@ -443,7 +494,7 @@ typedef struct {
 typedef struct {
 	struct {
 		STL_LID	LID;
-		uint8	Port; 				/* for switch or HFI: port numnber */
+		uint8	Port; 				/* for switch or HFI: port number */
 	} PACK_SUFFIX RID;
 	
 	uint8		Reserved[3];
@@ -458,6 +509,26 @@ typedef STL_SC2VL_R_MAPPING_TABLE_RECORD STL_SC2PVL_R_MAPPING_TABLE_RECORD;
 
 #define STL_SC2VL_R_RECORD_COMP_LID 0x0000000000000001ull
 #define STL_SC2VL_R_RECORD_COMP_PORT 0x0000000000000002ull
+
+/*
+ * SC Mapping Table (Situation->SC->VLt) Records
+ */
+typedef struct {
+	struct {
+		STL_LID	LID;
+		uint8	InputPort;
+		uint8	OutputPort;
+	} PACK_SUFFIX RID;
+	
+	uint8		Reserved[2];
+	
+	STL_SIT_SC2VLT SitSC2VLtMap[STL_MAX_SCS];
+	
+} PACK_SUFFIX STL_SIT_SC2VLT_MAPPING_TABLE_RECORD;
+
+#define STL_SIT_SC2VLT_RECORD_COMP_LID 			0x0000000000000001ull
+#define STL_SIT_SC2VLT_RECORD_COMP_INPUTPORT	0x0000000000000002ull
+#define STL_SIT_SC2VLT_RECORD_COMP_OUTPUTPORT	0x0000000000000004ull
 
 /*
  * SwitchInfoRecord
@@ -489,6 +560,10 @@ typedef struct {
 /* Reserved											0x0000000000000400ull */
 #define STL_SWITCHINFO_RECORD_COMP_IPPRIMARY		0x0000000000000800ull
 #define STL_SWITCHINFO_RECORD_COMP_IPSECONDARY		0x0000000000001000ull
+#define STL_SWITCHINFO_RECORD_COMP_HFDBCAP			0x0000000000002000ull
+#define STL_SWITCHINFO_RECORD_COMP_HOVERRIDECAP		0x0000000000004000ull
+#define STL_SWITCHINFO_RECORD_COMP_HSELECTCAP		0x0000000000008000ull
+#define STL_SWITCHINFO_RECORD_COMP_HROUTETABLECAP	0x0000000000010000ull
 #define STL_SWITCHINFO_RECORD_COMP_PORTSTATECHG		0x0000000000020000ull
 #define STL_SWITCHINFO_RECORD_COMP_LIFETIME			0x0000000000040000ull
 #define STL_SWITCHINFO_RECORD_COMP_PENFCAP			0x0000000000080000ull
@@ -543,6 +618,185 @@ typedef struct {
 #define STL_LFT_RECORD_COMP_LID 			0x0000000000000001ull
 /* Reserved 								0x0000000000000002ull */
 #define STL_LFT_RECORD_COMP_BLOCKNUM		0x0000000000000004ull
+
+/*
+ * HFTControlRecord 
+ *
+ * 	New to STL2.
+ * 
+ *  Notes:
+ *	  A PortMask is used to define the set of ports for which this attribute data is being reported. The
+ *	  reported data is the same for all of the ports indicated in the mask.
+ */
+
+typedef struct {
+	struct {
+		STL_LID		LID;
+	} PACK_SUFFIX RID;
+
+	uint32			Reserved;
+	/* 8 bytes */
+
+	STL_HIERARCHICAL_CONTROL HftControl;
+	
+} PACK_SUFFIX STL_HIERARCHICAL_CONTROL_RECORD;
+
+#define STL_HFT_CONTROL_RECORD_COMP_LID 			0x0000000000000001ull
+
+/*
+ * HFTTableSelectRecord 
+ *
+ * 	New to STL2.
+ * 
+ *  Notes:
+ *	  A PortMask is used to define the set of ports for which this attribute data is being reported. The
+ *	  reported data is the same for all of the ports indicated in the mask. One or more blocks of 		
+ *	  hierarchical data is returned in the attribute, identified by Blocks. The Section identifies the
+ *	  type of data returned.
+ */
+#define STL_SA_HFT_SELECTS_PER_RECORD 48
+
+typedef struct {
+	struct {
+		STL_LID		LID;
+		uint8		EntryNum;
+	} PACK_SUFFIX RID;
+
+	uint8			Entries;
+	uint8			Reserved[2];
+
+	/* 8 bytes */
+
+    STL_HFT_SELECT  HftSelect[STL_SA_HFT_SELECTS_PER_RECORD];
+	
+} PACK_SUFFIX STL_HIERARCHICAL_TABLE_SELECT_RECORD;
+
+#define STL_HFT_TABLE_SELECT_RECORD_COMP_LID 			0x0000000000000001ull
+#define STL_HFT_TABLE_SELECT_RECORD_COMP_BLOCK_NUM		0x0000000000000004ull
+
+/*
+ * HFTTableControlRecord 
+ *
+ * 	New to STL2.
+ * 
+ *  Notes:
+ *	  A PortMask is used to define the set of ports for which this attribute data is being reported. The
+ *	  reported data is the same for all of the ports indicated in the mask. 
+ */
+
+typedef struct {
+	struct {
+		STL_LID		LID;
+
+		IB_BITFIELD2(uint8, 
+					Reserved1:4,
+					Table:4);
+	} PACK_SUFFIX RID;
+	
+	uint8			Reserved2[3];
+
+	/* 8 bytes */
+
+	STL_HIERARCHICAL_TABLE_CONTROL HftTableControl;
+	
+} PACK_SUFFIX STL_HIERARCHICAL_TABLE_CONTROL_RECORD;
+
+#define STL_HFT_TABLE_CONTROL_RECORD_COMP_LID 			0x0000000000000001ull
+#define STL_HFT_TABLE_CONTROL_RECORD_COMP_TABLE			0x0000000000000004ull
+
+/*
+ * HFTRecord 
+ *
+ * 	New to STL2.
+ * 
+ *  Notes:
+ *	  A PortMask is used to define the set of ports for which this attribute data is being reported. The
+ *	  reported data is the same for all of the ports indicated in the mask. One or more blocks of 		
+ *	  hierarchical data is returned in the attribute, identified by Blocks.
+ */
+
+#define STL_SA_HFT_BLKS_PER_RECORD		8
+
+typedef struct {
+	struct {
+		STL_LID		LID;
+
+		IB_BITFIELD2(uint8, 
+					Reserved1:4,
+					Table:4);
+
+		uint8		Blocks;
+
+		IB_BITFIELD2(uint16,
+					Reserved2:6,
+					BlockNum:10);
+	} PACK_SUFFIX RID;
+
+	/* 8 bytes */
+
+	STL_PORTMASK	PortSelectMask[STL_MAX_PORTMASK];
+	STL_HFT_BLK		Hft[STL_SA_HFT_BLKS_PER_RECORD];
+	
+} PACK_SUFFIX STL_HIERARCHICAL_FORWARDING_TABLE_RECORD;
+
+#define STL_HFT_RECORD_COMP_LID 			0x0000000000000001ull
+#define STL_HFT_RECORD_COMP_TABLE			0x0000000000000004ull
+#define STL_HFT_RECORD_COMP_BLOCKS			0x0000000000000008ull
+#define STL_HFT_RECORD_COMP_BLOCK_NUM		0x0000000000000020ull
+
+/*
+ * HFTOverrideRecord 
+ *
+ * 	New to STL2.
+ * 
+ *  Notes:
+ *	  A PortMask is used to define the set of ports for which this attribute data is being reported. The
+ *	  reported data is the same for all of the ports indicated in the mask.
+ */
+
+#define STL_SA_HFT_OVERRIDES_PER_RECORD	16
+
+typedef struct {
+	struct {
+		STL_LID			LID;
+		uint16			Entries;
+		uint8			EntrySize;
+	} PACK_SUFFIX RID;
+
+	uint8				Reserved;
+
+	/* 8 bytes */
+	STL_PORTMASK		PortSelectMask[STL_MAX_PORTMASK];
+
+	/* 40 byts */
+
+	STL_HFT_OVERRIDE	Overrides[STL_SA_HFT_OVERRIDES_PER_RECORD];
+	
+} PACK_SUFFIX STL_HIERARCHICAL_OVERRIDE_RECORD;
+
+typedef struct {
+	struct {
+		STL_LID			LID;
+		uint16			Entries;
+		uint8			EntrySize;
+	} PACK_SUFFIX RID;
+
+	uint8				Reserved0;
+
+	/* 8 bytes */
+	STL_PORTMASK		PortSelectMask[STL_MAX_PORTMASK];
+
+	/* 8 bytes */
+	STL_MATCH_DATA		Mask;
+
+	/* 72 byts */
+	STL_HFT_BCAM_OVERRIDE	Overrides[STL_SA_HFT_OVERRIDES_PER_RECORD];
+	
+} PACK_SUFFIX STL_HIERARCHICAL_BCAM_OVERRIDE_RECORD;
+
+#define STL_HFT_OVERRIDE_RECORD_COMP_LID 			0x0000000000000001ull
+#define STL_HFT_OVERRIDE_RECORD_COMP_ENTRIES		0x0000000000000002ull
+#define STL_HFT_OVERRIDE_RECORD_COMP_ENTRY_SIZE		0x0000000000000004ull
 
 
 /*
@@ -662,7 +916,7 @@ typedef struct {
 typedef struct {
 	struct {
 		STL_LID	LID;				
-		uint8	OutputPortNum;		/* for switch or HFI: port numnber */
+		uint8	OutputPortNum;		/* for switch or HFI: port number */
 		uint8	BlockNum;
 	} PACK_SUFFIX RID;
 
@@ -674,6 +928,34 @@ typedef struct {
 #define STL_VLARB_COMPONENTMASK_LID 		0x0000000000000001ul
 #define STL_VLARB_COMPONENTMASK_OUTPORTNUM 	0x0000000000000002ul
 #define STL_VLARB_COMPONENTMASK_BLOCKNUM 	0x0000000000000004ul
+
+/*
+ * BwArbitrationRecord
+ *
+ * STL Differences:
+ *		New for STL2
+ * 
+ */
+typedef struct {
+	struct {
+		STL_LID	LID;				
+		uint8	OutputPortNum;		/* for switch or HFI: port number */
+		uint8	BlockNum;
+		IB_BITFIELD2(uint8,
+				Internal:1,
+				Reserved:7);
+	} PACK_SUFFIX RID;
+
+	uint8		Reserved;
+	
+	STL_BW_ARB_TABLE BwArbTable;
+	
+} PACK_SUFFIX STL_BW_ARBTABLE_RECORD;
+
+#define STL_BWARB_COMPONENTMASK_LID 		0x0000000000000001ull
+#define STL_BWARB_COMPONENTMASK_OUTPORTNUM 	0x0000000000000002ull
+#define STL_BWARB_COMPONENTMASK_BLOCKNUM 	0x0000000000000004ull
+#define STL_BWARB_COMPONENTMASK_INTERNAL 	0x0000000000000008ull
 
 
 /*
@@ -867,9 +1149,10 @@ typedef struct _STL_LINK_RECORD {
 	
 	uint8		ToPort;			/* for switch or HFI: port number */
 
-	uint16		Reserved;
+	uint16		LinkCondition;
 	
 	STL_LID		ToLID;	
+	uint32		ErrorMask;
 } PACK_SUFFIX STL_LINK_RECORD;
 
 #define STL_LINK_REC_COMP_FROM_LID				0x0000000000000001ll
@@ -1193,7 +1476,7 @@ typedef struct {
 typedef struct {
 	struct {
 		STL_LID	LID;
-		uint8	Port;				/* for switch or HFI: port numnber */
+		uint8	Port;				/* for switch or HFI: port number */
 		IB_BITFIELD2(uint8,
 				Length:7,
 				Reserved:1);
@@ -1447,7 +1730,7 @@ typedef struct {	/* all fields are RW */
 typedef struct {
 	struct {
 		STL_LID			LID;
-		uint8			Port;			/* for switch or HFI: port numnber */
+		uint8			Port;			/* for switch or HFI: port number */
 	} PACK_SUFFIX RID;
 
 	uint8				Reserved[3];
@@ -1484,6 +1767,77 @@ typedef struct {
 	uint32	NumOmittedISLs;			/* links quarantined or left in Init */
 	uint32	rsvd5[92];
 } PACK_SUFFIX STL_FABRICINFO_RECORD;
+
+/*
+ * Switch Congestion Exchange Record
+ *
+ * STL Differences:
+ * 		New for STL2
+ * 		At this time, Component Mask is only supported for LID, port.
+ */
+typedef struct {
+	struct {
+		STL_LID				LID;
+		uint8				Port;
+	} PACK_SUFFIX RID;
+
+	uint8					Reserved[3];
+
+	/* 8 bytes */
+
+	STL_SWITCH_CONG_EXG_BLK	CongestionExchange;
+
+	/* 104 bytes */
+	
+} PACK_SUFFIX STL_SWITCH_CONGESTION_EXCHANGE_RECORD;
+
+#define SWCER_COMPONENTMASK_COMP_LID	0x00000001
+#define SWCER_COMPONENTMASK_COMP_PORT	0x00000002
+
+typedef struct {
+	struct {
+		STL_LID				LID;
+		uint8				Port;
+	} PACK_SUFFIX RID;
+
+	uint8					Reserved[3];
+
+	/* 8 bytes */
+
+	STL_SWITCH_TELEM_EXG_CONFIG TelemetryConfig;
+
+	/* 184 bytes */
+
+	STL_SWITCH_TELEM_EXG_MONITOR TelemetryMonitor;
+
+	/* 208 bytes */
+
+	STL_SWITCH_TELEM_EXG_TX_PORT_BLK TelemetryExchange;
+
+	/* 224 bytes */
+
+} PACK_SUFFIX STL_SWITCH_TELEMETRY_EXCHANGE_RECORD;
+
+
+/*
+ * HFI Congestion Control Exchange Record. 
+ *
+ * STL Differences:
+ * 		New for CN500. Still not in specs. will be defined later
+ * 		Similar to switch congestion control exchange, at this time, Component Mask is only supported for LID, port.
+ */
+typedef struct {
+	// Assuming only one port per HFI, hence one STL_HFI_CONGESTION_CONTROL_EXCHANGE in one record and one LID
+	struct {
+		STL_LID	LID;
+	} PACK_SUFFIX RID;
+
+	STL_HFI_CONGESTION_CONTROL_EXCHANGE hfiCongestionControlExchangeData;
+} PACK_SUFFIX STL_HFI_CONGESTION_CONTROL_EXCHANGE_RECORD;
+
+
+#define STL_HFICCER_COMPONENTMASK_COMP_LID	0x00000001
+#define STL_HFICCER_COMPONENTMASK_COMP_PORT	0x00000002
 
 
 #define MAX_DG_NAME 64
@@ -1564,6 +1918,121 @@ typedef struct _STL_SWITCH_COST_RECORD {
 } PACK_SUFFIX STL_SWITCH_COST_RECORD;
 
 #define STL_SWITCH_COST_REC_COMP_SLID 0x0000000000000001ull
+
+/*
+ * VirtualizationInfoRecord -- A18.5.3 Table 654.
+ * RID: STL_LID LID (4 bytes, widened from spec's 16-bit) + uint32 Reserved (4 bytes) = 8 bytes.
+ * Payload: STL_VIRTUALIZATION_INFO (64 bytes).
+ * Total: 72 bytes (spec nominal is 64; the 8 extra bytes come from this
+ * codebase's universal STL_LID-widening convention, exactly as
+ * STL_NODE_RECORD/STL_PORTINFO_RECORD already grow beyond their raw IBTA
+ * spec sizes for the same reason).
+ */
+typedef struct {
+	struct {
+		STL_LID	LID;			/* physical-port LID that has virtualization enabled */
+	} PACK_SUFFIX RID;
+	uint32	Reserved;
+	STL_VIRTUALIZATION_INFO VirtualizationInfo;
+} PACK_SUFFIX STL_VIRTUALIZATION_INFO_RECORD;	/* 4 + 4 + 64 = 72 bytes */
+
+/*
+ * VNodeRecord -- A18.5.3 Table 655.
+ * RID: uint64 VPortGUID + STL_LID VPortLID + uint16 VPortIndex + uint16 Reserved = 16 bytes.
+ * Payload: STL_VNODE_INFO (64 bytes) + STL_VNODE_DESCRIPTION (64 bytes).
+ * Total: 16 + 64 + 64 = 144 bytes (matches spec nominal exactly).
+ */
+typedef struct {
+	struct {
+		uint64	VPortGUID;
+		STL_LID	VPortLID;
+		uint16	VPortIndex;
+		uint16	Reserved;
+	} PACK_SUFFIX RID;
+	STL_VNODE_INFO		VNodeInfo;
+	STL_VNODE_DESCRIPTION	VNodeDescription;
+} PACK_SUFFIX STL_VNODE_RECORD;				/* 16 + 64 + 64 = 144 bytes */
+
+/*
+ * VPortInfoRecord -- A18.5.3 Table 656.
+ * RID: uint64 VPortGUID + STL_LID VPortLID + uint16 VPortIndex + uint16 Reserved = 16 bytes.
+ * Payload: STL_VPORT_INFO (64 bytes).
+ * Total: 16 + 64 = 80 bytes (matches spec nominal exactly).
+ */
+typedef struct {
+	struct {
+		uint64	VPortGUID;
+		STL_LID	VPortLID;
+		uint16	VPortIndex;
+		uint16	Reserved;
+	} PACK_SUFFIX RID;
+	STL_VPORT_INFO	VPortInfo;
+} PACK_SUFFIX STL_VPORT_INFO_RECORD;			/* 16 + 64 = 80 bytes */
+
+/*
+ * VPortGUIDInfoRecord -- A18.5.3 Table 657.
+ * Live-dynamic handler (sa_VPortGUIDInfoRecord.c) sources data from the SM's
+ * VPort_t.pGUID[] discovery cache (SM_Get_VPortGUIDInfo, GET-only).
+ * RID: uint64 VPortGUID + STL_LID VPortLID + uint16 VPortIndex + uint8 BlockNum + uint8 Reserved = 16 bytes.
+ * Payload: STL_VPORT_GUID_INFO (64 bytes). Total: 80 bytes.
+ */
+typedef struct {
+	struct {
+		uint64	VPortGUID;
+		STL_LID	VPortLID;
+		uint16	VPortIndex;
+		uint8	BlockNum;
+		uint8	Reserved;
+	} PACK_SUFFIX RID;
+	STL_VPORT_GUID_INFO	VPortGUIDInfo;
+} PACK_SUFFIX STL_VPORT_GUID_INFO_RECORD;		/* 16 + 64 = 80 bytes */
+
+/*
+ * VPortPartitionTableRecord -- A18.5.3 Table 658.
+ * Live-dynamic handler (sa_VPortPartitionTableRecord.c) sources data from
+ * the SM's VPort_t.pPKey[] cache, kept in sync with the physical port's
+ * PKey table by sm_set_vport_pkey().
+ * RID: uint64 VPortGUID + STL_LID VPortLID + uint16 VPortIndex + uint16 BlockNum = 16 bytes.
+ * Payload: STL_VPORT_PARTITION_TABLE (64 bytes). Total: 80 bytes.
+ */
+typedef struct {
+	struct {
+		uint64	VPortGUID;
+		STL_LID	VPortLID;
+		uint16	VPortIndex;
+		uint16	BlockNum;
+	} PACK_SUFFIX RID;
+	STL_VPORT_PARTITION_TABLE	VPortPartitionTable;
+} PACK_SUFFIX STL_VPORT_PARTITION_TABLE_RECORD;	/* 16 + 64 = 80 bytes */
+
+/* Component masks -- ascending single-bit hex flags, bit index == FieldMask array index.
+ * Only RID fields get real #defines (clients query by RID keys, not payload
+ * subfields); Reserved/payload slots are skipped bit positions (comment only),
+ * matching the STL_NODE_RECORD_COMP_* precedent exactly. */
+#define STL_VIRT_INFO_RECORD_COMP_LID			0x00000001	/* [0] RID.LID */
+/* [1] RID.Reserved								0x00000002 */
+/* [2] VirtualizationInfo payload						0x00000004 (not implemented as searchable) */
+
+#define STL_VNODE_RECORD_COMP_VPORTGUID			0x00000001	/* [0] RID.VPortGUID */
+#define STL_VNODE_RECORD_COMP_VPORTLID			0x00000002	/* [1] RID.VPortLID */
+#define STL_VNODE_RECORD_COMP_VPORTINDEX			0x00000004	/* [2] RID.VPortIndex */
+/* [3] RID.Reserved								0x00000008 */
+
+#define STL_VPORT_INFO_RECORD_COMP_VPORTGUID		0x00000001	/* [0] RID.VPortGUID */
+#define STL_VPORT_INFO_RECORD_COMP_VPORTLID		0x00000002	/* [1] RID.VPortLID */
+#define STL_VPORT_INFO_RECORD_COMP_VPORTINDEX		0x00000004	/* [2] RID.VPortIndex */
+/* [3] RID.Reserved								0x00000008 */
+
+#define STL_VPORT_GUID_INFO_RECORD_COMP_VPORTGUID	0x00000001	/* [0] RID.VPortGUID */
+#define STL_VPORT_GUID_INFO_RECORD_COMP_VPORTLID	0x00000002	/* [1] RID.VPortLID */
+#define STL_VPORT_GUID_INFO_RECORD_COMP_VPORTINDEX	0x00000004	/* [2] RID.VPortIndex */
+#define STL_VPORT_GUID_INFO_RECORD_COMP_BLOCKNUM	0x00000008	/* [3] RID.BlockNum */
+/* [4] RID.Reserved								0x00000010 */
+
+#define STL_VPORT_PARTITION_TABLE_RECORD_COMP_VPORTGUID	0x00000001	/* [0] RID.VPortGUID */
+#define STL_VPORT_PARTITION_TABLE_RECORD_COMP_VPORTLID		0x00000002	/* [1] RID.VPortLID */
+#define STL_VPORT_PARTITION_TABLE_RECORD_COMP_VPORTINDEX	0x00000004	/* [2] RID.VPortIndex */
+#define STL_VPORT_PARTITION_TABLE_RECORD_COMP_BLOCKNUM		0x00000008	/* [3] RID.BlockNum */
 
 #if defined (__cplusplus)
 }

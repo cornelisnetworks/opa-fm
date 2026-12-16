@@ -1,6 +1,7 @@
 /* BEGIN_ICS_COPYRIGHT3 ****************************************
 
 Copyright (c) 2015-2017, Intel Corporation
+Copyright (c) 2021-2026, Cornelis Networks
 
 Redistribution and use in source and binary forms, with or without
 modification, are permitted provided that the following conditions are met:
@@ -10,7 +11,7 @@ modification, are permitted provided that the following conditions are met:
     * Redistributions in binary form must reproduce the above copyright
       notice, this list of conditions and the following disclaimer in the
       documentation and/or other materials provided with the distribution.
-    * Neither the name of Intel Corporation nor the names of its contributors
+    * Neither the name of Cornelis Networks nor the names of its contributors
       may be used to endorse or promote products derived from this software
       without specific prior written permission.
 
@@ -337,12 +338,12 @@ typedef enum _IB_STATIC_RATE {
 	IB_STATIC_RATE_DONTCARE = 0,	/* allowed for SA query */
 									/* for ADDRESS_VECTOR means local port rate */
 	IB_STATIC_RATE_1GB = 1,		/* obsolete, now reserved */
-	IB_STATIC_RATE_1X = 2,		/* depricated, use IB_STATIC_RATE_2_5G */
+	IB_STATIC_RATE_1X = 2,		/* deprecated, use IB_STATIC_RATE_2_5G */
 	IB_STATIC_RATE_2_5G = 2,	/* 2.5 Gb/sec (1X SDR) */
 	IB_STATIC_RATE_MIN = 2,		/* lowest standard rate */
-	IB_STATIC_RATE_4X = 3,		/* depricated, use IB_STATIC_RATE_10G */
+	IB_STATIC_RATE_4X = 3,		/* deprecated, use IB_STATIC_RATE_10G */
 	IB_STATIC_RATE_10G = 3,		/* 10.0 Gb/sec (4X SDR, 1X QDR) */
-	IB_STATIC_RATE_12X = 4,		/* depricated, use IB_STATIC_RATE_30G */
+	IB_STATIC_RATE_12X = 4,		/* deprecated, use IB_STATIC_RATE_30G */
 	IB_STATIC_RATE_30G = 4,		/* 30.0 Gb/sec (12X SDR) */
 	IB_STATIC_RATE_5G = 5,		/* 5.0 Gb/sec (1X DDR) */
 	IB_STATIC_RATE_20G = 6,		/* 20.0 Gb/sec (4X DDR, 8X SDR) */
@@ -359,9 +360,10 @@ typedef enum _IB_STATIC_RATE {
 	IB_STATIC_RATE_100G = 16,	/* 103.125 Gb/sec (4X EDR) */
 	IB_STATIC_RATE_200G = 17,	/* 206.25 Gb/sec (8X EDR) */
 	IB_STATIC_RATE_300G = 18,	/* 309.375 Gb/sec (12X EDR) */
-	IB_STATIC_RATE_MAX = 18,	/* highest standard rate */
-	IB_STATIC_RATE_LAST = 18	/* last valid value */
-	/* 19-63 reserved */
+	IB_STATIC_RATE_400G = 19,	/* 412.500 Gb/sec */
+	IB_STATIC_RATE_MAX = 19,	/* highest standard rate */
+	IB_STATIC_RATE_LAST = 19	/* last valid value */
+	/* 20-63 reserved */
 } IB_STATIC_RATE;
 
 /* IB does not define rate for SMI/GSI packets and
@@ -629,7 +631,7 @@ typedef struct _IB_CA_ATTRIBUTES {
 	uint8		Reserved1;
 	uint16		MaxRearmNumWC;		/* Maximum value for NumWC argument */
 									/* in iba_rearm_n_cq.  If this value is 1 */
-									/* then the CA does not support coallesing */
+									/* then the CA does not support coalescing */
 									/* completions and iba_rearm_n_cq is */
 									/* functionally the same as */
 									/* iba_rearm_cq(...,CQEventSelNextWC) */
@@ -708,7 +710,7 @@ typedef struct _IB_CA_ATTRIBUTES2 {
 	uint8		Reserved1;
 	uint16		MaxRearmNumWC;		/* Maximum value for NumWC argument */
 									/* in iba_rearm_n_cq.  If this value is 1 */
-									/* then the CA does not support coallesing */
+									/* then the CA does not support coalescing */
 									/* completions and iba_rearm_n_cq is */
 									/* functionally the same as */
 									/* iba_rearm_cq(...,CQEventSelNextWC) */

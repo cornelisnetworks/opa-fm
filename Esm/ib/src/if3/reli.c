@@ -1,6 +1,7 @@
 /* BEGIN_ICS_COPYRIGHT2 ****************************************
 
 Copyright (c) 2015-2017, Intel Corporation
+Copyright (c) 2021-2026, Cornelis Networks
 
 Redistribution and use in source and binary forms, with or without
 modification, are permitted provided that the following conditions are met:
@@ -10,7 +11,7 @@ modification, are permitted provided that the following conditions are met:
     * Redistributions in binary form must reproduce the above copyright
       notice, this list of conditions and the following disclaimer in the
       documentation and/or other materials provided with the distribution.
-    * Neither the name of Intel Corporation nor the names of its contributors
+    * Neither the name of Cornelis Networks nor the names of its contributors
       may be used to endorse or promote products derived from this software
       without specific prior written permission.
 
@@ -93,9 +94,9 @@ uint32_t if3DebugRmpp=0;  // default to off for ESM
  * INPUTS
  *      ha      Array of handles returned from mai_open
  *      count   Number of handles in array.
- *      timout  How long to wait. 0 means return immediately
+ *      timeout  How long to wait. 0 means return immediately
  *      pfirst  Where to post the index handle with message on in 
- *      maip    Where to post the MAD recved on the handle
+ *      maip    Where to post the MAD received on the handle
  *
  * OUTPUTS
  *      VSTATUS_OK
@@ -243,7 +244,7 @@ if3_recv(ManagerInfo_t *mi, Mai_t *madp, uint64_t timeout)
             }     
         }
 
-        /*Not OK just return watever was passed in*/
+        /*Not OK just return whatever was passed in*/
         IB_EXIT(__func__,rc);
         return rc;    
     }

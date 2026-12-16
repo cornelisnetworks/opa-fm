@@ -1,6 +1,7 @@
 /* BEGIN_ICS_COPYRIGHT7 ****************************************
 
 Copyright (c) 2015-2020, Intel Corporation
+Copyright (c) 2021-2026, Cornelis Networks
 
 Redistribution and use in source and binary forms, with or without
 modification, are permitted provided that the following conditions are met:
@@ -10,7 +11,7 @@ modification, are permitted provided that the following conditions are met:
     * Redistributions in binary form must reproduce the above copyright
       notice, this list of conditions and the following disclaimer in the
       documentation and/or other materials provided with the distribution.
-    * Neither the name of Intel Corporation nor the names of its contributors
+    * Neither the name of Cornelis Networks nor the names of its contributors
       may be used to endorse or promote products derived from this software
       without specific prior written permission.
 
@@ -93,9 +94,12 @@ static Status_t DispatchNextNode(Pm_t *pm, PmDispatcherNode_t *dispnode);
 
 static Status_t DispatchNodeNextStep(Pm_t *pm, PmNode_t *pmnodep, PmDispatcherNode_t *dispnode);
 static Status_t DispatchPacketNextStep(Pm_t *pm, PmDispatcherNode_t *dispnode, PmDispatcherPacket_t *disppacket);
+static __inline Status_t PmDispatcherSend(Pm_t *pm, cntxt_entry_t *entry);
 
 static void DispatchPacketCallback(cntxt_entry_t *entry, Status_t status, void *data, Mai_t *mad);
 static void DispatchNodeCallback(cntxt_entry_t *entry, Status_t status, void *data, Mai_t *mad);
+
+static void PmVPortCountersCallback(cntxt_entry_t *entry, Status_t status, void *data, Mai_t *mad);
 
 static void DispatchPacketDone(Pm_t *pm, PmDispatcherPacket_t *disppacket);
 static void DispatchNodeDone(Pm_t *pm, PmDispatcherNode_t *dispnode); 
@@ -145,17 +149,37 @@ static void PmFailPacketQuery(cntxt_entry_t *entry, PmDispatcherPacket_t *disppa
 	DispatchPacketDone(dispnode->pm, disppacket);
 }
 
-static void PmNodeMadFail(Mai_t *mad, PmNode_t *pmnodep)
+// Destination LID for a packet: a switch has a single LID, while for a CA the
+// packet holds exactly one port when the CA is multi-port.  Fall back to the
+// node's dispatch LID if the packet has no port to take a LID from.
+static __inline STL_LID PmPacketDlid(PmDispatcherPacket_t *disppacket)
+{
+	PmDispatcherNode_t *dispnode = disppacket->dispnode;
+	PmNode_t *pmnodep = dispnode->info.pmnodep;
+
+	if (pmnodep->nodeType == STL_NODE_SW)
+		return pmnodep->Image[dispnode->pm->SweepIndex].lid;
+	if (! disppacket->DispPorts[0].pmportp) {
+		IB_LOG_WARN_FMT(__func__, "Packet has no port, using dispatch LID 0x%x for %.*s Guid "FMT_U64,
+			dispnode->info.dispatchLid,
+			(int)sizeof(pmnodep->nodeDesc.NodeString), pmnodep->nodeDesc.NodeString,
+			pmnodep->NodeGUID);
+		return dispnode->info.dispatchLid;
+	}
+	return pm_port_lid(disppacket->DispPorts[0].pmportp, dispnode->pm->SweepIndex);
+}
+
+static void PmNodeMadFail(Mai_t *mad, PmNode_t *pmnodep, STL_LID lid)
 {
 	IB_LOG_WARN_FMT(__func__, "PMA response for %s(%s) with bad status: 0x%x From %.*s Guid "FMT_U64" LID 0x%x",
 		StlPmMadMethodToText(mad->base.method), StlPmMadAttributeToText(mad->base.aid), mad->base.status,
 		(int)sizeof(pmnodep->nodeDesc.NodeString), pmnodep->nodeDesc.NodeString,
-		pmnodep->NodeGUID, pmnodep->dlid);
+		pmnodep->NodeGUID, lid);
 }
 
 static void PmMadFailNodeQuery(cntxt_entry_t *entry, Mai_t *mad, PmDispatcherNode_t *dispnode)
 {
-	PmNodeMadFail(mad, dispnode->info.pmnodep);
+	PmNodeMadFail(mad, dispnode->info.pmnodep, dispnode->info.dispatchLid);
 	PmFailNodeQuery(entry, dispnode, mad->base.method, mad->base.aid);
 }
 
@@ -167,7 +191,7 @@ static void PmPacketMadFail(Mai_t *mad, PmDispatcherPacket_t *disppacket)
 	IB_LOG_WARN_FMT(__func__, "PMA response for %s(%s) with bad status: 0x%x From %.*s Guid "FMT_U64" LID 0x%x Ports %u",
 		StlPmMadMethodToText(mad->base.method), StlPmMadAttributeToText(mad->base.aid), mad->base.status,
 		(int)sizeof(pmnodep->nodeDesc.NodeString), pmnodep->nodeDesc.NodeString,
-		pmnodep->NodeGUID, pmnodep->dlid, (mad->base.amod >> 24) & 0xFF);
+		pmnodep->NodeGUID, PmPacketDlid(disppacket), (mad->base.amod >> 24) & 0xFF);
 #endif
 }
 
@@ -177,37 +201,41 @@ static void PmMadFailPacketQuery(cntxt_entry_t *entry, Mai_t *mad, PmDispatcherP
 	PmFailPacketQuery(entry, disppacket, mad->base.method, mad->base.aid);
 }
 
-static void PmNodeMadAttrWrong(Mai_t *mad, PmNode_t *pmnodep)
+static void PmNodeMadAttrWrong(Mai_t *mad, PmNode_t *pmnodep, STL_LID lid)
 {
 	IB_LOG_WARN_FMT(__func__, "PMA response for %s(%s) with wrong Attr: 0x%x From %.*s Guid "FMT_U64" LID 0x%x",
 		StlPmMadMethodToText(mad->base.method), StlPmMadAttributeToText(mad->base.aid), mad->base.aid,
 		(int)sizeof(pmnodep->nodeDesc.NodeString), pmnodep->nodeDesc.NodeString,
-		pmnodep->NodeGUID, pmnodep->dlid);
+		pmnodep->NodeGUID, lid);
 }
 
 static void PmMadAttrWrongNodeQuery(cntxt_entry_t *entry, Mai_t *mad, PmDispatcherNode_t *dispnode)
 {
-	PmNodeMadAttrWrong(mad, dispnode->info.pmnodep);
+	PmNodeMadAttrWrong(mad, dispnode->info.pmnodep, dispnode->info.dispatchLid);
 	PmFailNodeQuery(entry, dispnode, mad->base.method, mad->base.aid);
 }
 
-static void PmNodeMadSelectWrong(Mai_t *mad, PmNode_t *pmnodep)
+static void PmNodeMadSelectWrong(Mai_t *mad, PmNode_t *pmnodep, STL_LID lid)
 {
 	IB_LOG_WARN_FMT(__func__, "PMA response for %s(%s) with wrong Port/VL Select From %.*s Guid "FMT_U64" LID 0x%x",
 		StlPmMadMethodToText(mad->base.method), StlPmMadAttributeToText(mad->base.aid),
 		(int)sizeof(pmnodep->nodeDesc.NodeString), pmnodep->nodeDesc.NodeString,
-		pmnodep->NodeGUID, pmnodep->dlid);
+		pmnodep->NodeGUID, lid);
 }
 
 static void PmMadAttrWrongPacketQuery(cntxt_entry_t *entry, Mai_t *mad, PmDispatcherPacket_t *disppacket)
 {
-	PmNodeMadAttrWrong(mad, disppacket->dispnode->info.pmnodep);
+	PmNode_t *pmnodep = disppacket->dispnode->info.pmnodep;
+
+	PmNodeMadAttrWrong(mad, pmnodep, PmPacketDlid(disppacket));
 	PmFailPacketQuery(entry, disppacket, mad->base.method, mad->base.aid);
 }
 
 static void PmMadSelectWrongPacketQuery(cntxt_entry_t *entry, Mai_t *mad, PmDispatcherPacket_t *disppacket)
 {
-	PmNodeMadSelectWrong(mad, disppacket->dispnode->info.pmnodep);
+	PmNode_t *pmnodep = disppacket->dispnode->info.pmnodep;
+
+	PmNodeMadSelectWrong(mad, pmnodep, PmPacketDlid(disppacket));
 	PmFailPacketQuery(entry, disppacket, mad->base.method, mad->base.aid);
 }
 
@@ -218,6 +246,9 @@ static PmDispPerfMap_t g_pm_disp_perf_map[] = {
 	{ STL_PM_ATTRIB_ID_PORT_STATUS,         STL_NODE_FI, MMTHD_GET, offsetof(PmDispatcherPerf_t, hfi_get_cntrs) },
 	{ STL_PM_ATTRIB_ID_DATA_PORT_COUNTERS,  STL_NODE_SW, MMTHD_GET, offsetof(PmDispatcherPerf_t, sw_get_data_cntrs) },
 	{ STL_PM_ATTRIB_ID_ERROR_PORT_COUNTERS, STL_NODE_SW, MMTHD_GET, offsetof(PmDispatcherPerf_t, sw_get_error_cntrs) },
+	{ STL_PM_ATTRIB_ID_ALL_COUNTERS,        STL_NODE_FI, MMTHD_GET, offsetof(PmDispatcherPerf_t, hfi2_get_cntrs) },
+	{ STL_PM_ATTRIB_ID_FREQUENT_COUNTERS,   STL_NODE_SW, MMTHD_GET, offsetof(PmDispatcherPerf_t, sw2_get_freq_cntrs) },
+	{ STL_PM_ATTRIB_ID_INFREQUENT_COUNTERS, STL_NODE_SW, MMTHD_GET, offsetof(PmDispatcherPerf_t, sw2_get_infreq_cntrs) },
 	{ STL_PM_ATTRIB_ID_CLEAR_PORT_STATUS,   STL_NODE_FI, MMTHD_SET, offsetof(PmDispatcherPerf_t, hfi_clr_cntrs) },
 	{ STL_PM_ATTRIB_ID_CLEAR_PORT_STATUS,   STL_NODE_SW, MMTHD_SET, offsetof(PmDispatcherPerf_t, sw_clr_cntrs) },
 	{ STL_PM_ATTRIB_ID_ERROR_INFO,          STL_NODE_FI, MMTHD_GET, offsetof(PmDispatcherPerf_t, hfi_get_error_info) },
@@ -316,12 +347,14 @@ static void PmCopyPortStatus(STL_PORT_STATUS_RSP *madp, PmDispatcherPacket_t * d
 	PmCompositeVLCounters_t * pVlCounters = &disppacket->DispPorts[0].pPortImage->StlVLPortCounters[0];
 	PmCompositePortCounters_t * pCountersPrev;
 #ifndef VIEO_TRACE_DISABLED
-	PmPort_t *pmportp = disppacket->DispPorts[0].pmportp;
-	PmNode_t *pmnodep = pmportp->pmnodep;
+	if (disppacket->DispPorts[0].pmportp) {
+		PmPort_t *pmportp = disppacket->DispPorts[0].pmportp;
+		PmNode_t *pmnodep = pmportp->pmnodep;
 
-	IB_LOG_DEBUG4_FMT(__func__, "%.*s Guid "FMT_U64" LID 0x%x Port %u",
-		(int)sizeof(pmnodep->nodeDesc.NodeString), pmnodep->nodeDesc.NodeString,
-		pmnodep->NodeGUID, pmnodep->dlid, pmportp->portNum);
+		IB_LOG_DEBUG4_FMT(__func__, "%.*s Guid "FMT_U64" LID 0x%x Port %u",
+			(int)sizeof(pmnodep->nodeDesc.NodeString), pmnodep->nodeDesc.NodeString,
+			pmnodep->NodeGUID, PmPacketDlid(disppacket), pmportp->portNum);
+	}
 #endif
 
 	size_counters = (size_t)&madp->UncorrectableErrors - (size_t)&madp->PortXmitData + 1;
@@ -360,7 +393,8 @@ static void PmCopyDataPortCounters(STL_DATA_PORT_COUNTERS_RSP *madp, PmDispatche
 
 	IB_LOG_DEBUG4_FMT(__func__, "%.*s Guid "FMT_U64" LID 0x%x PortSelectMask[3] "FMT_U64" VLSelectMask 0x%08x",
 		(int)sizeof(pmnodep->nodeDesc.NodeString), pmnodep->nodeDesc.NodeString,
-		pmnodep->NodeGUID, pmnodep->dlid, madp->PortSelectMask[3], madp->VLSelectMask);
+		pmnodep->NodeGUID, PmPacketDlid(disppacket),
+		madp->PortSelectMask[3], madp->VLSelectMask);
 #endif
 
 	size_port = CalculatePortInPacket(dispnode, disppacket);
@@ -425,7 +459,8 @@ static void PmCopyErrorPortCounters(STL_ERROR_PORT_COUNTERS_RSP *madp, PmDispatc
 
 	IB_LOG_DEBUG4_FMT(__func__, "%.*s Guid "FMT_U64" LID 0x%x PortSelectMask[3] "FMT_U64" VLSelectMask 0x%08x",
 		(int)sizeof(pmnodep->nodeDesc.NodeString), pmnodep->nodeDesc.NodeString,
-		pmnodep->NodeGUID, pmnodep->dlid, madp->PortSelectMask[3], madp->VLSelectMask);
+		pmnodep->NodeGUID, PmPacketDlid(disppacket),
+		madp->PortSelectMask[3], madp->VLSelectMask);
 #endif
 
 	size_port = CalculatePortInPacket(disppacket->dispnode, disppacket);
@@ -457,6 +492,243 @@ static void PmCopyErrorPortCounters(STL_ERROR_PORT_COUNTERS_RSP *madp, PmDispatc
 
 }	// End of PmCopyErrorPortCounters()
 
+// Copy port counters in STL2_ALL_COUNTERS_RSP to port counters as referenced
+//   by PmDispatcherPort_t.pPortImage->StlPortCounters/StlVLPortCounters
+static void PmCopyAllCounters(STL2_ALL_COUNTERS_RSP *madp, PmDispatcherPacket_t * disppacket)
+{
+	uint32 vl, i, vlSelMask;
+	PmCompositePortCounters_t * pCounters = &disppacket->DispPorts[0].pPortImage->StlPortCounters;
+	PmCompositeVLCounters_t * pVlCounters = &disppacket->DispPorts[0].pPortImage->StlVLPortCounters[0];
+	PmCompositePortCounters_t * pCountersPrev;
+#ifndef VIEO_TRACE_DISABLED
+	if (disppacket->DispPorts[0].pmportp) {
+		PmPort_t *pmportp = disppacket->DispPorts[0].pmportp;
+		PmNode_t *pmnodep = pmportp->pmnodep;
+
+		IB_LOG_DEBUG4_FMT(__func__, "%.*s Guid "FMT_U64" LID 0x%x Port %u",
+			(int)sizeof(pmnodep->nodeDesc.NodeString), pmnodep->nodeDesc.NodeString,
+			pmnodep->NodeGUID, PmPacketDlid(disppacket), pmportp->portNum);
+	}
+#endif
+
+	pCounters->lq.s.LinkQualityIndicator = madp->lq.s.LinkQualityIndicator;
+
+	pCounters->NodeClocks = madp->NodeClocks;
+
+	pCounters->PortXmitData = madp->PortXmitData;
+	pCounters->PortRcvData = madp->PortRcvData;
+	pCounters->PortXmitPkts = madp->PortXmitPkts;
+	pCounters->PortRcvPkts = madp->PortRcvPkts;
+	pCounters->PortMulticastXmitPkts = madp->PortMulticastXmitPkts;
+	pCounters->PortMulticastRcvPkts = madp->PortMulticastRcvPkts;
+	pCounters->PortXmitReliableLTPs = madp->PortXmitReliableLTPs;
+	pCounters->PortRcvReliableLTPs = madp->PortRcvReliableLTPs;
+
+	pCounters->PortXmitWait = madp->PortXmitWait;
+	pCounters->PortXmitTimeCong = madp->PortXmitTimeCong;
+	pCounters->PortXmitWastedBW = madp->PortXmitWastedBW;
+	pCounters->PortXmitWaitData = madp->PortXmitWaitData;
+	pCounters->PortRcvBubble = madp->PortRcvBubble;
+	pCounters->PortRcvConstraintErrors = madp->PortRcvConstraintErrors;
+	pCounters->PortRcvSwitchRelayErrors = madp->PortRcvSwitchRelayErrors;
+	pCounters->PortXmitDiscards = madp->PortXmitDiscards;
+	pCounters->PortXmitConstraintErrors = madp->PortXmitConstraintErrors;
+	pCounters->PortRcvRemotePhysicalErrors = madp->PortRcvRemotePhysicalErrors;
+	pCounters->LocalLinkIntegrityErrors = madp->LocalLinkIntegrityErrors;
+	pCounters->PortRcvErrors = madp->PortRcvErrors;
+	pCounters->ExcessiveBufferOverruns = madp->ExcessiveBufferOverruns;
+	pCounters->FMConfigErrors = madp->FMConfigErrors;
+	pCounters->SwPortCongestion = madp->SwPortCongestion;
+	pCounters->PortRcvFECN = madp->PortRcvFECN;
+	pCounters->PortRcvBECN = madp->PortRcvBECN;
+	pCounters->PortMarkFECN = madp->PortMarkFECN;
+	pCounters->LinkErrorRecovery = madp->LinkErrorRecovery;
+	pCounters->LinkDowned = madp->LinkDowned;
+	pCounters->UncorrectableErrors = madp->UncorrectableErrors;
+
+	for (vl = 0, i = 0, vlSelMask = madp->VLSelectMask; (vl < STL_MAX_VLS) && vlSelMask;
+			vl++, vlSelMask >>= 1) {
+		if (vlSelMask & 0x1) {
+			pVlCounters[vl].PortVLXmitData = madp->VLs[i].PortVLXmitData;
+			pVlCounters[vl].PortVLRcvData = madp->VLs[i].PortVLRcvData;
+			pVlCounters[vl].PortVLXmitPkts = madp->VLs[i].PortVLXmitPkts;
+			pVlCounters[vl].PortVLRcvPkts = madp->VLs[i].PortVLRcvPkts;
+			pVlCounters[vl].PortVLXmitWait = madp->VLs[i].PortVLXmitWait;
+			pVlCounters[vl].PortVLXmitTimeCong = madp->VLs[i].PortVLXmitTimeCong;
+			pVlCounters[vl].PortVLXmitWastedBW = madp->VLs[i].PortVLXmitWastedBW;
+			pVlCounters[vl].PortVLXmitWaitData = madp->VLs[i].PortVLXmitWaitData;
+			pVlCounters[vl].PortVLRcvBubble = madp->VLs[i].PortVLRcvBubble;
+
+			pVlCounters[vl].PortVLXmitDiscards = madp->VLs[i].PortVLXmitDiscards;
+			pVlCounters[vl].SwPortVLCongestion = madp->VLs[i].SwPortVLCongestion;
+			pVlCounters[vl].PortVLRcvFECN = madp->VLs[i].PortVLRcvFECN;
+			pVlCounters[vl].PortVLRcvBECN = madp->VLs[i].PortVLRcvBECN;
+			pVlCounters[vl].PortVLMarkFECN = madp->VLs[i].PortVLMarkFECN;
+			i++;
+		}
+	}
+
+	pCountersPrev = disppacket->DispPorts[0].pPortImagePrev ?
+		&disppacket->DispPorts[0].pPortImagePrev->StlPortCounters : NULL;
+	if (isErrorInfoNeeded(disppacket->dispnode->pm, pCounters, pCountersPrev)) {
+		disppacket->DispPorts[0].dispNodeSwPort->flags.s.NeedsErrorInfo = 1;
+		disppacket->dispnode->info.u.s.needErrorInfo = 1;
+	}
+}	// End of PmCopyAllCounters()
+
+// Copy data port counters in STL2_FREQUENT_COUNTERS_RSP to port counters
+//   as referenced by disppacket; VLSelectMask has been checked == 0 if
+//   process_vl_counters == 0
+static void PmCopyFrequentCounters(STL2_FREQUENT_COUNTERS_RSP *madp, PmDispatcherPacket_t * disppacket)
+{
+	uint32 i, vl, j, vlSelMask;
+	STL2_FREQUENT_COUNTERS_PORT *port = &madp->Ports[0];
+	PmCompositePortCounters_t * pCounters;
+	PmCompositeVLCounters_t * pVlCounters;
+	PmDispatcherPort_t * dispport;
+#ifndef VIEO_TRACE_DISABLED
+	PmNode_t *pmnodep = disppacket->dispnode->info.pmnodep;
+
+	IB_LOG_DEBUG4_FMT(__func__, "%.*s Guid "FMT_U64" LID 0x%x PortSelectMask[3] "FMT_U64" VLSelectMask 0x%08x",
+		(int)sizeof(pmnodep->nodeDesc.NodeString), pmnodep->nodeDesc.NodeString,
+		pmnodep->NodeGUID, PmPacketDlid(disppacket),
+		madp->PortSelectMask[3], madp->VLSelectMask);
+#endif
+
+	// Copy FrequentCounters
+	for (i = 0; i < disppacket->numPorts; i++) {
+		dispport = &disppacket->DispPorts[i];
+		pCounters = &dispport->pPortImage->StlPortCounters;
+		pVlCounters = &dispport->pPortImage->StlVLPortCounters[0];
+
+		pCounters->NodeClocks = madp->NodeClocks;
+
+		pCounters->PortXmitData = port->PortXmitData;
+		pCounters->PortRcvData = port->PortRcvData;
+		pCounters->PortXmitPkts = port->PortXmitPkts;
+		pCounters->PortRcvPkts = port->PortRcvPkts;
+		pCounters->PortMulticastXmitPkts = port->PortMulticastXmitPkts;
+		pCounters->PortMulticastRcvPkts = port->PortMulticastRcvPkts;
+		pCounters->PortXmitReliableLTPs = port->PortXmitReliableLTPs;
+		pCounters->PortRcvReliableLTPs = port->PortRcvReliableLTPs;
+
+		pCounters->PortXmitWait = port->PortXmitWait;
+		pCounters->PortXmitTimeCong = port->PortXmitTimeCong;
+		pCounters->PortXmitWastedBW = port->PortXmitWastedBW;
+		pCounters->PortXmitWaitData = port->PortXmitWaitData;
+		pCounters->PortRcvBubble = port->PortRcvBubble;
+		pCounters->lq.s.LinkQualityIndicator = port->lq.s.LinkQualityIndicator;
+
+		for ( vl = 0, j = 0, vlSelMask = madp->VLSelectMask; (vl < STL_MAX_VLS) && vlSelMask;
+				vl++, vlSelMask >>= 1 ) {
+			if (vlSelMask & 0x1) {
+				pVlCounters[vl].PortVLXmitData = port->VLs[j].PortVLXmitData;
+				pVlCounters[vl].PortVLRcvData = port->VLs[j].PortVLRcvData;
+				pVlCounters[vl].PortVLXmitPkts = port->VLs[j].PortVLXmitPkts;
+				pVlCounters[vl].PortVLRcvPkts = port->VLs[j].PortVLRcvPkts;
+				pVlCounters[vl].PortVLXmitWait = port->VLs[j].PortVLXmitWait;
+				pVlCounters[vl].PortVLXmitTimeCong = port->VLs[j].PortVLXmitTimeCong;
+				pVlCounters[vl].PortVLXmitWastedBW = port->VLs[j].PortVLXmitWastedBW;
+				pVlCounters[vl].PortVLXmitWaitData = port->VLs[j].PortVLXmitWaitData;
+				pVlCounters[vl].PortVLRcvBubble = port->VLs[j].PortVLRcvBubble;
+				j++;
+			}
+		}
+		dispport->pPortImage->u.s.gotDataCntrs = 1;
+
+		// Get InFrequent if sum is non-zero and previous image is invalid
+		//  OR get Error if previous image is valid and
+		//       previous sum is different than current sum
+		if ((port->InfrequentCounterSummary != 0 && dispport->pPortImagePrev == NULL)
+			|| (dispport->pPortImagePrev
+				&& (PM_INFREQUENT_COUNTER_SUMMARY(dispport->pPortImagePrev,
+					StlResolutionToShift(pm_config.resolution.LocalLinkIntegrity, RES_ADDER_LLI),
+					StlResolutionToShift(pm_config.resolution.LinkErrorRecovery, RES_ADDER_LER)
+					) != port->InfrequentCounterSummary) ) )
+		{
+			dispport->dispNodeSwPort->flags.s.NeedsError = 1;
+			disppacket->dispnode->info.u.s.needError = 1;
+		} else if (dispport->pPortImagePrev == NULL
+			&& isErrorInfoNeeded(disppacket->dispnode->pm, pCounters, NULL))
+		{
+			// If the previous Image is invalid get ErrorInfo if to be safe
+			disppacket->dispnode->info.u.s.needErrorInfo = 1;
+			dispport->dispNodeSwPort->flags.s.NeedsErrorInfo = 1;
+		}
+
+		port = (STL2_FREQUENT_COUNTERS_PORT *)&port->VLs[j];
+	}
+
+}	// End of PmCopyFrequentCounters()
+
+// Copy error port counters in STL_ERROR_PORT_COUNTERS_RSP to port counters
+//   as referenced by disppacket; VLSelectMask has been checked == 0 if
+//   process_vl_counters == 0
+static void PmCopyInfrequentCounters(STL2_INFREQUENT_COUNTERS_RSP *madp, PmDispatcherPacket_t * disppacket)
+{
+	uint32 i, vl, j, vlSelMask;
+
+	STL2_INFREQUENT_COUNTERS_PORT *port = &madp->Ports[0];
+	PmCompositePortCounters_t * pCounters;
+	PmCompositePortCounters_t * pCountersPrev;
+	PmCompositeVLCounters_t * pVlCounters;
+	PmDispatcherPort_t * dispport;
+#ifndef VIEO_TRACE_DISABLED
+	PmNode_t *pmnodep = disppacket->dispnode->info.pmnodep;
+
+	IB_LOG_DEBUG4_FMT(__func__, "%.*s Guid "FMT_U64" LID 0x%x PortSelectMask[3] "FMT_U64" VLSelectMask 0x%08x",
+		(int)sizeof(pmnodep->nodeDesc.NodeString), pmnodep->nodeDesc.NodeString,
+		pmnodep->NodeGUID, PmPacketDlid(disppacket),
+		madp->PortSelectMask[3], madp->VLSelectMask);
+#endif
+
+	// Copy InfrequentCounters
+	for (i = 0; i < disppacket->numPorts; i++) {
+		dispport = &disppacket->DispPorts[i];
+		pCounters = &dispport->pPortImage->StlPortCounters;
+		pVlCounters = &dispport->pPortImage->StlVLPortCounters[0];
+
+		pCounters->SwPortCongestion = port->SwPortCongestion;
+		pCounters->PortRcvFECN = port->PortRcvFECN;
+		pCounters->PortRcvBECN = port->PortRcvBECN;
+		pCounters->PortMarkFECN = port->PortMarkFECN;
+		pCounters->PortRcvConstraintErrors = port->PortRcvConstraintErrors;
+		pCounters->PortRcvSwitchRelayErrors = port->PortRcvSwitchRelayErrors;
+		pCounters->PortXmitDiscards = port->PortXmitDiscards;
+		pCounters->PortXmitConstraintErrors = port->PortXmitConstraintErrors;
+		pCounters->PortRcvRemotePhysicalErrors = port->PortRcvRemotePhysicalErrors;
+		pCounters->LocalLinkIntegrityErrors = port->LocalLinkIntegrityErrors;
+		pCounters->PortRcvErrors = port->PortRcvErrors;
+		pCounters->ExcessiveBufferOverruns = port->ExcessiveBufferOverruns;
+		pCounters->FMConfigErrors = port->FMConfigErrors;
+		pCounters->LinkErrorRecovery = port->LinkErrorRecovery;
+		pCounters->LinkDowned = port->LinkDowned;
+		pCounters->UncorrectableErrors = port->UncorrectableErrors;
+
+		for (vl = 0, j = 0, vlSelMask = madp->VLSelectMask; (vl < STL_MAX_VLS) && vlSelMask;
+				vl++, vlSelMask >>= 1) {
+			if (vlSelMask & 0x1) {
+				pVlCounters[vl].SwPortVLCongestion = port->VLs[j].SwPortVLCongestion;
+				pVlCounters[vl].PortVLRcvFECN = port->VLs[j].PortVLRcvFECN;
+				pVlCounters[vl].PortVLRcvBECN = port->VLs[j].PortVLRcvBECN;
+				pVlCounters[vl].PortVLMarkFECN = port->VLs[j].PortVLMarkFECN;
+				pVlCounters[vl].PortVLXmitDiscards = port->VLs[j].PortVLXmitDiscards;
+				j++;
+			}
+		}
+		dispport->pPortImage->u.s.gotErrorCntrs = 1;
+
+		pCountersPrev = dispport->pPortImagePrev ?
+			&dispport->pPortImagePrev->StlPortCounters : NULL;
+		if (isErrorInfoNeeded(disppacket->dispnode->pm, pCounters, pCountersPrev)) {
+			dispport->dispNodeSwPort->flags.s.NeedsErrorInfo = 1;
+			disppacket->dispnode->info.u.s.needErrorInfo = 1;
+		}
+
+		port = (STL2_INFREQUENT_COUNTERS_PORT *)&port->VLs[j];
+	}
+
+}	// End of PmCopyInfrequentCounters()
 static void PmCopyErrorInfo(STL_ERROR_INFO_RSP *madp, PmDispatcherPacket_t * disppacket)
 {
 	uint32 i;
@@ -468,7 +740,7 @@ static void PmCopyErrorInfo(STL_ERROR_INFO_RSP *madp, PmDispatcherPacket_t * dis
 
 	IB_LOG_DEBUG4_FMT(__func__, "%.*s Guid "FMT_U64" LID 0x%x PortSelectMask[3] "FMT_U64"",
 		(int)sizeof(pmnodep->nodeDesc.NodeString), pmnodep->nodeDesc.NodeString,
-		pmnodep->NodeGUID, pmnodep->dlid, madp->PortSelectMask[3]);
+		pmnodep->NodeGUID, PmPacketDlid(disppacket), madp->PortSelectMask[3]);
 #endif
 
 	// Copy ErrorInfo
@@ -491,11 +763,13 @@ static void PmCopyErrorInfo(STL_ERROR_INFO_RSP *madp, PmDispatcherPacket_t * dis
 // PMA Outbound Mad processing
 // -------------------------------------------------------------------------
 
-static void PmSetMadAddressAndTid(Pm_t *pm, PmNode_t *pmnodep, cntxt_entry_t *entry)
+// dlid is supplied per request (the LID of the port being queried) rather than
+// read from shared PmNode state, so concurrent dispatches can't corrupt it.
+static void PmSetMadAddressAndTid(Pm_t *pm, PmNode_t *pmnodep, STL_LID dlid, cntxt_entry_t *entry)
 {
 	entry->mad.addrInfo.sl = pmnodep->sl;
 	entry->mad.addrInfo.slid = pm->pm_slid;
-	entry->mad.addrInfo.dlid =pmnodep->dlid;	// always set,used by redirect retry
+	entry->mad.addrInfo.dlid = dlid;	// always set,used by redirect retry
 	entry->mad.addrInfo.pkey = pmnodep->pkey;
 	entry->mad.addrInfo.destqp = pmnodep->qpn;
 	entry->mad.addrInfo.qkey = pmnodep->qkey;
@@ -506,7 +780,7 @@ static void PmSetMadAddressAndTid(Pm_t *pm, PmNode_t *pmnodep, cntxt_entry_t *en
 
 // returns NULL if unable to allocate an entry.  Since entry pool is pre-sized
 // errors allocating the entry are unexpected.
-static cntxt_entry_t *PmInitMad(Pm_t *pm, PmNode_t *pmnodep,
+static cntxt_entry_t *PmInitMad(Pm_t *pm, PmNode_t *pmnodep, STL_LID dlid,
 			uint8 method, uint32 attr, uint32 modifier)
 {
     cntxt_entry_t *entry=NULL;
@@ -519,14 +793,188 @@ static cntxt_entry_t *PmInitMad(Pm_t *pm, PmNode_t *pmnodep,
 	}
 
 	STL_BasicMadInit(&entry->mad, MAD_CV_PERF, method, attr, modifier,
-					pm->pm_slid, pmnodep->dlid, pmnodep->sl);
+					pm->pm_slid, dlid, pmnodep->sl);
 
-	PmSetMadAddressAndTid(pm, pmnodep, entry);
+	PmSetMadAddressAndTid(pm, pmnodep, dlid, entry);
 
 	if (g_pmDebugPerf) {
 		PmDispatcherPerfCalcStart(pm, &entry->mad, pmnodep);
 	}
 	return entry;
+}
+
+typedef struct PmVPortQueryCtx_s {
+	Pm_t		*pm;
+	PmNode_t	*pmnodep;
+	PmVPort_t	*pmvportp;
+} PmVPortQueryCtx_t;
+
+static void
+PmVPortQueryComplete(Pm_t *pm)
+{
+	DEBUG_ASSERT(pm->Dispatcher.numOutstandingVPortQueries);
+	if (--pm->Dispatcher.numOutstandingVPortQueries == 0 &&
+		!pm->Dispatcher.vportSweepIssuing && !pm->Dispatcher.vportSweepPosted) {
+		pm->Dispatcher.vportSweepPosted = 1;
+		vs_event_post(&pm->Dispatcher.vportSweepDone, VEVENT_WAKE_ONE, (Eventset_t)1);
+	}
+}
+
+// Returns NULL if unable to allocate a context entry.  This intentionally does
+// not use PmSetMadAddressAndTid(), which overwrites the destination with the
+// physical-node LID needed by the physical-port dispatcher.
+static cntxt_entry_t *
+PmInitVPortMad(Pm_t *pm, PmNode_t *pmnodep, STL_LID vportLid,
+	uint8 method, uint32 attr, uint32 modifier)
+{
+	cntxt_entry_t *entry;
+
+	// No per-request log on failure: the caller records it and the sweep
+	// emits one summary per physical node (see PmVPortRecordFailure()).
+	entry = cs_cntxt_get_nolock(NULL, &pm->Dispatcher.cntx, FALSE);
+	if (!entry)
+		return NULL;
+
+	STL_BasicMadInit(&entry->mad, MAD_CV_PERF, method, attr, modifier,
+		pm->pm_slid, vportLid, pmnodep->sl);
+	entry->mad.addrInfo.sl = pmnodep->sl;
+	entry->mad.addrInfo.slid = pm->pm_slid;
+	entry->mad.addrInfo.dlid = vportLid;
+	entry->mad.addrInfo.pkey = pmnodep->pkey;
+	entry->mad.addrInfo.destqp = pmnodep->qpn;
+	entry->mad.addrInfo.qkey = pmnodep->qkey;
+	DEBUG_ASSERT(entry->mad.addrInfo.dlid == vportLid);
+	(void)mai_alloc_tid(hpma, MAD_CV_PERF, &entry->mad.base.tid);
+	IB_LOG_DEBUG2LX("send VPort MAD tid:", entry->mad.base.tid);
+
+	return entry;
+}
+
+// Record a failed VPortCounters query against its physical node.  Only the
+// first failure per node per pass is kept in full; the sweep logs a single
+// summary per node afterwards, so a PMA outage on a host with many VPorts
+// produces one line per node per sweep rather than one per VPort.
+static void
+PmVPortRecordFailure(PmNode_t *pmnodep, PmVPort_t *pmvportp,
+	const char *reason, Status_t detail)
+{
+	if (pmnodep->vportFailed++ == 0) {
+		pmnodep->vportFailReason = reason;
+		pmnodep->vportFailStatus = detail;
+		pmnodep->vportFailGuid = pmvportp->portGuid;
+		pmnodep->vportFailIndex = pmvportp->vportIndex;
+		pmnodep->vportFailLid = pmvportp->lid;
+	}
+}
+
+static void
+PmVPortCountersCallback(cntxt_entry_t *entry, Status_t status, void *data, Mai_t *mad)
+{
+	PmVPortQueryCtx_t *query = (PmVPortQueryCtx_t *)data;
+	PmVPort_t *pmvportp = query->pmvportp;
+	Pm_t *pm = query->pm;
+	uint32 i;
+
+	// Failures are not logged here; see PmVPortRecordFailure().
+	if (status != VSTATUS_OK || !mad) {
+		PmVPortRecordFailure(query->pmnodep, pmvportp,
+			"request failed or timed out", status);
+		pmvportp->lastErrStatus = status;
+		pm->Dispatcher.numFailedVPortQueries++;
+	} else if (mad->base.status != MAD_STATUS_SUCCESS) {
+		PmVPortRecordFailure(query->pmnodep, pmvportp,
+			"PMA reply with bad MAD status", (Status_t)mad->base.status);
+		pmvportp->lastErrStatus = VSTATUS_BAD;
+		pm->Dispatcher.numFailedVPortQueries++;
+	} else if (mad->base.aid != STL_PM_ATTRIB_ID_VPORT_COUNTERS) {
+		PmVPortRecordFailure(query->pmnodep, pmvportp,
+			"PMA reply with wrong attribute", (Status_t)mad->base.aid);
+		pmvportp->lastErrStatus = VSTATUS_BAD;
+		pm->Dispatcher.numFailedVPortQueries++;
+	} else if (mad->datasize < (int16_t)sizeof(STL_VPORT_COUNTERS)) {
+		/*
+		 * mad->datasize is the payload length actually received (set by the
+		 * MAD receive path); the rest of mad->data is zero fill.  Reading the
+		 * counters from a truncated reply would record zeros as real values
+		 * and corrupt the deltas, so count it as a failed query instead.
+		 */
+		PmVPortRecordFailure(query->pmnodep, pmvportp,
+			"PMA reply too short", (Status_t)mad->datasize);
+		pmvportp->lastErrStatus = VSTATUS_BAD;
+		pm->Dispatcher.numFailedVPortQueries++;
+	} else {
+		STL_VPORT_COUNTERS *rsp = (STL_VPORT_COUNTERS *)&mad->data;
+
+		BSWAP_STL_VPORT_COUNTERS(rsp);
+		memcpy(pmvportp->prevCtr, pmvportp->currCtr, sizeof(pmvportp->prevCtr));
+		pmvportp->currCtr[0] = rsp->PortXmitData;
+		pmvportp->currCtr[1] = rsp->PortRcvData;
+		pmvportp->currCtr[2] = rsp->PortXmitPkts;
+		pmvportp->currCtr[3] = rsp->PortRcvPkts;
+		pmvportp->currCtr[4] = rsp->PortUnicastXmitPkts;
+		pmvportp->currCtr[5] = rsp->PortUnicastRcvPkts;
+		pmvportp->currCtr[6] = rsp->PortMultiCastXmitPkts;
+		pmvportp->currCtr[7] = rsp->PortMultiCastRcvPkts;
+		pmvportp->currCtr[8] = rsp->PortRelayErrors;
+		for (i = 0; i < PM_VPORT_COUNTER_COUNT; ++i)
+			pmvportp->deltaCtr[i] = (int64)pmvportp->currCtr[i] - (int64)pmvportp->prevCtr[i];
+		pmvportp->lastErrStatus = VSTATUS_OK;
+	}
+
+	cs_cntxt_retire_nolock(entry, &pm->Dispatcher.cntx);
+	PmVPortQueryComplete(pm);
+	vs_pool_free(&pm_pool, query);
+}
+
+// On success a Get(VPortCounters) is sent to the VPort's own LID.
+// The destination LID selects the sole VPort instance; CounterSelect is only
+// meaningful to Set and is zero on a Get.  The request carries a full, zeroed
+// STL_VPORT_COUNTERS body, the same shape opapmaquery sends, because that is
+// the only shape known to be answered by VPort LIDs on a CN5000 fabric (a
+// bodyless 24-byte request, as used for Get(ClassPortInfo), timed out on every
+// sweep for every VPort while opapmaquery's request succeeded).
+// The context layer matches the response on its SLID, which is the request DLID:
+// the HFI firmware answers a request sent to a VPort LID with that VPort LID as
+// the response SLID, so no expected-SLID override is needed.
+static Status_t
+PmSendGetVPortCounters(Pm_t *pm, PmNode_t *pmnodep, PmVPort_t *pmvportp)
+{
+	PmVPortQueryCtx_t *query;
+	cntxt_entry_t *entry;
+	Status_t status;
+
+	status = vs_pool_alloc(&pm_pool, sizeof(*query), (void *)&query);
+	if (status != VSTATUS_OK || !query) {
+		// Recorded and summarized per node by the caller.
+		pmvportp->lastErrStatus = (status != VSTATUS_OK) ? status : VSTATUS_NOMEM;
+		return VSTATUS_NOT_FOUND;
+	}
+	query->pm = pm;
+	query->pmnodep = pmnodep;
+	query->pmvportp = pmvportp;
+
+	entry = PmInitVPortMad(pm, pmnodep, pmvportp->lid, MMTHD_GET,
+		STL_PM_ATTRIB_ID_VPORT_COUNTERS, 0);
+	if (!entry) {
+		pmvportp->lastErrStatus = VSTATUS_NOMEM;
+		vs_pool_free(&pm_pool, query);
+		return VSTATUS_NOT_FOUND;
+	}
+
+	INCREMENT_PM_COUNTER(pmCounterGetVPortCounters);
+	/* PmInitVPortMad() leaves mad.data zeroed, so the body is all zero. */
+	entry->mad.datasize = sizeof(STL_VPORT_COUNTERS);
+	IB_LOG_DEBUG1_FMT(__func__, "%.*s Guid "FMT_U64" VPort GUID "FMT_U64" LID 0x%x Index %u",
+		(int)sizeof(pmnodep->nodeDesc.NodeString), pmnodep->nodeDesc.NodeString,
+		pmnodep->NodeGUID, pmvportp->portGuid, pmvportp->lid, pmvportp->vportIndex);
+	cs_cntxt_set_callback(entry, PmVPortCountersCallback, query);
+	if (VSTATUS_OK == PmDispatcherSend(pm, entry))
+		return VSTATUS_OK;
+
+	cs_cntxt_retire_nolock(entry, &pm->Dispatcher.cntx);
+	pmvportp->lastErrStatus = VSTATUS_NOT_FOUND;
+	vs_pool_free(&pm_pool, query);
+	return VSTATUS_NOT_FOUND;
 }
 
 // caller must retire entry on failure
@@ -547,7 +995,7 @@ static Status_t PmSendGetClassPortInfo(Pm_t *pm, PmDispatcherNode_t *dispnode)
 	PmNode_t *pmnodep = dispnode->info.pmnodep;
 
     INCREMENT_PM_COUNTER(pmCounterGetClassPortInfo);
-	entry = PmInitMad(pm, pmnodep, MMTHD_GET, STL_PM_ATTRIB_ID_CLASS_PORTINFO, 0);
+	entry = PmInitMad(pm, pmnodep, dispnode->info.dispatchLid, MMTHD_GET, STL_PM_ATTRIB_ID_CLASS_PORTINFO, 0);
 	if (! entry)
 		goto fail;
 
@@ -556,7 +1004,7 @@ static Status_t PmSendGetClassPortInfo(Pm_t *pm, PmDispatcherNode_t *dispnode)
 
 	IB_LOG_DEBUG1_FMT(__func__,"%.*s Guid "FMT_U64" LID 0x%x",
 		(int)sizeof(pmnodep->nodeDesc.NodeString), pmnodep->nodeDesc.NodeString,
-		pmnodep->NodeGUID, pmnodep->dlid);
+		pmnodep->NodeGUID, entry->mad.addrInfo.dlid);
 
 	cs_cntxt_set_callback(entry, DispatchNodeCallback, dispnode);
 	if (VSTATUS_OK ==  PmDispatcherSend(pm, entry))
@@ -589,13 +1037,14 @@ static Status_t PmSendClearPortStatus(Pm_t *pm, PmDispatcherNode_t *dispnode,
 {
 	cntxt_entry_t *entry;
 	PmNode_t *pmnodep = dispnode->info.pmnodep;
+	STL_LID dlid = PmPacketDlid(disppacket);
 	STL_CLEAR_PORT_STATUS *p;
 
 	// only called if we successfully got port counters
 	DEBUG_ASSERT(disppacket->DispPorts[0].pPortImage->u.s.gotDataCntrs || disppacket->DispPorts[0].pPortImage->u.s.gotErrorCntrs);
 
 	INCREMENT_PM_COUNTER(pmCounterSetClearPortStatus);
-	entry = PmInitMad(pm, pmnodep, MMTHD_SET, STL_PM_ATTRIB_ID_CLEAR_PORT_STATUS, 1 << 24);
+	entry = PmInitMad(pm, pmnodep, dlid, MMTHD_SET, STL_PM_ATTRIB_ID_CLEAR_PORT_STATUS, 1 << 24);
 	if (! entry)
 		goto fail;
 
@@ -608,7 +1057,7 @@ static Status_t PmSendClearPortStatus(Pm_t *pm, PmDispatcherNode_t *dispnode,
 
 	IB_LOG_DEBUG1_FMT(__func__, "%.*s Guid "FMT_U64" LID 0x%x PortSelectMask[3] "FMT_U64" SelMask 0x%04x",
 		(int)sizeof(pmnodep->nodeDesc.NodeString), pmnodep->nodeDesc.NodeString,
-		pmnodep->NodeGUID, pmnodep->dlid, p->PortSelectMask[3], p->CounterSelectMask.AsReg32);
+		pmnodep->NodeGUID, entry->mad.addrInfo.dlid, p->PortSelectMask[3], p->CounterSelectMask.AsReg32);
 
 	BSWAP_STL_CLEAR_PORT_STATUS_REQ(p);
 
@@ -628,23 +1077,24 @@ static Status_t PmSendGetPortStatus(Pm_t *pm, PmDispatcherNode_t *dispnode,
 {
 	cntxt_entry_t *entry;
 	PmNode_t *pmnodep = dispnode->info.pmnodep;
+	STL_LID dlid = PmPacketDlid(disppacket);
 	STL_PORT_STATUS_REQ *p;
 
 	INCREMENT_PM_COUNTER(pmCounterGetPortStatus);
-	entry = PmInitMad(pm, pmnodep, MMTHD_GET, STL_PM_ATTRIB_ID_PORT_STATUS, (disppacket->numPorts) << 24);
+	entry = PmInitMad(pm, pmnodep, dlid, MMTHD_GET, STL_PM_ATTRIB_ID_PORT_STATUS, (disppacket->numPorts) << 24);
 	if (! entry)
 		goto fail;
 
 	entry->mad.datasize = sizeof(STL_PORT_STATUS_REQ);
 	// fill in rest of entry->mad.data as needed
 	p = (STL_PORT_STATUS_REQ *)entry->mad.data;
-	p->PortNumber = disppacket->DispPorts[0].pmportp->portNum;
+	p->PortNumber = (disppacket->DispPorts[0].pmportp) ? disppacket->DispPorts[0].pmportp->portNum : 0; 
 	p->VLSelectMask = disppacket->VLSelectMask;
 	memset(p->Reserved, 0, sizeof(p->Reserved));
 
 	IB_LOG_DEBUG1_FMT(__func__, "%.*s Guid "FMT_U64" LID 0x%x Port %d",
 		(int)sizeof(pmnodep->nodeDesc.NodeString), pmnodep->nodeDesc.NodeString,
-		pmnodep->NodeGUID, pmnodep->dlid, disppacket->DispPorts[0].pmportp->portNum);
+		pmnodep->NodeGUID, entry->mad.addrInfo.dlid, disppacket->DispPorts[0].pmportp->portNum);
 
 	BSWAP_STL_PORT_STATUS_REQ(p);
 
@@ -665,10 +1115,11 @@ static Status_t PmSendGetDataPortCounters(Pm_t *pm, PmDispatcherNode_t *dispnode
 {
 	cntxt_entry_t *entry;
 	PmNode_t *pmnodep = dispnode->info.pmnodep;
+	STL_LID dlid = PmPacketDlid(disppacket);
 	STL_DATA_PORT_COUNTERS_REQ *p;
 
 	INCREMENT_PM_COUNTER(pmCounterGetDataPortCounters);
-	entry = PmInitMad(pm, pmnodep, MMTHD_GET, STL_PM_ATTRIB_ID_DATA_PORT_COUNTERS, (disppacket->numPorts) << 24);
+	entry = PmInitMad(pm, pmnodep, dlid, MMTHD_GET, STL_PM_ATTRIB_ID_DATA_PORT_COUNTERS, (disppacket->numPorts) << 24);
 	if (! entry)
 		goto fail;
 
@@ -682,7 +1133,7 @@ static Status_t PmSendGetDataPortCounters(Pm_t *pm, PmDispatcherNode_t *dispnode
 
 	IB_LOG_DEBUG1_FMT(__func__, "%.*s Guid "FMT_U64" LID 0x%x PortSelectMask[3]: "FMT_U64,
 		(int)sizeof(pmnodep->nodeDesc.NodeString), pmnodep->nodeDesc.NodeString,
-		pmnodep->NodeGUID, pmnodep->dlid, p->PortSelectMask[3]);
+		pmnodep->NodeGUID, entry->mad.addrInfo.dlid, p->PortSelectMask[3]);
 
 	BSWAP_STL_DATA_PORT_COUNTERS_REQ(p);
 
@@ -703,10 +1154,11 @@ static Status_t PmSendGetErrorPortCounters(Pm_t *pm, PmDispatcherNode_t *dispnod
 {
 	cntxt_entry_t *entry;
 	PmNode_t *pmnodep = dispnode->info.pmnodep;
+	STL_LID dlid = PmPacketDlid(disppacket);
 	STL_ERROR_PORT_COUNTERS_REQ *p;
 
 	INCREMENT_PM_COUNTER(pmCounterGetErrorPortCounters);
-	entry = PmInitMad(pm, pmnodep, MMTHD_GET, STL_PM_ATTRIB_ID_ERROR_PORT_COUNTERS, (disppacket->numPorts) << 24);
+	entry = PmInitMad(pm, pmnodep, dlid, MMTHD_GET, STL_PM_ATTRIB_ID_ERROR_PORT_COUNTERS, (disppacket->numPorts) << 24);
 	if (! entry)
 		goto fail;
 
@@ -718,7 +1170,7 @@ static Status_t PmSendGetErrorPortCounters(Pm_t *pm, PmDispatcherNode_t *dispnod
 
 	IB_LOG_DEBUG1_FMT(__func__, "%.*s Guid "FMT_U64" LID 0x%x PortSelectMask[3]: "FMT_U64" VLSelectMask 0x%08x",
 		(int)sizeof(pmnodep->nodeDesc.NodeString), pmnodep->nodeDesc.NodeString,
-		pmnodep->NodeGUID, pmnodep->dlid, p->PortSelectMask[3], p->VLSelectMask);
+		pmnodep->NodeGUID, entry->mad.addrInfo.dlid, p->PortSelectMask[3], p->VLSelectMask);
 
 	BSWAP_STL_ERROR_PORT_COUNTERS_REQ(p);
 
@@ -731,15 +1183,129 @@ fail:
 
 }	// End of PmSendGetErrorPortCounters()
 
+// on success a Get(AllCounters) has been sent and Dispatcher.cntx is
+// ready to process the response
+// On failure, no request nor context entry is outstanding.
+static Status_t PmSendGetAllCounters(Pm_t *pm, PmDispatcherNode_t *dispnode, PmDispatcherPacket_t *disppacket)
+{
+	cntxt_entry_t *entry;
+	PmNode_t *pmnodep = dispnode->info.pmnodep;
+	STL_LID dlid = PmPacketDlid(disppacket);
+	STL2_ALL_COUNTERS_REQ *p;
+
+	INCREMENT_PM_COUNTER(pmCounterGetAllCounters);
+	entry = PmInitMad(pm, pmnodep, dlid, MMTHD_GET, STL_PM_ATTRIB_ID_ALL_COUNTERS, (disppacket->numPorts) << 24);
+	if (!entry)
+		goto fail;
+
+	entry->mad.datasize = sizeof(STL2_ALL_COUNTERS_REQ);
+	// fill in rest of entry->mad.data as needed
+	p = (STL2_ALL_COUNTERS_REQ *)entry->mad.data;
+	p->PortNumber = (disppacket->DispPorts[0].pmportp) ? disppacket->DispPorts[0].pmportp->portNum : 0;
+	p->VLSelectMask = disppacket->VLSelectMask;
+	memset(p->Reserved, 0, sizeof(p->Reserved));
+
+	IB_LOG_DEBUG1_FMT(__func__, "%.*s Guid "FMT_U64" LID 0x%x Port %d",
+		(int)sizeof(pmnodep->nodeDesc.NodeString), pmnodep->nodeDesc.NodeString,
+		pmnodep->NodeGUID, entry->mad.addrInfo.dlid, disppacket->DispPorts[0].pmportp->portNum);
+
+	BSWAP_STL2_ALL_COUNTERS_REQ(p);
+
+	cs_cntxt_set_callback(entry, DispatchPacketCallback, disppacket);
+	if (VSTATUS_OK ==  PmDispatcherSend(pm, entry))
+		return VSTATUS_OK;
+fail:
+	PmFailPacketQuery(entry, disppacket, MMTHD_GET, STL_PM_ATTRIB_ID_ALL_COUNTERS);
+	return VSTATUS_NOT_FOUND;   // no work started
+
+}   // End of PmSendGetAllCounters()
+
+// on success a Get(FrequentCounters) has been sent and Dispatcher.cntx is
+// ready to process the response
+// On failure, no request nor context entry is outstanding.
+static Status_t PmSendGetFrequentCounters(Pm_t *pm, PmDispatcherNode_t *dispnode, PmDispatcherPacket_t *disppacket)
+{
+	cntxt_entry_t *entry;
+	PmNode_t *pmnodep = dispnode->info.pmnodep;
+	STL_LID dlid = PmPacketDlid(disppacket);
+	STL2_FREQUENT_COUNTERS_REQ *p;
+
+	INCREMENT_PM_COUNTER(pmCounterGetFrequentCounters);
+	entry = PmInitMad(pm, pmnodep, dlid, MMTHD_GET, STL_PM_ATTRIB_ID_FREQUENT_COUNTERS, (disppacket->numPorts) << 24);
+	if (!entry)
+		goto fail;
+
+	entry->mad.datasize = sizeof(STL2_FREQUENT_COUNTERS_REQ);
+	// fill in rest of entry->mad.data as needed
+	p = (STL2_FREQUENT_COUNTERS_REQ *)entry->mad.data;
+	memcpy(p->PortSelectMask, disppacket->PortSelectMask, STL_PORT_SELECTMASK_SIZE);
+
+	p->VLSelectMask = disppacket->VLSelectMask;
+
+	p->res.s.LocalLinkIntegrityResolution = StlResolutionToShift(pm_config.resolution.LocalLinkIntegrity, RES_ADDER_LLI);
+	p->res.s.LinkErrorRecoveryResolution = StlResolutionToShift(pm_config.resolution.LinkErrorRecovery, RES_ADDER_LER);
+
+	IB_LOG_DEBUG1_FMT(__func__, "%.*s Guid "FMT_U64" LID 0x%x PortSelectMask[3]: "FMT_U64" ",
+		(int)sizeof(pmnodep->nodeDesc.NodeString), pmnodep->nodeDesc.NodeString,
+		pmnodep->NodeGUID, entry->mad.addrInfo.dlid, p->PortSelectMask[3]);
+
+	BSWAP_STL2_FREQUENT_COUNTERS_REQ(p);
+
+	cs_cntxt_set_callback(entry, DispatchPacketCallback, disppacket);
+	if (VSTATUS_OK ==  PmDispatcherSend(pm, entry))
+		return VSTATUS_OK;
+fail:
+	PmFailPacketQuery(entry, disppacket, MMTHD_GET, STL_PM_ATTRIB_ID_FREQUENT_COUNTERS);
+	return VSTATUS_NOT_FOUND;   // no work started
+
+}   // End of PmSendGetFrequentCounters()
+
+// on success a Get(InfrequentCounters) has been sent and Dispatcher.cntx is
+// ready to process the response
+// On failure, no request nor context entry is outstanding.
+static Status_t PmSendGetInfrequentCounters(Pm_t *pm, PmDispatcherNode_t *dispnode, PmDispatcherPacket_t *disppacket)
+{
+	cntxt_entry_t *entry;
+	PmNode_t *pmnodep = dispnode->info.pmnodep;
+	STL_LID dlid = PmPacketDlid(disppacket);
+	STL2_INFREQUENT_COUNTERS_REQ *p;
+
+	INCREMENT_PM_COUNTER(pmCounterGetInfrequentCounters);
+	entry = PmInitMad(pm, pmnodep, dlid, MMTHD_GET, STL_PM_ATTRIB_ID_INFREQUENT_COUNTERS, (disppacket->numPorts) << 24);
+	if (! entry)
+		goto fail;
+
+	entry->mad.datasize = sizeof(STL2_INFREQUENT_COUNTERS_REQ);
+	// fill in rest of entry->mad.data as needed
+	p = (STL2_INFREQUENT_COUNTERS_REQ *)entry->mad.data;
+	memcpy(p->PortSelectMask, disppacket->PortSelectMask, STL_PORT_SELECTMASK_SIZE);
+
+	p->VLSelectMask = disppacket->VLSelectMask;
+
+	IB_LOG_DEBUG1_FMT(__func__, "%.*s Guid "FMT_U64" LID 0x%x PortSelectMask[3]: "FMT_U64" VLSelectMask 0x%08x",
+		(int)sizeof(pmnodep->nodeDesc.NodeString), pmnodep->nodeDesc.NodeString,
+		pmnodep->NodeGUID, entry->mad.addrInfo.dlid, p->PortSelectMask[3], p->VLSelectMask);
+
+	BSWAP_STL2_INFREQUENT_COUNTERS_REQ(p);
+
+	cs_cntxt_set_callback(entry, DispatchPacketCallback, disppacket);
+	if (VSTATUS_OK ==  PmDispatcherSend(pm, entry))
+		return VSTATUS_OK;
+fail:
+	PmFailPacketQuery(entry, disppacket, MMTHD_GET, STL_PM_ATTRIB_ID_INFREQUENT_COUNTERS);
+	return VSTATUS_NOT_FOUND;	// no work started
+
+}	// End of PmSendGetInfrequentCounters()
 
 static Status_t PmSendGetErrorInfo(Pm_t *pm, PmDispatcherNode_t *dispnode, PmDispatcherPacket_t *disppacket)
 {
 	cntxt_entry_t *entry;
 	PmNode_t *pmnodep = dispnode->info.pmnodep;
+	STL_LID dlid = PmPacketDlid(disppacket);
 	STL_ERROR_INFO_REQ *p;
 
 	INCREMENT_PM_COUNTER(pmCounterGetErrorInfo);
-	entry = PmInitMad(pm, pmnodep, MMTHD_GET, STL_PM_ATTRIB_ID_ERROR_INFO, (disppacket->numPorts) << 24);
+	entry = PmInitMad(pm, pmnodep, dlid, MMTHD_GET, STL_PM_ATTRIB_ID_ERROR_INFO, (disppacket->numPorts) << 24);
 	if (! entry)
 		goto fail;
 
@@ -750,7 +1316,7 @@ static Status_t PmSendGetErrorInfo(Pm_t *pm, PmDispatcherNode_t *dispnode, PmDis
 
 	IB_LOG_DEBUG1_FMT(__func__, "%.*s Guid "FMT_U64" LID 0x%x PortSelectMask[3]: "FMT_U64"",
 		(int)sizeof(pmnodep->nodeDesc.NodeString), pmnodep->nodeDesc.NodeString,
-		pmnodep->NodeGUID, pmnodep->dlid, p->PortSelectMask[3]);
+		pmnodep->NodeGUID, entry->mad.addrInfo.dlid, p->PortSelectMask[3]);
 
 	BSWAP_STL_ERROR_INFO_REQ(p);
 
@@ -766,10 +1332,11 @@ static Status_t PmSendClearErrorInfo(Pm_t *pm, PmDispatcherNode_t *dispnode, PmD
 {
 	cntxt_entry_t *entry;
 	PmNode_t *pmnodep = dispnode->info.pmnodep;
+	STL_LID dlid = PmPacketDlid(disppacket);
 	STL_ERROR_INFO_REQ *p;
 
 	INCREMENT_PM_COUNTER(pmCounterSetErrorInfo);
-	entry = PmInitMad(pm, pmnodep, MMTHD_SET, STL_PM_ATTRIB_ID_ERROR_INFO, (disppacket->numPorts) << 24);
+	entry = PmInitMad(pm, pmnodep, dlid, MMTHD_SET, STL_PM_ATTRIB_ID_ERROR_INFO, (disppacket->numPorts) << 24);
 	if (! entry)
 		goto fail;
 
@@ -782,7 +1349,7 @@ static Status_t PmSendClearErrorInfo(Pm_t *pm, PmDispatcherNode_t *dispnode, PmD
 
 	IB_LOG_DEBUG1_FMT(__func__, "%.*s Guid "FMT_U64" LID 0x%x PortSelectMask[3]: "FMT_U64"",
 		(int)sizeof(pmnodep->nodeDesc.NodeString), pmnodep->nodeDesc.NodeString,
-		pmnodep->NodeGUID, pmnodep->dlid, p->PortSelectMask[3]);
+		pmnodep->NodeGUID, entry->mad.addrInfo.dlid, p->PortSelectMask[3]);
 
 	BSWAP_STL_ERROR_INFO_REQ(p);
 
@@ -800,7 +1367,7 @@ static void DispatchPacketDone(Pm_t *pm, PmDispatcherPacket_t *disppacket)
 
 	IB_LOG_DEBUG3_FMT(__func__,"%.*s Guid "FMT_U64" LID 0x%x",
 		(int)sizeof(dispnode->info.pmnodep->nodeDesc.NodeString), dispnode->info.pmnodep->nodeDesc.NodeString,
-		dispnode->info.pmnodep->NodeGUID, dispnode->info.pmnodep->dlid);
+		dispnode->info.pmnodep->NodeGUID, dispnode->info.dispatchLid);
 
 	DEBUG_ASSERT(dispnode->info.state != PM_DISP_NODE_DONE);
 	// if dispport->failed,
@@ -832,7 +1399,7 @@ static void DispatchPacketCallback(cntxt_entry_t *entry, Status_t status, void *
 
 	IB_LOG_DEBUG3_FMT( __func__,"%.*s Guid "FMT_U64" LID 0x%x NodeState %u Ports %u PortSelectMask[3] "FMT_U64,
 		(int)sizeof(dispnode->info.pmnodep->nodeDesc.NodeString), dispnode->info.pmnodep->nodeDesc.NodeString,
-		dispnode->info.pmnodep->NodeGUID, dispnode->info.pmnodep->dlid, dispnode->info.state,
+		dispnode->info.pmnodep->NodeGUID, PmPacketDlid(disppacket), dispnode->info.state,
 		disppacket->numPorts, disppacket->PortSelectMask[3] );
 
 	switch (dispnode->info.state) {
@@ -840,13 +1407,19 @@ static void DispatchPacketCallback(cntxt_entry_t *entry, Status_t status, void *
 		if (dispnode->info.pmnodep->nodeType == STL_NODE_FI) {
 			if (status != VSTATUS_OK || mad == NULL) {
 				PmFailPacketQuery(entry, disppacket, (mad ? mad->base.method : MMTHD_GET),
-								  (mad ? mad->base.aid : STL_PM_ATTRIB_ID_PORT_STATUS) );
+					(mad ? mad->base.aid : (dispnode->info.pmnodep->u.s.PmaIsNodeClocksSupported ?
+							STL_PM_ATTRIB_ID_ALL_COUNTERS : STL_PM_ATTRIB_ID_PORT_STATUS) ) );
 				goto nextpacket;	// PacketDone called on Fail
 			} else if (mad->base.status != MAD_STATUS_SUCCESS) {
 				PmMadFailPacketQuery(entry, mad, disppacket);
 				goto nextpacket;	// PacketDone called on Fail
 			} else {
 				// process port status
+				if (dispnode->info.pmnodep->u.s.PmaIsNodeClocksSupported) {
+					STL2_ALL_COUNTERS_RSP *AllCountersMad = (STL2_ALL_COUNTERS_RSP *)&mad->data;
+					BSWAP_STL2_ALL_COUNTERS_RSP(AllCountersMad);
+					PmCopyAllCounters(AllCountersMad, disppacket);
+				} else
 				{
 					STL_PORT_STATUS_RSP *portStatusMad = (STL_PORT_STATUS_RSP *)&mad->data;
 					BSWAP_STL_PORT_STATUS_RSP(portStatusMad);
@@ -859,13 +1432,30 @@ static void DispatchPacketCallback(cntxt_entry_t *entry, Status_t status, void *
 		} else if (dispnode->info.pmnodep->nodeType == STL_NODE_SW) {
 			if (status != VSTATUS_OK || mad == NULL) {
 				PmFailPacketQuery(entry, disppacket, (mad ? mad->base.method : MMTHD_GET),
-					(mad ? mad->base.aid : STL_PM_ATTRIB_ID_DATA_PORT_COUNTERS) );
+					(mad ? mad->base.aid : (dispnode->info.pmnodep->u.s.PmaIsNodeClocksSupported ?
+							STL_PM_ATTRIB_ID_FREQUENT_COUNTERS : STL_PM_ATTRIB_ID_DATA_PORT_COUNTERS) ) );
 
 				goto nextpacket;	// PacketDone called on Fail
 			} else if (mad->base.status != MAD_STATUS_SUCCESS) {
 				PmMadFailPacketQuery(entry, mad, disppacket);
 				goto nextpacket;	// PacketDone called on Fail
 			}
+			if (dispnode->info.pmnodep->u.s.PmaIsNodeClocksSupported) {
+				if (mad->base.aid != STL_PM_ATTRIB_ID_FREQUENT_COUNTERS) {
+					PmMadAttrWrongPacketQuery(entry, mad, disppacket);
+					goto nextpacket;    // PacketDone called on Fail
+				}
+				STL2_FREQUENT_COUNTERS_RSP *frequentCountersMad = (STL2_FREQUENT_COUNTERS_RSP *)&mad->data;
+				BSWAP_STL2_FREQUENT_COUNTERS_RSP(frequentCountersMad);
+
+				if ((memcmp(frequentCountersMad->PortSelectMask, disppacket->PortSelectMask, sizeof(uint64)*4) != 0) ||
+					(frequentCountersMad->VLSelectMask != disppacket->VLSelectMask)) {
+					PmMadSelectWrongPacketQuery(entry, mad, disppacket);
+					goto nextpacket;    // PacketDone called on Fail
+				}
+				// Process Frequent Counters MAD
+				PmCopyFrequentCounters(frequentCountersMad, disppacket);
+			} else
 			{
 				if (mad->base.aid != STL_PM_ATTRIB_ID_DATA_PORT_COUNTERS) {
 					PmMadAttrWrongPacketQuery(entry, mad, disppacket);
@@ -889,7 +1479,8 @@ static void DispatchPacketCallback(cntxt_entry_t *entry, Status_t status, void *
 		if (status != VSTATUS_OK || mad == NULL) {
 
 			PmFailPacketQuery(entry, disppacket, (mad ? mad->base.method : MMTHD_GET),
-					(mad ? mad->base.aid : STL_PM_ATTRIB_ID_ERROR_PORT_COUNTERS) );
+					(mad ? mad->base.aid : (dispnode->info.pmnodep->u.s.PmaIsNodeClocksSupported ?
+							STL_PM_ATTRIB_ID_INFREQUENT_COUNTERS : STL_PM_ATTRIB_ID_ERROR_PORT_COUNTERS) ) );
 
 			goto nextpacket;	// PacketDone called on Fail
 		} else if (mad->base.status != MAD_STATUS_SUCCESS) {
@@ -897,6 +1488,23 @@ static void DispatchPacketCallback(cntxt_entry_t *entry, Status_t status, void *
 			goto nextpacket;	// PacketDone called on Fail
 		}
 
+		if (dispnode->info.pmnodep->u.s.PmaIsNodeClocksSupported) {
+			if (mad->base.aid != STL_PM_ATTRIB_ID_INFREQUENT_COUNTERS) {
+				PmMadAttrWrongPacketQuery(entry, mad, disppacket);
+				goto nextpacket;	// PacketDone called on Fail
+			}
+
+			STL2_INFREQUENT_COUNTERS_RSP *infrequentCountersMad = (STL2_INFREQUENT_COUNTERS_RSP *)&mad->data;
+			BSWAP_STL2_INFREQUENT_COUNTERS_RSP(infrequentCountersMad);
+
+			if ((memcmp(infrequentCountersMad->PortSelectMask, disppacket->PortSelectMask, sizeof(uint64)*4) != 0) ||
+				(infrequentCountersMad->VLSelectMask != disppacket->VLSelectMask)) {
+				PmMadSelectWrongPacketQuery(entry, mad, disppacket);
+				goto nextpacket;    // PacketDone called on Fail
+			}
+			// Process Infrequent Counters MAD
+			PmCopyInfrequentCounters(infrequentCountersMad, disppacket);
+		} else 
 		{
 			if (mad->base.aid != STL_PM_ATTRIB_ID_ERROR_PORT_COUNTERS) {
 				PmMadAttrWrongPacketQuery(entry, mad, disppacket);
@@ -1035,7 +1643,7 @@ extern Pm_t g_pmSweepData;
 //        n > 0 for a > b   
 int PmDispatcherSwitchPortDataCompare(const void *a, const void *b)
 {
-	// First Level Compare: NULL check -> Decending 
+	// First Level Compare: NULL check -> Descending 
 	PmDispatcherSwitchPort_t *A = (PmDispatcherSwitchPort_t *)a;
 	PmDispatcherSwitchPort_t *B = (PmDispatcherSwitchPort_t *)b;
     
@@ -1043,7 +1651,7 @@ int PmDispatcherSwitchPortDataCompare(const void *a, const void *b)
 	if (A->flags.s.Skip)						return 1;
 	if (B->flags.s.Skip)						return -1;
 	if (g_pmSweepData.pmFlags & STL_PM_PROCESS_VL_COUNTERS) {
-		// Second Level Compare: numVLs -> Decending
+		// Second Level Compare: numVLs -> Descending
 		if (A->NumVLs < B->NumVLs) return 1;
 		if (A->NumVLs > B->NumVLs) return -1;
 
@@ -1060,7 +1668,7 @@ int PmDispatcherSwitchPortDataCompare(const void *a, const void *b)
 //        n > 0 for a > b   
 int PmDispatcherSwitchPortErrorCompare(const void *a, const void *b)
 {
-	// First Level Compare: NULL check -> Decending 
+	// First Level Compare: NULL check -> Descending 
 	PmDispatcherSwitchPort_t *A = (PmDispatcherSwitchPort_t *)a;
 	PmDispatcherSwitchPort_t *B = (PmDispatcherSwitchPort_t *)b;
     
@@ -1071,7 +1679,7 @@ int PmDispatcherSwitchPortErrorCompare(const void *a, const void *b)
     if (A->flags.s.NeedsError)							return -1;
     if (B->flags.s.NeedsError)							return 1;
 	if (g_pmSweepData.pmFlags & STL_PM_PROCESS_VL_COUNTERS) {
-        // Second Level Compare: numVLs -> Decending
+        // Second Level Compare: numVLs -> Descending
         if (A->NumVLs < B->NumVLs) return 1;
         if (A->NumVLs > B->NumVLs) return -1;
 
@@ -1088,7 +1696,7 @@ int PmDispatcherSwitchPortErrorCompare(const void *a, const void *b)
 //        n > 0 for a > b   
 int PmDispatcherSwitchPortClearCompare(const void *a, const void *b)
 {
-	// First Level Compare: NULL check -> Decending 
+	// First Level Compare: NULL check -> Descending 
 	PmDispatcherSwitchPort_t *A = (PmDispatcherSwitchPort_t *)a;
 	PmDispatcherSwitchPort_t *B = (PmDispatcherSwitchPort_t *)b;
     
@@ -1103,7 +1711,7 @@ int PmDispatcherSwitchPortClearCompare(const void *a, const void *b)
 }	// End of PmDispatcherSwitchPortClearCompare()
 int PmDispatcherSwitchPortErrorInfoCompare(const void *a, const void *b)
 {
-	// First Level Compare: NULL check -> Decending
+	// First Level Compare: NULL check -> Descending
 	PmDispatcherSwitchPort_t *A = (PmDispatcherSwitchPort_t *)a;
 	PmDispatcherSwitchPort_t *B = (PmDispatcherSwitchPort_t *)b;
 
@@ -1118,7 +1726,7 @@ int PmDispatcherSwitchPortErrorInfoCompare(const void *a, const void *b)
 }	// End of PmDispatcherSwitchPortErrorInfoCompare()
 int PmDispatcherSwitchPortErrorInfoClearCompare(const void *a, const void *b)
 {
-	// First Level Compare: NULL check -> Decending
+	// First Level Compare: NULL check -> Descending
 	PmDispatcherSwitchPort_t *A = (PmDispatcherSwitchPort_t *)a;
 	PmDispatcherSwitchPort_t *B = (PmDispatcherSwitchPort_t *)b;
 
@@ -1138,7 +1746,7 @@ int PmDispatcherSwitchPortErrorInfoClearCompare(const void *a, const void *b)
 //        n > 0 for a > b
 int PmDispatcherPortNumCompare(const void *a, const void *b)
 {
-	// First Level Compare: NULL check -> Decending
+	// First Level Compare: NULL check -> Descending
 	PmDispatcherPort_t *A = (PmDispatcherPort_t *)a;
 	PmDispatcherPort_t *B = (PmDispatcherPort_t *)b;
 
@@ -1147,15 +1755,17 @@ int PmDispatcherPortNumCompare(const void *a, const void *b)
 
 // start processing of a node
 // returns OK if a node was dispatched, returns NOT_FOUND if none dispatched
-static Status_t DispatchNode(Pm_t *pm, PmNode_t *pmnodep, PmDispatcherNode_t *dispnode)
+static Status_t DispatchNode(Pm_t *pm, PmNode_t *pmnodep, STL_LID lid, PmDispatcherNode_t *dispnode)
 {
 	IB_LOG_DEBUG3_FMT(__func__,"%.*s Guid "FMT_U64" LID 0x%x",
 		(int)sizeof(pmnodep->nodeDesc.NodeString), pmnodep->nodeDesc.NodeString,
-		pmnodep->NodeGUID, pmnodep->dlid);
+		pmnodep->NodeGUID, lid);
 
 	memset(&dispnode->info, 0, sizeof(dispnode->info));
 	dispnode->info.pmnodep = pmnodep;
-	dispnode->info.numPorts = ((pmnodep->nodeType == STL_NODE_SW) ? pmnodep->numPorts + 1 : 1);
+	// Keep the per-dispatch LID out of shared PmNode state.
+	dispnode->info.dispatchLid = lid;
+	dispnode->info.numPorts = pmnodep->numPorts + 1;
 	pm->Dispatcher.numOutstandingNodes++;
 	return DispatchNodeNextStep(pm, pmnodep, dispnode);
 }
@@ -1177,18 +1787,22 @@ static Status_t DispatchNodeNextStep(Pm_t *pm, PmNode_t *pmnodep, PmDispatcherNo
 
 	IB_LOG_DEBUG3_FMT(__func__,"%.*s Guid "FMT_U64" LID 0x%x NodeState %u",
 		(int)sizeof(pmnodep->nodeDesc.NodeString), pmnodep->nodeDesc.NodeString,
-		pmnodep->NodeGUID, pmnodep->dlid, dispnode->info.state);
+		pmnodep->NodeGUID, dispnode->info.dispatchLid, dispnode->info.state);
 
 	switch (dispnode->info.state) {
 	case PM_DISP_NODE_NONE:
 		if (! pmnodep->u.s.PmaGotClassPortInfo) {
+			// Send only one ClassPortInfo request for a multi-port HFI.
+			if (pm_is_multi_port_ca(pmnodep))
+				pmnodep->u.s.PmaGotClassPortInfo = 1;
+
 			dispnode->info.state = PM_DISP_NODE_CLASS_INFO;
 			return PmSendGetClassPortInfo(pm, dispnode);
 		}
 	case PM_DISP_NODE_CLASS_INFO:
 		dispnode->info.state = PM_DISP_NODE_GET_DATACOUNTERS;
         // Allocate activePorts[]
-		size = sizeof(PmDispatcherSwitchPort_t) * dispnode->info.numPorts;
+		size = sizeof(PmDispatcherSwitchPort_t) * (dispnode->info.numPorts + 1);
 
         status = vs_pool_alloc(&pm_pool, size, (void *)&dispnode->info.activePorts);
         if (status != VSTATUS_OK || !dispnode->info.activePorts) {
@@ -1197,30 +1811,52 @@ static Status_t DispatchNodeNextStep(Pm_t *pm, PmNode_t *pmnodep, PmDispatcherNo
             return VSTATUS_NOT_FOUND;
         }
         memset(dispnode->info.activePorts, 0, size);
- 
-		// Initialize activePorts[] for DataPortCounters
-		for (i = 0; i < dispnode->info.numPorts; i++) { 
 
-			if (pmnodep->nodeType == STL_NODE_SW) {
+		// Initialize activePorts[] for DataPortCounters of the switch
+		if (pmnodep->nodeType == STL_NODE_SW) {
+			for (i = 0; i <= dispnode->info.numPorts; i++) {
+
 				pmportp = pmnodep->up.swPorts[i];
-			} else {
-				pmportp = pmnodep->up.caPortp;
-			}
-			if ( !(pmportp) || !(pmportp->Image[pm->SweepIndex].u.s.active) /* || !(pmportp->u.s.PmaAvoid) */) {
-				
-				dispnode->info.activePorts[i].portNum = 0xFF;
-				dispnode->info.activePorts[i].flags.s.Skip = 1;
-				continue;
-			}
-			dispnode->info.activePorts[i].portNum = pmportp->portNum;
-			dispnode->info.activePorts[i].flags.AsReg8 = 0;
 
-			if (pm->pmFlags & STL_PM_PROCESS_VL_COUNTERS) {
-				dispnode->info.activePorts[i].VLSelectMask = pmportp->Image[pm->SweepIndex].vlSelectMask;
-				for ( j = 0, VlSelectMask = dispnode->info.activePorts[i].VLSelectMask;
-						j < STL_MAX_VLS; j++, VlSelectMask >>= 1 ) 
-					if (VlSelectMask & 0x1)
-						dispnode->info.activePorts[i].NumVLs++;
+				if ( !(pmportp) || !(pmportp->Image[pm->SweepIndex].u.s.active) /* || !(pmportp->u.s.PmaAvoid) */) {
+					
+					dispnode->info.activePorts[i].portNum = 0xFF;
+					dispnode->info.activePorts[i].flags.s.Skip = 1;
+					continue;
+				}
+				dispnode->info.activePorts[i].portNum = pmportp->portNum;
+				dispnode->info.activePorts[i].flags.AsReg8 = 0;
+
+				if (pm->pmFlags & STL_PM_PROCESS_VL_COUNTERS) {
+					dispnode->info.activePorts[i].VLSelectMask = pmportp->Image[pm->SweepIndex].vlSelectMask;
+					for ( j = 0, VlSelectMask = dispnode->info.activePorts[i].VLSelectMask;
+							j < STL_MAX_VLS; j++, VlSelectMask >>= 1 ) 
+						if (VlSelectMask & 0x1)
+							dispnode->info.activePorts[i].NumVLs++;
+				}
+			}
+		} else {
+			// Initialize activePorts[] for DataPortCounters of the CA
+			for (i = 0; i <= dispnode->info.numPorts; i++) {
+
+				pmportp = pmnodep->up.caPorts[i];
+
+				if ( !(pmportp) || !(pmportp->Image[pm->SweepIndex].u.s.active) /* || !(pmportp->u.s.PmaAvoid) */) {
+					
+					dispnode->info.activePorts[i].portNum = 0xFF;
+					dispnode->info.activePorts[i].flags.s.Skip = 1;
+					continue;
+				}
+				dispnode->info.activePorts[i].portNum = pmportp->portNum;
+				dispnode->info.activePorts[i].flags.AsReg8 = 0;
+
+				if (pm->pmFlags & STL_PM_PROCESS_VL_COUNTERS) {
+					dispnode->info.activePorts[i].VLSelectMask = pmportp->Image[pm->SweepIndex].vlSelectMask;
+					for ( j = 0, VlSelectMask = dispnode->info.activePorts[i].VLSelectMask;
+							j < STL_MAX_VLS; j++, VlSelectMask >>= 1 ) 
+						if (VlSelectMask & 0x1)
+							dispnode->info.activePorts[i].NumVLs++;
+				}
 			}
 		}
 
@@ -1233,7 +1869,7 @@ static Status_t DispatchNodeNextStep(Pm_t *pm, PmNode_t *pmnodep, PmDispatcherNo
 				sizeof(PmDispatcherSwitchPort_t), PmDispatcherSwitchPortDataCompare );
 		}
 
-		for (i = 0; i < dispnode->info.numPorts; i++) {
+		for (i = 0; i <= dispnode->info.numPorts; i++) {
 			IB_LOG_DEBUG4_FMT( __func__,"%.*s Post-qsort: activePorts[%d]: numVLs %u portNum %u flags 0x%02x VLSelect 0x%08x",
 				(int)sizeof(pmnodep->nodeDesc.NodeString), pmnodep->nodeDesc.NodeString, i,
 				dispnode->info.activePorts[i].NumVLs, dispnode->info.activePorts[i].portNum, 
@@ -1263,7 +1899,7 @@ static Status_t DispatchNodeNextStep(Pm_t *pm, PmNode_t *pmnodep, PmDispatcherNo
 					qsort( dispnode->info.activePorts, (size_t)dispnode->info.numPorts,
 						   sizeof(PmDispatcherSwitchPort_t), PmDispatcherSwitchPortErrorCompare );
 				}
-				for (i = 0; i < dispnode->info.numPorts && dispnode->info.activePorts[i].flags.s.NeedsError; i++) {
+				for (i = 0; i <= dispnode->info.numPorts && dispnode->info.activePorts[i].flags.s.NeedsError; i++) {
 					dispnode->info.activePorts[i].flags.s.IsDispatched = 0;
 				}
 				ret = DispatcherStartSweepAllPorts(pm, dispnode);
@@ -1279,11 +1915,11 @@ static Status_t DispatchNodeNextStep(Pm_t *pm, PmNode_t *pmnodep, PmDispatcherNo
 		dispnode->info.u.s.needClearSome = 0;
 		dispnode->info.u.s.canClearAll = 1;
 		dispnode->info.clearCounterSelect = clearCounterSelect = 0;
-		for (i = 0; i < dispnode->info.numPorts && !dispnode->info.activePorts[i].flags.s.Skip; i++) {
+		for (i = 0; i <= dispnode->info.numPorts && !dispnode->info.activePorts[i].flags.s.Skip; i++) {
 			if (pmnodep->nodeType == STL_NODE_SW) {
 				pmportp = pmnodep->up.swPorts[dispnode->info.activePorts[i].portNum];
 			} else {
-				pmportp = pmnodep->up.caPortp;
+				pmportp = pmnodep->up.caPorts[dispnode->info.activePorts[i].portNum];
 			}
 			
 			if (PmTabulatePort(pm, pmportp, pm->SweepIndex, &clearCounterSelect)) {
@@ -1309,7 +1945,7 @@ static Status_t DispatchNodeNextStep(Pm_t *pm, PmNode_t *pmnodep, PmDispatcherNo
 				qsort( dispnode->info.activePorts, (size_t)dispnode->info.numPorts,
 					   sizeof(PmDispatcherSwitchPort_t), PmDispatcherSwitchPortClearCompare );
 			}
-			for (i = 0; i < dispnode->info.numPorts && dispnode->info.activePorts[i].flags.s.NeedsClear; i++) {
+			for (i = 0; i <= dispnode->info.numPorts && dispnode->info.activePorts[i].flags.s.NeedsClear; i++) {
 				dispnode->info.activePorts[i].flags.s.IsDispatched = 0;
 			}
 			ret = DispatcherStartSweepAllPorts(pm, dispnode);
@@ -1332,7 +1968,7 @@ static Status_t DispatchNodeNextStep(Pm_t *pm, PmNode_t *pmnodep, PmDispatcherNo
 				qsort( dispnode->info.activePorts, (size_t)dispnode->info.numPorts,
 					   sizeof(PmDispatcherSwitchPort_t), PmDispatcherSwitchPortErrorInfoCompare );
 			}
-			for (i = 0; i < dispnode->info.numPorts && dispnode->info.activePorts[i].flags.s.NeedsErrorInfo; i++) {
+			for (i = 0; i <= dispnode->info.numPorts && dispnode->info.activePorts[i].flags.s.NeedsErrorInfo; i++) {
 				dispnode->info.activePorts[i].flags.s.IsDispatched = 0;
 			}
 			ret = DispatcherStartSweepAllPorts(pm, dispnode);
@@ -1356,7 +1992,7 @@ static Status_t DispatchNodeNextStep(Pm_t *pm, PmNode_t *pmnodep, PmDispatcherNo
 				qsort( dispnode->info.activePorts, (size_t)dispnode->info.numPorts,
 					   sizeof(PmDispatcherSwitchPort_t), PmDispatcherSwitchPortErrorInfoClearCompare );
 			}
-			for (i = 0; i < dispnode->info.numPorts && dispnode->info.activePorts[i].flags.s.NeedsClearErrorInfo; i++) {
+			for (i = 0; i <= dispnode->info.numPorts && dispnode->info.activePorts[i].flags.s.NeedsClearErrorInfo; i++) {
 				dispnode->info.activePorts[i].flags.s.IsDispatched = 0;
 			}
 			ret = DispatcherStartSweepAllPorts(pm, dispnode);
@@ -1393,7 +2029,7 @@ static uint8 DispatcherStartSweepAllPorts(Pm_t *pm, PmDispatcherNode_t *dispnode
 
 	IB_LOG_DEBUG3_FMT(__func__,"%.*s Guid "FMT_U64" LID 0x%x NodeState %u",
 		(int)sizeof(pmnodep->nodeDesc.NodeString), pmnodep->nodeDesc.NodeString,
-		pmnodep->NodeGUID, pmnodep->dlid, dispnode->info.state);
+		pmnodep->NodeGUID, dispnode->info.dispatchLid, dispnode->info.state);
 #endif
 
     for (slot = 0; slot < pm_config.PmaBatchSize; ) {
@@ -1432,7 +2068,7 @@ static Status_t DispatchNextPacket(Pm_t *pm, PmDispatcherNode_t *dispnode, PmDis
       
 	IB_LOG_DEBUG3_FMT(__func__,"%.*s Guid "FMT_U64" LID 0x%x Node State %u",
 		(int)sizeof(pmnodep->nodeDesc.NodeString), pmnodep->nodeDesc.NodeString,
-		pmnodep->NodeGUID, pmnodep->dlid, dispnode->info.state);
+		pmnodep->NodeGUID, dispnode->info.dispatchLid, dispnode->info.state);
 
 	dispnode->info.nextPort = dispnode->info.activePorts; //reset pointer to the top to grab and skipped over ports
 
@@ -1440,11 +2076,11 @@ static Status_t DispatchNextPacket(Pm_t *pm, PmDispatcherNode_t *dispnode, PmDis
 		if (pmnodep->nodeType == STL_NODE_SW)
 			pmportp = pmnodep->up.swPorts[dispnode->info.nextPort->portNum];
 		else
-			pmportp = pmnodep->up.caPortp;
+			pmportp = pmnodep->up.caPorts[dispnode->info.nextPort->portNum];
 
 		//FIXME: ACG - Should this be added to parent function like above and removed?
 		// Commented out because it will cause Inf loop when true.
-		// I am not removing this code, because It may be usefull when multiport queries fail.
+		// I am not removing this code, because It may be useful when multiport queries fail.
 		//if (pmportp->Image[pm->SweepIndex].u.s.queryStatus != PM_QUERY_STATUS_OK) 
 		//	continue;
         
@@ -1483,6 +2119,10 @@ static Status_t DispatchNextPacket(Pm_t *pm, PmDispatcherNode_t *dispnode, PmDis
 doneNode:
 	return VSTATUS_NOPORT;
 abort:
+	if (disppacket->DispPorts) {
+		vs_pool_free(&pm_pool, disppacket->DispPorts);
+		disppacket->DispPorts = NULL;
+	}
 	return VSTATUS_NOT_FOUND;
 }
 int MergePortIntoPacket(Pm_t *pm, PmDispatcherNode_t *dispnode, PmPort_t *pmportp, PmDispatcherPacket_t *disppacket)
@@ -1495,18 +2135,24 @@ int MergePortIntoPacket(Pm_t *pm, PmDispatcherNode_t *dispnode, PmPort_t *pmport
 
 	IB_LOG_DEBUG3_FMT(__func__,"%.*s Guid "FMT_U64" LID 0x%x Node State %u PortSelectMask[3] "FMT_U64" ",
 		(int)sizeof(dispnode->info.pmnodep->nodeDesc.NodeString), dispnode->info.pmnodep->nodeDesc.NodeString,
-		dispnode->info.pmnodep->NodeGUID, dispnode->info.pmnodep->dlid,
+		dispnode->info.pmnodep->NodeGUID, dispnode->info.dispatchLid,
 		dispnode->info.state, disppacket->PortSelectMask[3]);
 
     switch (dispnode->info.state) {
 	case PM_DISP_NODE_GET_DATACOUNTERS:
 		if (dispnode->info.pmnodep->nodeType == STL_NODE_SW) {
+			if (dispnode->info.pmnodep->u.s.PmaIsNodeClocksSupported) {
+				sizeRemaining -= (sizeof(STL2_FREQUENT_COUNTERS_RSP) - sizeof(STL2_FREQUENT_COUNTERS_PORT));
+			} else 
 			{
 				sizeRemaining -= (sizeof(STL_DATA_PORT_COUNTERS_RSP) - sizeof(struct _port_dpctrs));
 			}
 		}
         break;
 	case PM_DISP_NODE_GET_ERRORCOUNTERS:
+		if (dispnode->info.pmnodep->u.s.PmaIsNodeClocksSupported) {
+			sizeRemaining -= (sizeof(STL2_INFREQUENT_COUNTERS_RSP) - sizeof(STL2_INFREQUENT_COUNTERS_PORT));
+		} else 
 		{
 			sizeRemaining -= (sizeof(STL_ERROR_PORT_COUNTERS_RSP) - sizeof(struct _port_epctrs));
 		}
@@ -1532,10 +2178,11 @@ int MergePortIntoPacket(Pm_t *pm, PmDispatcherNode_t *dispnode, PmPort_t *pmport
 	if (disppacket->numPorts == 0) {
 		switch (dispnode->info.state) {
 		case PM_DISP_NODE_GET_DATACOUNTERS:
-			if (dispnode->info.pmnodep->nodeType == STL_NODE_SW) 
+			if (dispnode->info.pmnodep->nodeType == STL_NODE_SW) {
 				status = vs_pool_alloc(&pm_pool, sizeof(PmDispatcherPort_t) * (sizeRemaining/sizePortInMad), (void *)&disppacket->DispPorts);
-			else
+			} else {
 				status = vs_pool_alloc(&pm_pool, sizeof(PmDispatcherPort_t), (void *)&disppacket->DispPorts);
+			}
 			break;
 		case PM_DISP_NODE_GET_ERRORCOUNTERS:
 			status = vs_pool_alloc(&pm_pool, sizeof(PmDispatcherPort_t) * (sizeRemaining/sizePortInMad), (void *)&disppacket->DispPorts);
@@ -1569,12 +2216,12 @@ int MergePortIntoPacket(Pm_t *pm, PmDispatcherNode_t *dispnode, PmPort_t *pmport
             disppacket->DispPorts[0].pmportp = pmportp;
             disppacket->DispPorts[0].dispNodeSwPort = dispnode->info.nextPort;
             disppacket->DispPorts[0].dispnode = dispnode;
-            disppacket->DispPorts[0].pPortImage = &pmportp->Image[pm->SweepIndex];
+            disppacket->DispPorts[0].pPortImage = (pmportp) ? &pmportp->Image[pm->SweepIndex] : NULL;
 			disppacket->DispPorts[0].pPortImagePrev =
-				(pm->LastSweepIndex != PM_IMAGE_INDEX_INVALID ? &pmportp->Image[pm->LastSweepIndex] : NULL);
+				(((pmportp) && (pm->LastSweepIndex != PM_IMAGE_INDEX_INVALID)) ? &pmportp->Image[pm->LastSweepIndex] : NULL);
             disppacket->DispPorts[0].dispNodeSwPort->flags.s.IsDispatched = 1;
             disppacket->numPorts = 1;
-            setPortSelectMask(disppacket->PortSelectMask, pmportp->portNum, TRUE);
+			if (pmportp) setPortSelectMask(disppacket->PortSelectMask, pmportp->portNum, TRUE);
             disppacket->VLSelectMask = dispnode->info.nextPort->VLSelectMask;
             //--if packet is empty copy single packet and mark packet as full
 
@@ -1583,26 +2230,26 @@ int MergePortIntoPacket(Pm_t *pm, PmDispatcherNode_t *dispnode, PmPort_t *pmport
 		if (disppacket->numPorts) {
 			if (dispnode->info.state == PM_DISP_NODE_CLR_PORT_STATUS) {
 				pmFirstPort = disppacket->DispPorts[0].pmportp;
-				if (pmportp->Image[pm->SweepIndex].clearSelectMask.AsReg32 ==
+				if (pmportp && pmportp->Image[pm->SweepIndex].clearSelectMask.AsReg32 ==
 						pmFirstPort->Image[pm->SweepIndex].clearSelectMask.AsReg32) {
 					disppacket->numPorts++;
-					setPortSelectMask(disppacket->PortSelectMask, pmportp->portNum, FALSE);
+					if (pmportp) setPortSelectMask(disppacket->PortSelectMask, pmportp->portNum, FALSE);
 					dispnode->info.nextPort->flags.s.IsDispatched = 1;
 				} else return PM_DISP_SW_MERGE_NOMERGE;
 			} else if (dispnode->info.state == PM_DISP_NODE_CLR_ERRORINFO) {
 				disppacket->numPorts++;
-				setPortSelectMask(disppacket->PortSelectMask, pmportp->portNum, FALSE);
+				if (pmportp) setPortSelectMask(disppacket->PortSelectMask, pmportp->portNum, FALSE);
 				dispnode->info.nextPort->flags.s.IsDispatched = 1;
 			} else if (dispnode->info.state == PM_DISP_NODE_GET_ERRORINFO) {
 				disppacket->DispPorts[disppacket->numPorts].pmportp = pmportp;
 				disppacket->DispPorts[disppacket->numPorts].dispNodeSwPort = dispnode->info.nextPort;
 				disppacket->DispPorts[disppacket->numPorts].dispnode = dispnode;
-				disppacket->DispPorts[disppacket->numPorts].pPortImage = &pmportp->Image[pm->SweepIndex];
+				disppacket->DispPorts[disppacket->numPorts].pPortImage = (pmportp) ? &pmportp->Image[pm->SweepIndex] : NULL;
 				disppacket->DispPorts[disppacket->numPorts].pPortImagePrev =
-					(pm->LastSweepIndex != PM_IMAGE_INDEX_INVALID ? &pmportp->Image[pm->LastSweepIndex] : NULL);
+					(((pmportp) && (pm->LastSweepIndex != PM_IMAGE_INDEX_INVALID)) ? &pmportp->Image[pm->LastSweepIndex] : NULL);
 				disppacket->DispPorts[disppacket->numPorts].dispNodeSwPort->flags.s.IsDispatched = 1;
 				disppacket->numPorts++;
-				setPortSelectMask(disppacket->PortSelectMask, pmportp->portNum, FALSE);
+				if (pmportp) setPortSelectMask(disppacket->PortSelectMask, pmportp->portNum, FALSE);
 			} else {
 				//check to make sure port can be combined into packet. check for similar VL Mask.
 				if ((dispnode->info.nextPort->VLSelectMask | disppacket->VLSelectMask)
@@ -1610,12 +2257,12 @@ int MergePortIntoPacket(Pm_t *pm, PmDispatcherNode_t *dispnode, PmPort_t *pmport
 					disppacket->DispPorts[disppacket->numPorts].pmportp = pmportp;
 					disppacket->DispPorts[disppacket->numPorts].dispNodeSwPort = dispnode->info.nextPort;
 					disppacket->DispPorts[disppacket->numPorts].dispnode = dispnode;
-					disppacket->DispPorts[disppacket->numPorts].pPortImage = &pmportp->Image[pm->SweepIndex];
+					disppacket->DispPorts[disppacket->numPorts].pPortImage = (pmportp) ? &pmportp->Image[pm->SweepIndex] : NULL;
 					disppacket->DispPorts[disppacket->numPorts].pPortImagePrev =
-						(pm->LastSweepIndex != PM_IMAGE_INDEX_INVALID ? &pmportp->Image[pm->LastSweepIndex] : NULL);
+						(((pmportp) && (pm->LastSweepIndex != PM_IMAGE_INDEX_INVALID)) ? &pmportp->Image[pm->LastSweepIndex] : NULL);
 					disppacket->DispPorts[disppacket->numPorts].dispNodeSwPort->flags.s.IsDispatched = 1;
 					disppacket->numPorts++;
-					setPortSelectMask(disppacket->PortSelectMask, pmportp->portNum, FALSE);
+					if (pmportp) setPortSelectMask(disppacket->PortSelectMask, pmportp->portNum, FALSE);
 				} else return PM_DISP_SW_MERGE_NOMERGE;
 			}
 		}
@@ -1623,13 +2270,17 @@ int MergePortIntoPacket(Pm_t *pm, PmDispatcherNode_t *dispnode, PmPort_t *pmport
             disppacket->DispPorts[0].pmportp = pmportp;
             disppacket->DispPorts[0].dispNodeSwPort = dispnode->info.nextPort;
             disppacket->DispPorts[0].dispnode = dispnode;
-            disppacket->DispPorts[0].pPortImage = &pmportp->Image[pm->SweepIndex];
+            disppacket->DispPorts[0].pPortImage = (pmportp) ? &pmportp->Image[pm->SweepIndex] : NULL;
 			disppacket->DispPorts[0].pPortImagePrev =
-				(pm->LastSweepIndex != PM_IMAGE_INDEX_INVALID ? &pmportp->Image[pm->LastSweepIndex] : NULL);
+				(((pmportp) && (pm->LastSweepIndex != PM_IMAGE_INDEX_INVALID)) ? &pmportp->Image[pm->LastSweepIndex] : NULL);
             disppacket->DispPorts[0].dispNodeSwPort->flags.s.IsDispatched = 1;
             disppacket->numPorts = 1;
-			setPortSelectMask(disppacket->PortSelectMask, pmportp->portNum, TRUE);
+			if (pmportp) setPortSelectMask(disppacket->PortSelectMask, pmportp->portNum, TRUE);
 			disppacket->VLSelectMask = dispnode->info.nextPort->VLSelectMask;
+
+			// Multi-port CA packets use their sole port's LID; do not update shared node DLID.
+			if (pm_is_multi_port_ca(dispnode->info.pmnodep))
+				return PM_DISP_SW_MERGE_DONE;
         }
         return PM_DISP_SW_MERGE_CONTINUE; 
     }
@@ -1660,10 +2311,16 @@ size_t CalculatePortInPacket(PmDispatcherNode_t *dispnode, PmDispatcherPacket_t 
 			NumVLs = disppacket->numVLs;
 		}
 		if (dispnode->info.pmnodep->nodeType == STL_NODE_SW) {
+			if (dispnode->info.pmnodep->u.s.PmaIsNodeClocksSupported) {
+				return (sizeof(STL2_FREQUENT_COUNTERS_PORT) + (NumVLs - 1) * sizeof(STL2_FREQUENT_COUNTERS_VL));
+			} else 
 			{
 				return (sizeof(struct _port_dpctrs) + (NumVLs - 1) * sizeof(struct _vls_dpctrs));
 			}
 		} else {
+			if (dispnode->info.pmnodep->u.s.PmaIsNodeClocksSupported) {
+				return (sizeof(STL2_ALL_COUNTERS_RSP) + (NumVLs - 1) * sizeof(STL2_ALL_COUNTERS_VL));
+			} else 
 			{
 				return (sizeof(STL_PORT_STATUS_RSP) + (NumVLs - 1) * sizeof(struct _vls_pctrs));
 			}
@@ -1674,6 +2331,9 @@ size_t CalculatePortInPacket(PmDispatcherNode_t *dispnode, PmDispatcherPacket_t 
 				disppacket->numVLs = dispnode->info.nextPort->NumVLs;
 			NumVLs = disppacket->numVLs;
 		}
+		if (dispnode->info.pmnodep->u.s.PmaIsNodeClocksSupported) {
+			return (sizeof(STL2_INFREQUENT_COUNTERS_PORT) + (NumVLs - 1) * sizeof(STL2_INFREQUENT_COUNTERS_VL));
+		} else 
 		{
 			return (sizeof(struct _port_epctrs) + (NumVLs - 1) * sizeof(struct _vls_epctrs));
 		}
@@ -1688,7 +2348,7 @@ static Status_t DispatchPacketNextStep(Pm_t *pm, PmDispatcherNode_t *dispnode, P
 {
 	IB_LOG_DEBUG3_FMT(__func__,"%.*s Guid "FMT_U64" LID 0x%x Node State %u PortSelectMask[3] "FMT_U64,
 		(int)sizeof(dispnode->info.pmnodep->nodeDesc.NodeString), dispnode->info.pmnodep->nodeDesc.NodeString,
-		dispnode->info.pmnodep->NodeGUID, dispnode->info.pmnodep->dlid,
+		dispnode->info.pmnodep->NodeGUID, dispnode->info.dispatchLid,
 		dispnode->info.state, disppacket->PortSelectMask[3]);
                 
     DEBUG_ASSERT(dispnode->info.state != PM_DISP_NODE_DONE);
@@ -1706,17 +2366,26 @@ static Status_t DispatchPacketNextStep(Pm_t *pm, PmDispatcherNode_t *dispnode, P
     switch (dispnode->info.state) {
 	case PM_DISP_NODE_GET_DATACOUNTERS:
 		if ( dispnode->info.pmnodep->nodeType == STL_NODE_FI ) {
+			if (dispnode->info.pmnodep->u.s.PmaIsNodeClocksSupported) {
+				return PmSendGetAllCounters(pm, dispnode, disppacket);
+			} else 
 			{
 				return PmSendGetPortStatus(pm, dispnode, disppacket);
 			}
 		} else {
 			dispnode->info.state = PM_DISP_NODE_GET_DATACOUNTERS;
+			if (dispnode->info.pmnodep->u.s.PmaIsNodeClocksSupported) {
+				return PmSendGetFrequentCounters(pm, dispnode, disppacket);
+			} else 
 			{
 				return PmSendGetDataPortCounters(pm, dispnode, disppacket);
 			}
 		}
 	
 	case PM_DISP_NODE_GET_ERRORCOUNTERS:
+		if (dispnode->info.pmnodep->u.s.PmaIsNodeClocksSupported) {
+			return PmSendGetInfrequentCounters(pm, dispnode, disppacket);
+		} else 
 		{
 			return PmSendGetErrorPortCounters(pm, dispnode, disppacket);
 		}
@@ -1751,7 +2420,7 @@ static void DispatchNodeCallback(cntxt_entry_t *entry, Status_t status, void *da
 
 	IB_LOG_DEBUG3_FMT(__func__,"%.*s Guid "FMT_U64" LID 0x%x Node State %u",
 		(int)sizeof(pmnodep->nodeDesc.NodeString), pmnodep->nodeDesc.NodeString,
-		pmnodep->NodeGUID, pmnodep->dlid, dispnode->info.state);
+		pmnodep->NodeGUID, dispnode->info.dispatchLid, dispnode->info.state);
 
 	switch (dispnode->info.state) {
 	case PM_DISP_NODE_CLASS_INFO:
@@ -1765,9 +2434,12 @@ static void DispatchNodeCallback(cntxt_entry_t *entry, Status_t status, void *da
 		} else if (mad->base.aid != STL_PM_ATTRIB_ID_CLASS_PORTINFO) {
 			PmMadAttrWrongNodeQuery(entry, mad, dispnode);
 			goto nextnode;	// NodeDone called on Fail
-		} else if (FSUCCESS != ProcessPmaClassPortInfo(pmnodep,(STL_CLASS_PORT_INFO*)mad->data) ) {
-			PmFailNodeQuery(entry, dispnode, mad->base.method, mad->base.aid);
-			goto nextnode;	// NodeDone called on Fail
+		} else {
+			// A response DLID belongs to this MAD, not shared PmNode state.
+			if (FSUCCESS != ProcessPmaClassPortInfo(pmnodep,(STL_CLASS_PORT_INFO*)mad->data) ) {
+				PmFailNodeQuery(entry, dispnode, mad->base.method, mad->base.aid);
+				goto nextnode;	// NodeDone called on Fail
+			}
 		}
 		break;
 	default:
@@ -1802,7 +2474,7 @@ static void DispatchNodeDone(Pm_t *pm, PmDispatcherNode_t *dispnode)
 	IB_LOG_DEBUG3_FMT(__func__,"%.*s Guid "FMT_U64" LID 0x%x",
 		(int)sizeof(dispnode->info.pmnodep->nodeDesc.NodeString),
 		dispnode->info.pmnodep->nodeDesc.NodeString,
-		dispnode->info.pmnodep->NodeGUID, dispnode->info.pmnodep->dlid);
+		dispnode->info.pmnodep->NodeGUID, dispnode->info.dispatchLid);
 
 	DEBUG_ASSERT(dispnode->info.state != PM_DISP_NODE_DONE);
 	// we handle this once when all ports done, hence we will only increment
@@ -1862,18 +2534,27 @@ static Status_t DispatchNextNode(Pm_t *pm, PmDispatcherNode_t *dispnode)
 		goto abort;
 	}
 	while (pm->Dispatcher.nextLid <= pmimagep->maxLid) {
-		PmNode_t *pmnodep = pmimagep->LidMap[pm->Dispatcher.nextLid];
+		STL_LID lid = pm->Dispatcher.nextLid;
+		PmNode_t *pmnodep = pmimagep->LidMap[lid];
 		pm->Dispatcher.nextLid++;
 		if (! pmnodep)
 			continue;
 		// we only keep active LIDed ports in LidMap
-		DEBUG_ASSERT(pm_node_lided_port(pmnodep)->Image[pm->SweepIndex].u.s.active);
+		PmPort_t *pmportp = pm_node_lided_port(pmnodep, lid, pm->SweepIndex);
+		if (! pmportp)
+			continue;
+		DEBUG_ASSERT(pmportp->Image[pm->SweepIndex].u.s.active);
+
+		// Multi-port HFIs occupy LidMap per active port; dispatch the primary LID so PmaAvoid is counted once.
+		if (! pm_is_primary_lid(pmnodep, lid, pm->SweepIndex))
+			continue;
 
 		if (pmnodep->u.s.PmaAvoid) { // ! NodeHasPma(nodep)
 			PmSkipNode(pm, pmnodep); // No PMA
 			continue;
 		}
-		if (VSTATUS_OK == DispatchNode(pm, pmnodep, dispnode))
+
+		if (VSTATUS_OK == DispatchNode(pm, pmnodep, lid, dispnode))
 			return VSTATUS_OK;
 	}
 abort:
@@ -1883,6 +2564,97 @@ abort:
 		vs_event_post(&pm->Dispatcher.sweepDone, VEVENT_WAKE_ONE, (Eventset_t)1);
 	}
 	return VSTATUS_NOT_FOUND;
+}
+
+static FSTATUS
+PmSweepAllVPortCounters(Pm_t *pm)
+{
+	cl_map_item_t *nodeItem;
+	Eventset_t events;
+	Status_t rc;
+	uint32 queried = 0;
+	uint32 failed = 0;
+
+	if (pm_shutdown || g_pmEngineState != PM_ENGINE_STARTED)
+		return FNOT_DONE;
+
+	IB_LOG_INFO0("START Sweeping All VPort Counters...");
+	cs_cntxt_lock(&pm->Dispatcher.cntx);
+	pm->Dispatcher.numOutstandingVPortQueries = 0;
+	pm->Dispatcher.numFailedVPortQueries = 0;
+	pm->Dispatcher.vportSweepIssuing = TRUE;
+	pm->Dispatcher.vportSweepPosted = FALSE;
+
+	for (nodeItem = cl_qmap_head(&pm->AllNodes);
+		nodeItem != cl_qmap_end(&pm->AllNodes); nodeItem = cl_qmap_next(nodeItem)) {
+		PmNode_t *pmnodep = PARENT_STRUCT(nodeItem, PmNode_t, AllNodesEntry);
+		uint8 portNum;
+
+		pmnodep->vportQueried = 0;
+		pmnodep->vportFailed = 0;
+		if (pmnodep->nodeType != STL_NODE_FI ||
+			!pmnodep->u.s.PmaIsVirtualizationSupported || !pmnodep->up.caPorts)
+			continue;
+
+		for (portNum = 0; portNum <= pmnodep->numPorts; ++portNum) {
+			PmPort_t *pmportp = pmnodep->up.caPorts[portNum];
+			cl_map_item_t *item;
+
+			if (!pmportp)
+				continue;
+			for (item = cl_qmap_head(&pmportp->vportMap);
+				item != cl_qmap_end(&pmportp->vportMap); item = cl_qmap_next(item)) {
+				PmVPort_t *pmvportp =
+					(PmVPort_t *)cl_qmap_obj((cl_map_obj_t *)item);
+
+				if (!pmvportp->valid)
+					continue;
+				pm->Dispatcher.numOutstandingVPortQueries++;
+				queried++;
+				pmnodep->vportQueried++;
+				if (PmSendGetVPortCounters(pm, pmnodep, pmvportp) != VSTATUS_OK) {
+					PmVPortRecordFailure(pmnodep, pmvportp,
+						"request could not be sent", pmvportp->lastErrStatus);
+					pm->Dispatcher.numFailedVPortQueries++;
+					PmVPortQueryComplete(pm);
+				}
+			}
+		}
+	}
+
+	pm->Dispatcher.vportSweepIssuing = FALSE;
+	if (pm->Dispatcher.numOutstandingVPortQueries == 0 && !pm->Dispatcher.vportSweepPosted) {
+		pm->Dispatcher.vportSweepPosted = TRUE;
+		vs_event_post(&pm->Dispatcher.vportSweepDone, VEVENT_WAKE_ONE, (Eventset_t)1);
+	}
+	cs_cntxt_unlock(&pm->Dispatcher.cntx);
+
+	do {
+		rc = vs_event_wait(&pm->Dispatcher.vportSweepDone, VTIMER_1S, (Eventset_t)1, &events);
+	} while (rc == VSTATUS_TIMEOUT);
+
+	failed = pm->Dispatcher.numFailedVPortQueries;
+
+	// One summary per physical node, however many of its VPorts failed.
+	for (nodeItem = cl_qmap_head(&pm->AllNodes);
+		nodeItem != cl_qmap_end(&pm->AllNodes); nodeItem = cl_qmap_next(nodeItem)) {
+		PmNode_t *pmnodep = PARENT_STRUCT(nodeItem, PmNode_t, AllNodesEntry);
+
+		if (!pmnodep->vportFailed)
+			continue;
+		IB_LOG_WARN_FMT(__func__,
+			"%.*s Guid "FMT_U64": %u of %u VPortCounters queries failed; first: %s (%d) "
+			"VPort GUID "FMT_U64" LID 0x%x Index %u",
+			(int)sizeof(pmnodep->nodeDesc.NodeString), pmnodep->nodeDesc.NodeString,
+			pmnodep->NodeGUID, pmnodep->vportFailed, pmnodep->vportQueried,
+			pmnodep->vportFailReason ? pmnodep->vportFailReason : "unknown",
+			(int)pmnodep->vportFailStatus, pmnodep->vportFailGuid,
+			pmnodep->vportFailLid, (unsigned int)pmnodep->vportFailIndex);
+	}
+	IB_LOG_INFO_FMT(__func__, "DONE Sweeping All VPort Counters, %u queried, %u failed", queried, failed);
+	if (pm_shutdown || g_pmEngineState != PM_ENGINE_STARTED)
+		return FNOT_DONE;
+	return FSUCCESS;
 }
 
 FSTATUS PmSweepAllPortCounters(Pm_t *pm)
@@ -1914,6 +2686,9 @@ FSTATUS PmSweepAllPortCounters(Pm_t *pm)
 	if (g_pmDebugPerf) {
 		PmDispatcherPerfEnd(pm);
 	}
+
+	if (PmSweepAllVPortCounters(pm) != FSUCCESS)
+		return FNOT_DONE;
 
 	if (pm_shutdown || g_pmEngineState != PM_ENGINE_STARTED)
 		return FNOT_DONE;
@@ -1966,12 +2741,21 @@ Status_t PmDispatcherInit(Pm_t *pm)
 		IB_LOG_ERRORRC("Failed to create Dispatcher Event rc:", status);
 		goto freecontext;
 	}
+	/* Event names are limited to VS_NAME_MAX (16) bytes including the
+	 * NUL terminator (see vs_event_create()/VS_NAME_MAX in vs_g.h);
+	 * keep this name at or below 15 characters. */
+	status = vs_event_create(&disp->vportSweepDone, (unsigned char*)"PM VPort Swp",
+					(Eventset_t)0);
+	if (status != VSTATUS_OK) {
+		IB_LOG_ERRORRC("Failed to create VPort Dispatcher Event rc:", status);
+		goto freeevent;
+	}
 
 	size = sizeof(PmDispatcherNode_t)*pm_config.MaxParallelNodes;
 	status = vs_pool_alloc(&pm_pool, size, (void*)&disp->DispNodes);
 	if (status != VSTATUS_OK || !disp->DispNodes) {
 		IB_LOG_ERRORRC("Failed to allocate Dispatcher Nodes rc:", status);
-		goto freeevent;
+		goto freevportevent;
 	}
 	memset(disp->DispNodes, 0, size);
 
@@ -1998,6 +2782,8 @@ freeports:
 			vs_pool_free(&pm_pool, dispnode->DispPackets);
 	}
 	vs_pool_free(&pm_pool, disp->DispNodes);
+freevportevent:
+	vs_event_delete(&disp->vportSweepDone);
 freeevent:
 	vs_event_delete(&disp->sweepDone);
 freecontext:
@@ -2016,6 +2802,7 @@ void PmDispatcherDestroy(Pm_t *pm)
 			vs_pool_free(&pm_pool, disp->DispNodes[slot].DispPackets);
 	}
 	vs_pool_free(&pm_pool, disp->DispNodes);
+	vs_event_delete(&disp->vportSweepDone);
 	vs_event_delete(&disp->sweepDone);
 	(void)cs_cntxt_instance_free(&pm_pool, &disp->cntx);
 }

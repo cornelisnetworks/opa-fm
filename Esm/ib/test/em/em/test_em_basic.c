@@ -1,6 +1,7 @@
 /* BEGIN_ICS_COPYRIGHT5 ****************************************
 
 Copyright (c) 2015-2017, Intel Corporation
+Copyright (c) 2021-2026, Cornelis Networks
 
 Redistribution and use in source and binary forms, with or without
 modification, are permitted provided that the following conditions are met:
@@ -10,7 +11,7 @@ modification, are permitted provided that the following conditions are met:
     * Redistributions in binary form must reproduce the above copyright
       notice, this list of conditions and the following disclaimer in the
       documentation and/or other materials provided with the distribution.
-    * Neither the name of Intel Corporation nor the names of its contributors
+    * Neither the name of Cornelis Networks nor the names of its contributors
       may be used to endorse or promote products derived from this software
       without specific prior written permission.
 
@@ -33,7 +34,7 @@ OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
  * @brief
  *
  * This file uses cmocka to test basic functionality for the
- * Etherent Manager by calling EM specific functions and
+ * Ethernet Manager by calling EM-specific functions and
  * testing their return information. In the future, it may
  * be possible to call em_main() or sm_main() as the setup
  * for some tests, but there may be problems associated with
@@ -90,7 +91,7 @@ static void test_mac_gen(void **state)
 
 	// fabric id = 0x301
 	// slid = 0x05
-	// virtual etherent switch id = 0x02
+	// virtual Ethernet switch ID = 0x02
 	cs_gen_lmac(test_mac, 0x301, 0x05, 0x02);
 
 	tmac = test_mac;

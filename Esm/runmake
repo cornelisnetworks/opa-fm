@@ -2,6 +2,7 @@
 # BEGIN_ICS_COPYRIGHT8 ****************************************
 #
 # Copyright (c) 2015-2020, Intel Corporation
+# Copyright (c) 2021-2026, Cornelis Networks
 #
 # Redistribution and use in source and binary forms, with or without
 # modification, are permitted provided that the following conditions are met:
@@ -11,7 +12,7 @@
 #     * Redistributions in binary form must reproduce the above copyright
 #       notice, this list of conditions and the following disclaimer in the
 #       documentation and/or other materials provided with the distribution.
-#     * Neither the name of Intel Corporation nor the names of its contributors
+#     * Neither the name of Cornelis Networks nor the names of its contributors
 #       may be used to endorse or promote products derived from this software
 #       without specific prior written permission.
 #
@@ -205,10 +206,41 @@ echo "---------------------------------------"
 # Import OPA Build feature settings.
 export OPA_FEATURE_SET=${OPA_FEATURE_SET:-$(cat $TL_DIR/$PROJ_FILE_DIR/DEFAULT_OPA_FEATURE_SET)}
 FEATURE_SETTINGS_FILE=opa_feature_settings.${PRODUCT}.$BUILD_CONFIG
-$TL_DIR/OpaBuildFeatureToggles/opa_build_import_feature_settings.sh
+rm -f "./$FEATURE_SETTINGS_FILE" || {
+	echo "$0: ERROR: OPA BUILD - could not remove stale $FEATURE_SETTINGS_FILE" >&2
+	exit 1
+}
+if [ -e "$TL_DIR/OpaBuildFeatureToggles/opa_build_import_feature_settings.sh" ]; then
+	if [ ! -x "$TL_DIR/OpaBuildFeatureToggles/opa_build_import_feature_settings.sh" ]; then
+		echo "$0: ERROR: OPA BUILD - opa_build_import_feature_settings.sh exists but is not executable" >&2
+		exit 1
+	fi
+	"$TL_DIR/OpaBuildFeatureToggles/opa_build_import_feature_settings.sh"
+	if [ $? -ne 0 ]; then
+		echo "$0: ERROR: OPA BUILD - opa_build_import_feature_settings.sh failed" >&2
+		exit 1
+	fi
+else
+	# Script is absent on this tree (e.g. public/upstream builds where
+	# OpaBuildFeatureToggles is internal-only). Create an empty
+	# FEATURE_SETTINGS_FILE instead, so no OPA_FEATURE_* toggles get set
+	# and the build proceeds with compiled-in defaults. This empty file
+	# is still sourced below, and is shipped in packaged_files only when
+	# building rpms ("$rpm" = y; not on -R in-place builds).
+	echo "INFO: OpaBuildFeatureToggles script not found. Skipping optional feature toggle import." >&2
+	: > ./$FEATURE_SETTINGS_FILE || {
+		echo "$0: ERROR: OPA BUILD - could not create $FEATURE_SETTINGS_FILE" >&2
+		exit 1
+	}
+fi
 if [ -e ./$FEATURE_SETTINGS_FILE ]; then
 	. ./$FEATURE_SETTINGS_FILE
-else
+elif [ -e "$TL_DIR/OpaBuildFeatureToggles/opa_build_import_feature_settings.sh" ]; then
+	# Script was present and executed (as a child process, not sourced -
+	# only the FEATURE_SETTINGS_FILE it writes reaches runmake, not its own
+	# environment) without error, but did not produce FEATURE_SETTINGS_FILE
+	# (internal script bug, permissions, disk full, etc.) - this must not
+	# be confused with the script-absent fallback.
 	echo "$0: ERROR: OPA BUILD - $FEATURE_SETTINGS_FILE not found" >&2
 	exit 1
 fi
@@ -353,7 +385,7 @@ then
 		(
 			export BUILD_ARGS="$args"
 			cd $RPMDIR
-			rpmbuild -ba --define "_topdir $RPMDIR" SPECS/opa-fm.spec
+			rpmbuild --noclean -ba --define "_topdir $RPMDIR" SPECS/opa-fm.spec
 		) || exit 1
 	else
 		RPMDIR="$TL_DIR/debbuild"
@@ -376,7 +408,7 @@ then
 			mkdir -p "$OPAFM_DIR"
 			cd "$OPAFM_DIR"
 			tar xzf "$OPAFM_SOURCE_TARBALL"
-			# Prepate manifest from template
+			# Prepare manifest from template
 			mv debian/changelog.in debian/changelog
 			# Annotate changelog file to get proper version
 			debchange --newversion=$RPMVER "Bump up version to $RPMVER"

@@ -1,6 +1,7 @@
 /* BEGIN_ICS_COPYRIGHT7 ****************************************
 
 Copyright (c) 2015-2017, Intel Corporation
+Copyright (c) 2021-2026, Cornelis Networks
 
 Redistribution and use in source and binary forms, with or without
 modification, are permitted provided that the following conditions are met:
@@ -10,7 +11,7 @@ modification, are permitted provided that the following conditions are met:
     * Redistributions in binary form must reproduce the above copyright
       notice, this list of conditions and the following disclaimer in the
       documentation and/or other materials provided with the distribution.
-    * Neither the name of Intel Corporation nor the names of its contributors
+    * Neither the name of Cornelis Networks nor the names of its contributors
       may be used to endorse or promote products derived from this software
       without specific prior written permission.
 
@@ -168,7 +169,7 @@ int main()
 
 	    int bracketGroupNum = regexInfo.bracketGroupNum[bracketIdx];
 
-	    //verify the string index of the group we are evaluting isn't -1 
+	    //verify the string index of the group we are evaluating isn't -1 
 	    if (groupArray[bracketGroupNum].rm_so != (size_t)-1) {
 
 	      //Make a copy of the node name, which we will manipulate to extract the number out of using the regmatch_t struct fields
@@ -176,7 +177,7 @@ int main()
 	      StringCopy(nodeName, nodeNamesArray[nodeIdx], sizeof(nodeName));
 	      nodeName[groupArray[bracketGroupNum].rm_eo] = 0;
 
-	      //Get the number to evalute by incrementing the node name to the position of the number
+	      //Get the number to evaluate by incrementing the node name to the position of the number
 	      char* numberToEval = nodeName + groupArray[bracketGroupNum].rm_so;
 
 	      isMatch = isNumberInRange(numberToEval, &regexInfo, bracketIdx);

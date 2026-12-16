@@ -1,6 +1,7 @@
 /* BEGIN_ICS_COPYRIGHT7 ****************************************
 
 Copyright (c) 2015-2020, Intel Corporation
+Copyright (c) 2021-2026, Cornelis Networks
 
 Redistribution and use in source and binary forms, with or without
 modification, are permitted provided that the following conditions are met:
@@ -10,7 +11,7 @@ modification, are permitted provided that the following conditions are met:
     * Redistributions in binary form must reproduce the above copyright
       notice, this list of conditions and the following disclaimer in the
       documentation and/or other materials provided with the distribution.
-    * Neither the name of Intel Corporation nor the names of its contributors
+    * Neither the name of Cornelis Networks nor the names of its contributors
       may be used to endorse or promote products derived from this software
       without specific prior written permission.
 
@@ -39,7 +40,7 @@ OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
  *	well-formed XML as input, extracts element values as specified by user
  *	input, and outputs data as lines (records) of data in CSV format.
  *
- *	opaxmlextract uses XML Lib to parse the XML.  It uses the folowing library
+ *	opaxmlextract uses XML Lib to parse the XML.  It uses the following library
  *	functions:
  *	  IXmlParseFile()
  *
@@ -163,7 +164,7 @@ typedef struct
 
 typedef struct
 {
-	int		numElements;			// number of entrys in list
+	int		numElements;			// number of entries in list
 	ELEMENT_LIST_ENTRY Elements[1];	// variable length list
 } ELEMENT_LIST;
 
@@ -424,7 +425,7 @@ void printElement(FILE *f, ELEMENT_TABLE_ENTRY *pElement, int verbose)
  *
  * Description:
  *	Display (output) header line containing names of elements extracted.  This
- *	line preceeds the extraction data.  If verbose is set, preceed the header
+ *	line precedes the extraction data.  If verbose is set, precede the header
  *	line with a line containing the program name and command line options.
  *
  * Inputs:

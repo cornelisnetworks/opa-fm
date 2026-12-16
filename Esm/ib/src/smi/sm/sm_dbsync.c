@@ -1,6 +1,7 @@
 /* BEGIN_ICS_COPYRIGHT7 ****************************************
 
 Copyright (c) 2015-2020, Intel Corporation
+Copyright (c) 2021-2026, Cornelis Networks
 
 Redistribution and use in source and binary forms, with or without
 modification, are permitted provided that the following conditions are met:
@@ -10,7 +11,7 @@ modification, are permitted provided that the following conditions are met:
     * Redistributions in binary form must reproduce the above copyright
       notice, this list of conditions and the following disclaimer in the
       documentation and/or other materials provided with the distribution.
-    * Neither the name of Intel Corporation nor the names of its contributors
+    * Neither the name of Cornelis Networks nor the names of its contributors
       may be used to endorse or promote products derived from this software
       without specific prior written permission.
 
@@ -696,7 +697,7 @@ static Status_t processSMDBSyncGetSet(Mai_t *maip, uint8_t *msgbuf, uint32_t len
         }
         /* fetch our current dbsync settings */
         if ((smrecp = (SmRecp)cs_hashtable_search(smRecords.smMap, &reckey)) != NULL) {
-			/* Set our version to unkown until reconfiguration completes */
+			/* Set our version to unknown until reconfiguration completes */
 			smrecp->dbsync.version = SM_DBSYNC_UNKNOWN;
         }
         /* unlock the SM table */
@@ -2262,7 +2263,7 @@ static void dbsync_procReqQ(void) {
 			break;
             default:
                 IB_LOG_ERROR_FMT(__func__, 
-                        "dbsync received invalid sync data type of %d (should be 1=all, thu 4=service)", 
+                        "dbsync received invalid sync data type of %d (should be 1=all, thru 4=service)",
                         syncReqp->datatype);
                 break;
             }

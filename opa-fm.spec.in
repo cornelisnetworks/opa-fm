@@ -1,19 +1,20 @@
 # BEGIN_ICS_COPYRIGHT8 ****************************************
-# 
+#
 # Copyright (c) 2015-2020, Intel Corporation
-# 
+# Copyright (c) 2021-2026, Cornelis Networks
+#
 # Redistribution and use in source and binary forms, with or without
 # modification, are permitted provided that the following conditions are met:
-# 
+#
 #     * Redistributions of source code must retain the above copyright notice,
 #       this list of conditions and the following disclaimer.
 #     * Redistributions in binary form must reproduce the above copyright
 #       notice, this list of conditions and the following disclaimer in the
 #       documentation and/or other materials provided with the distribution.
-#     * Neither the name of Intel Corporation nor the names of its contributors
+#     * Neither the name of Cornelis Networks nor the names of its contributors
 #       may be used to endorse or promote products derived from this software
 #       without specific prior written permission.
-# 
+#
 # THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS "AS IS"
 # AND ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT LIMITED TO, THE
 # IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR A PARTICULAR PURPOSE ARE
@@ -24,34 +25,34 @@
 # CAUSED AND ON ANY THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY,
 # OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE
 # OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
-# 
+#
 # END_ICS_COPYRIGHT8   ****************************************
 
 #[ICS VERSION STRING: unknown]
 Name: opa-fm
-Version: 10.14.4.0
-Release: 20%{?dist}
+Version: 14.0.0.0
+Release: 23%{?dist}
 %if 0%{?rhel}
 Epoch: 1
 %endif
-Summary: Intel Omni-Path Fabric Management Software
+Summary: Cornelis Omni-Path Fabric Management Software
 
 License: BSD
-Url: https://github.com/intel/opa-fm
+Url: https://github.com/cornelisnetworks/opa-fm
 # tarball created by:
-# git clone https://github.com/intel/opa-fm.git
+# git clone https://github.com/cornelisnetworks/opa-fm.git
 # cd opa-fm
 # tar czf opa-fm.tar.gz --exclude-cvs .
 Source0: %{name}.tar.gz
 ExclusiveArch: x86_64
-# The Intel OPA product line is only available on x86_64 platforms at this time.
+# The Cornelis Omni-Path product line is only available on x86_64 platforms at this time.
 
 Requires: rdma
 
 BuildRequires: __RPM_BLDRQ1
-
 __RPM_BLDRQ2
 __RPM_BLDRQ3
+
 __RPM_RQ1
 __RPM_RQ2
 __RPM_RQ3
@@ -59,10 +60,10 @@ __RPM_RQ3
 __RPM_DEBUG
 
 %description
-The %{name} contains Intel Omni-Path fabric management applications. This 
+The %{name} contains Cornelis Omni-Path fabric management applications. This 
 includes: the Subnet Manager, Baseboard Manager, Performance Manager, 
 Fabric Executive, and some fabric management tools.
-IFSComponent: FM 10.14.4.0.20%{?dist}
+IFSComponent: FM 14.0.0.0.23%{?dist}
 
 %prep
 %setup -q -c
@@ -116,6 +117,6 @@ __RPM_SYSCONF
 - Added epoch for RHEL
 - Added component information in description
 * Thu Oct 09 2014 Kaike Wan <kaike.wan@intel.com> - 10.0.0.0-177
-- Initial version
+- Initial version 
 
 

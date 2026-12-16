@@ -1,6 +1,7 @@
 /* BEGIN_ICS_COPYRIGHT5 ****************************************
 
 Copyright (c) 2015-2020, Intel Corporation
+Copyright (c) 2021-2026, Cornelis Networks
 
 Redistribution and use in source and binary forms, with or without
 modification, are permitted provided that the following conditions are met:
@@ -10,7 +11,7 @@ modification, are permitted provided that the following conditions are met:
     * Redistributions in binary form must reproduce the above copyright
       notice, this list of conditions and the following disclaimer in the
       documentation and/or other materials provided with the distribution.
-    * Neither the name of Intel Corporation nor the names of its contributors
+    * Neither the name of Cornelis Networks nor the names of its contributors
       may be used to endorse or promote products derived from this software
       without specific prior written permission.
 
@@ -839,7 +840,7 @@ maif_match(Mai_t * data, Filter_t * filter)
 	 * We treat MAI_TYPE_ERROR specially so that unsuspecting clients
 	 * don't get this special type of MAD.  Later we could enhance the
 	 * clients to properly set up their filters to avoid this MAD unless
-	 * truely desired
+	 * truly desired
 	 */
     if (data->type == MAI_TYPE_ERROR)
       {
@@ -915,7 +916,7 @@ maif_match(Mai_t * data, Filter_t * filter)
     if (diff)
       {
 	  /*
-	   * if any differnce exits in header fail the match 
+	   * if any difference exists in header fail the match 
 	   */
 	  IB_EXIT(__func__, 0);
 	  return (0);
@@ -938,7 +939,7 @@ maif_match(Mai_t * data, Filter_t * filter)
  *   MAI_FILTER_SUPSET  - Filt1 is a superset of Filt2 
  *   MAI_FILTER_DISTINCT- Filt1 has nothing to do with Filt2 
  *                        (or at least 1 is not a filter)
- *   MAI_FILTER_EQUAL   - Filt1 is idential to Filt2
+ *   MAI_FILTER_EQUAL   - Filt1 is identical to Filt2
  *
  * TODO:
  *   1. Must be updated once filters settle down.
@@ -1080,19 +1081,19 @@ maif_reduce(Filter_t * filt1, Filter_t * filt2)
     IB_LOG_VERBOSE("Any count", any);
 
     /*
-     * Some notes: If There is mismatch in the header. The possiblilties
+     * Some notes: If There is mismatch in the header. The possibilities
      * are - 1. filt2 has some MAI_FILTER_ANY values for values that filt1 
      * hold as distinct.In this case subset indicates the number of
-     * incidence of this type (that filt1 value is is a subset of range
+     * incidence of this type (that filt1 value is a subset of range
      * covered by filt2). 2. The inverse of - filt1 has MAI_FILTER_ANY on
      * some values that filt2 has set as distinct - supset indicates the
-     * number incidenct of this type (filt1 value is superset of the value 
+     * number incidence of this type (filt1 value is superset of the value 
      * covered by filt2). 
      */
 
 
     /*
-     * Now compare the the values and mask to determine complete
+     * Now compare the values and mask to determine complete
      * equivalence 
      */
     if (mismatch == 0 && rc)
@@ -1108,7 +1109,7 @@ maif_reduce(Filter_t * filt1, Filter_t * filt2)
 		  {
 		      /*
 		       * We have mismatch on the FMASK only. 
-		       * The MAD specification ofn filt2 narrows it
+		       * The MAD specification of filt2 narrows it
 		       * scope further thereby making it subset of filt1.
 		       * We use the subset/supset values determine 
 		       * if we should return explicit sets or fuzzy.
@@ -1398,7 +1399,7 @@ maif_reduce(Filter_t * filt1, Filter_t * filt2)
 	    {
 		/*
 		 * filt2 has FMASK set; The return value
-		 * is determined soley by the values on the 
+		 * is determined solely by the values on the 
 		 * mask,value pairs.
 		 */
 		goto mask_cmp;

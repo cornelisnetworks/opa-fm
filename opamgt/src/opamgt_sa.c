@@ -1,6 +1,7 @@
 /* BEGIN_ICS_COPYRIGHT2 ****************************************
 
 Copyright (c) 2015-2020, Intel Corporation
+Copyright (c) 2021-2026, Cornelis Networks
 
 Redistribution and use in source and binary forms, with or without
 modification, are permitted provided that the following conditions are met:
@@ -10,7 +11,7 @@ modification, are permitted provided that the following conditions are met:
     * Redistributions in binary form must reproduce the above copyright
       notice, this list of conditions and the following disclaimer in the
       documentation and/or other materials provided with the distribution.
-    * Neither the name of Intel Corporation nor the names of its contributors
+    * Neither the name of Cornelis Networks nor the names of its contributors
       may be used to endorse or promote products derived from this software
       without specific prior written permission.
 
@@ -100,7 +101,9 @@ static const QueryInputString_t InputTypeStringValuePair[] = {
 	{ InputTypeMultiPathRecord,        "InputTypeMultiPathRecord" },
 	{ InputTypeSourceGid,              "InputTypeSourceGid" },
 
+	{ InputTypeStlLidInternal,         "InputTypeStlLidInternal" },
 	{ InputTypeDeviceGroup,            "InputTypeDeviceGroup" },
+	{ InputTypeLinkCondition,          "InputTypeLinkCondition" },
 	{ InputTypeNoInput, NULL } // {0, NULL} Must be the last element to terminate the Map
 };
 const char* iba_sd_query_input_type_msg(QUERY_INPUT_TYPE code)
@@ -179,12 +182,28 @@ static const QueryOutputString_t OutputTypeStringValuePair[] = {
 	{ OutputTypeStlSCSCTableRecord,         "OutputTypeStlSCSCTableRecord" },
 	{ OutputTypeStlClassPortInfo,           "OutputTypeStlClassPortInfo" },
 	{ OutputTypeStlFabricInfoRecord,        "OutputTypeStlFabricInfoRecord" },
+	{ OutputTypeStlBwArbTableRecord,        "OutputTypeStlBwArbTableRecord" },
 	{ OutputTypeStlSCVLrTableRecord,        "OutputTypeStlSCVLrTableRecord" },
+	{ OutputTypeStlSwitchCongExchRecord,    "OutputTypeStlSwitchCongExchRecord" },
+	{ OutputTypeStlHfiCongControlExchRecord,"OutputTypeStlHfiCongControlExchRecord"},
+	{ OutputTypeStlHftRecord,               "OutputTypeStlHftRecord" },
 	{ OutputTypeStlDeviceGroupNameRecord,   "OutputTypeStlDeviceGroupNameRecord" },
 	{ OutputTypeStlDeviceGroupMemberRecord, "OutputTypeStlDeviceGroupMemberRecord" },
 	{ OutputTypeStlDeviceTreeMemberRecord,  "OutputTypeStlDeviceTreeMemberRecord" },
+	{ OutputTypeStlHftControlRecord,        "OutputTypeStlHftControlRecord" },
+	{ OutputTypeStlHftTableSelectRecord,    "OutputTypeStlHftTableSelectRecord" },
+	{ OutputTypeStlHftTableControlRecord,   "OutputTypeStlHftTableControlRecord" },
+	{ OutputTypeStlHftOverrideRecord,       "OutputTypeStlHftOverrideRecord" },
+	{ OutputTypeStlHftBcamOverrideRecord,   "OutputTypeStlHftBcamOverrideRecord" },
 	{ OutputTypeStlSwitchCostRecord,        "OutputTypeStlSwitchCostRecord" },
 
+	{ OutputTypeStlSitSCVLtTableRecord,     "OutputTypeStlSitSCVLtTableRecord" },
+	{ OutputTypeStlVirtualizationInfoRecord, "OutputTypeStlVirtualizationInfoRecord" },
+	{ OutputTypeStlVNodeRecord,              "OutputTypeStlVNodeRecord" },
+	{ OutputTypeStlVPortInfoRecord,          "OutputTypeStlVPortInfoRecord" },
+	{ OutputTypeStlVPortGUIDInfoRecord,      "OutputTypeStlVPortGUIDInfoRecord" },
+	{ OutputTypeStlVPortPartitionTableRecord, "OutputTypeStlVPortPartitionTableRecord" },
+	{ OutputTypeStlVLid,                     "OutputTypeStlVLid" },
 	{ OutputTypeSystemImageGuid, NULL } // {0, NULL} Must be the last element to terminate the Map
 };
 const char* iba_sd_query_result_type_msg(QUERY_RESULT_TYPE code)
@@ -656,6 +675,9 @@ FSTATUS omgt_input_value_conversion(OMGT_QUERY *output_query, QUERY_INPUT_VALUE 
 		case InputTypeLid:
 			output_query->InputValue.LinkRecord.Lid = old_query->Lid;
 			break;
+		case InputTypeLinkCondition:
+			output_query->InputValue.LinkRecord.LinkConditionMask = old_query->LinkConditionMask;
+			break;
 		default: return FNOT_FOUND;
 		}
 		break;
@@ -888,11 +910,76 @@ FSTATUS omgt_input_value_conversion(OMGT_QUERY *output_query, QUERY_INPUT_VALUE 
 		default: return FNOT_FOUND;
 		}
 		break;
+	case OutputTypeStlSitSCVLtTableRecord:
+		switch (output_query->InputType) {
+		case InputTypeNoInput: break;
+		case InputTypeLid:
+			output_query->InputValue.SitScVltTableRecord.Lid = old_query->Lid;
+			break;
+		default: return FNOT_FOUND;
+		}
+		break;
+	case OutputTypeStlVirtualizationInfoRecord:
+		switch (output_query->InputType) {
+		case InputTypeNoInput: break;
+		case InputTypeLid:
+			output_query->InputValue.VirtInfoRecord.Lid = old_query->Lid;
+			break;
+		default: return FNOT_FOUND;
+		}
+		break;
+	case OutputTypeStlVNodeRecord:
+		switch (output_query->InputType) {
+		case InputTypeNoInput: break;
+		case InputTypeLid:
+			output_query->InputValue.VNodeRecord.Lid = old_query->Lid;
+			break;
+		default: return FNOT_FOUND;
+		}
+		break;
+	case OutputTypeStlVPortInfoRecord:
+	case OutputTypeStlVLid:	/* VLid is derived from VPortInfoRecord */
+		switch (output_query->InputType) {
+		case InputTypeNoInput: break;
+		case InputTypeLid:
+			output_query->InputValue.VPortInfoRecord.Lid = old_query->Lid;
+			break;
+		default: return FNOT_FOUND;
+		}
+		break;
+	case OutputTypeStlVPortGUIDInfoRecord:
+		switch (output_query->InputType) {
+		case InputTypeNoInput: break;
+		case InputTypeLid:
+			output_query->InputValue.VPortGUIDInfoRecord.Lid = old_query->Lid;
+			break;
+		default: return FNOT_FOUND;
+		}
+		break;
+	case OutputTypeStlVPortPartitionTableRecord:
+		switch (output_query->InputType) {
+		case InputTypeNoInput: break;
+		case InputTypeLid:
+			output_query->InputValue.VPortPartitionTableRecord.Lid = old_query->Lid;
+			break;
+		default: return FNOT_FOUND;
+		}
+		break;
 	case OutputTypeStlVLArbTableRecord:
 		switch (output_query->InputType) {
 		case InputTypeNoInput: break;
 		case InputTypeLid:
 			output_query->InputValue.VlArbTableRecord.Lid = old_query->Lid;
+			break;
+		default: return FNOT_FOUND;
+		}
+		break;
+	case OutputTypeStlBwArbTableRecord:
+		switch ((int)output_query->InputType) {
+		case InputTypeNoInput: break;
+		case InputTypeLid:
+		case InputTypeStlLidInternal:
+			output_query->InputValue.BwArbTableRecord.Lid = old_query->Lid;
 			break;
 		default: return FNOT_FOUND;
 		}
@@ -911,6 +998,52 @@ FSTATUS omgt_input_value_conversion(OMGT_QUERY *output_query, QUERY_INPUT_VALUE 
 		case InputTypeNoInput: break;
 		case InputTypeLid:
 			output_query->InputValue.LinFdbTableRecord.Lid = old_query->Lid;
+			break;
+		default: return FNOT_FOUND;
+		}
+		break;
+	case OutputTypeStlHftRecord:
+		switch (output_query->InputType) {
+		case InputTypeNoInput: break;
+		case InputTypeLid:
+			output_query->InputValue.HftRecord.Lid = old_query->Lid;
+			break;
+		default: return FNOT_FOUND;
+		}
+		break;
+	case OutputTypeStlHftControlRecord:
+		switch (output_query->InputType) {
+		case InputTypeNoInput: break;
+		case InputTypeLid:
+			output_query->InputValue.HftCtrlRecord.Lid = old_query->Lid;
+			break;
+		default: return FNOT_FOUND;
+		}
+		break;
+	case OutputTypeStlHftTableSelectRecord:
+		switch (output_query->InputType) {
+		case InputTypeNoInput: break;
+		case InputTypeLid:
+			output_query->InputValue.HftTblSelRecord.Lid = old_query->Lid;
+			break;
+		default: return FNOT_FOUND;
+		}
+		break;
+	case OutputTypeStlHftTableControlRecord:
+		switch (output_query->InputType) {
+		case InputTypeNoInput: break;
+		case InputTypeLid:
+			output_query->InputValue.HftTblCtrlRecord.Lid = old_query->Lid;
+			break;
+		default: return FNOT_FOUND;
+		}
+		break;
+	case OutputTypeStlHftOverrideRecord:
+	case OutputTypeStlHftBcamOverrideRecord:
+		switch (output_query->InputType) {
+		case InputTypeNoInput: break;
+		case InputTypeLid:
+			output_query->InputValue.HftOverrideRecord.Lid = old_query->Lid;
 			break;
 		default: return FNOT_FOUND;
 		}
@@ -954,6 +1087,33 @@ FSTATUS omgt_input_value_conversion(OMGT_QUERY *output_query, QUERY_INPUT_VALUE 
 		case InputTypeNoInput: break;
 		case InputTypeLid:
 			output_query->InputValue.CongInfoRecord.Lid = old_query->Lid;
+			break;
+		default: return FNOT_FOUND;
+		}
+		break;
+	case OutputTypeStlSwitchCongExchRecord:
+		switch (output_query->InputType) {
+		case InputTypeNoInput: break;
+		case InputTypeLid:
+			output_query->InputValue.SwCongExcgRecord.Lid = old_query->Lid;
+			break;
+		default: return FNOT_FOUND;
+		}
+		break;
+	case OutputTypeStlHfiCongControlExchRecord:
+		switch (output_query->InputType) {
+		case InputTypeNoInput: break;
+		case InputTypeLid:
+			output_query->InputValue.HFICongControlExchgRecord.Lid = old_query->Lid;
+			break;
+		default: return FNOT_FOUND;
+		}
+		break;
+	case OutputTypeStlSwitchTelemExchRecord:
+		switch (output_query->InputType) {
+		case InputTypeNoInput: break;
+		case InputTypeLid:
+			output_query->InputValue.SwTelemExcgRecord.Lid = old_query->Lid;
 			break;
 		default: return FNOT_FOUND;
 		}
@@ -1372,6 +1532,7 @@ static FSTATUS omgt_query_sa_internal(struct omgt_port *port, OMGT_QUERY *pQuery
 			STL_LINK_RECORD_RESULTS *pLRR;
 			STL_LINK_RECORD      *pLR = (STL_LINK_RECORD*)mad.Data;
 
+			pLR->LinkCondition = 0;
 
 			switch (pQuery->InputType) {
 			case InputTypeNoInput:     
@@ -1379,6 +1540,10 @@ static FSTATUS omgt_query_sa_internal(struct omgt_port *port, OMGT_QUERY *pQuery
 			case InputTypeLid:           
 				mad.SaHdr.ComponentMask = IB_LINK_RECORD_COMP_FROMLID;
 				pLR->RID.FromLID = pQuery->InputValue.LinkRecord.Lid;
+				break;
+			case InputTypeLinkCondition:
+				mad.SaHdr.ComponentMask = STL_LINK_REC_LINK_CONDITION;
+				pLR->LinkCondition = pQuery->InputValue.LinkRecord.LinkConditionMask;
 				break;
 			default:
 				OMGT_OUTPUT_ERROR(port, "Query not supported: Input=%s, Output=%s\n",
@@ -2110,6 +2275,309 @@ static FSTATUS omgt_query_sa_internal(struct omgt_port *port, OMGT_QUERY *pQuery
 			}
 		}
 		break;
+	case OutputTypeStlSitSCVLtTableRecord:
+		{
+			STL_SIT_SC2VLT_MAPPING_TABLE_RECORD_RESULTS *pSitSCVLtRR;
+			STL_SIT_SC2VLT_MAPPING_TABLE_RECORD *pSitSCVLtR = (STL_SIT_SC2VLT_MAPPING_TABLE_RECORD*)mad.Data;
+
+			memset(pSitSCVLtR->Reserved, 0, sizeof(pSitSCVLtR->Reserved));
+
+			switch (pQuery->InputType) {
+			case InputTypeNoInput:
+				break;
+			case InputTypeLid:
+				mad.SaHdr.ComponentMask = STL_SIT_SC2VLT_RECORD_COMP_LID;
+				pSitSCVLtR->RID.LID = pQuery->InputValue.SitScVltTableRecord.Lid;
+				break;
+			default:
+				OMGT_OUTPUT_ERROR(port, "Query not supported by opamgt: Input=%s, Output=%s\n",
+						iba_sd_query_input_type_msg(pQuery->InputType),
+						iba_sd_query_result_type_msg(pQuery->OutputType));
+				fstatus = FINVALID_PARAMETER;
+				goto done;
+			}
+
+			BSWAP_STL_SIT_SC2VLT_MAPPING_TABLE_RECORD(pSitSCVLtR);
+			MAD_SET_ATTRIB_ID(&mad, STL_SA_ATTR_SIT2SC2VL_T_MAPTBL_RECORD);
+
+			fstatus = sa_query_common(&mad, &pRsp, sizeof(STL_SIT_SC2VLT_MAPPING_TABLE_RECORD), &pQR, port);
+			if (fstatus != FSUCCESS) {
+				break;
+			}
+
+			pSitSCVLtRR = (STL_SIT_SC2VLT_MAPPING_TABLE_RECORD_RESULTS*)pQR->QueryResult;
+			pSitSCVLtR = pSitSCVLtRR->SitSCVLtRecords;
+			for (i=0; i < pSitSCVLtRR->NumSitSCVLtTableRecords; i++, pSitSCVLtR++) {
+				*pSitSCVLtR = *((STL_SIT_SC2VLT_MAPPING_TABLE_RECORD*)(GET_RESULT_OFFSET(pRsp, i)));
+				BSWAP_STL_SIT_SC2VLT_MAPPING_TABLE_RECORD(pSitSCVLtR);
+			}
+		}
+		break;
+	case OutputTypeStlVirtualizationInfoRecord:
+		{
+			STL_VIRTUALIZATION_INFO_RECORD_RESULTS *pVirtInfoRR;
+			STL_VIRTUALIZATION_INFO_RECORD *pVirtInfoR = (STL_VIRTUALIZATION_INFO_RECORD *)mad.Data;
+
+			switch (pQuery->InputType) {
+			case InputTypeNoInput:
+				break;
+			case InputTypeLid:
+				mad.SaHdr.ComponentMask = STL_VIRT_INFO_RECORD_COMP_LID;
+				pVirtInfoR->RID.LID = pQuery->InputValue.VirtInfoRecord.Lid;
+				break;
+			default:
+				OMGT_OUTPUT_ERROR(port, "Query not supported by opamgt: Input=%s, Output=%s\n",
+						iba_sd_query_input_type_msg(pQuery->InputType),
+						iba_sd_query_result_type_msg(pQuery->OutputType));
+				fstatus = FINVALID_PARAMETER;
+				goto done;
+			}
+
+			BSWAPCOPY_STL_VIRTUALIZATION_INFO_RECORD(pVirtInfoR, pVirtInfoR);
+			MAD_SET_ATTRIB_ID(&mad, STL_SA_ATTR_VIRT_INFO_RECORD);
+
+			fstatus = sa_query_common(&mad, &pRsp, sizeof(STL_VIRTUALIZATION_INFO_RECORD), &pQR, port);
+			if (fstatus != FSUCCESS) {
+				break;
+			}
+
+			pVirtInfoRR = (STL_VIRTUALIZATION_INFO_RECORD_RESULTS *)pQR->QueryResult;
+			pVirtInfoR = pVirtInfoRR->VirtualizationInfoRecords;
+			for (i = 0; i < pVirtInfoRR->NumVirtualizationInfoRecords; i++, pVirtInfoR++) {
+				*pVirtInfoR = *((STL_VIRTUALIZATION_INFO_RECORD *)GET_RESULT_OFFSET(pRsp, i));
+				BSWAPCOPY_STL_VIRTUALIZATION_INFO_RECORD(pVirtInfoR, pVirtInfoR);
+			}
+		}
+		break;
+	case OutputTypeStlVNodeRecord:
+		{
+			STL_VNODE_RECORD_RESULTS *pVNodeRR;
+			STL_VNODE_RECORD *pVNodeR = (STL_VNODE_RECORD *)mad.Data;
+
+			switch (pQuery->InputType) {
+			case InputTypeNoInput:
+				break;
+			case InputTypeLid:
+				/* Filter by RID.VPortLID (the VPort's own LID, which for
+				 * VPort0 mirrors the physical LID but for other VPorts is
+				 * a distinct dedicated LID) -- there is no raw physical
+				 * LID field in this record's RID. */
+				mad.SaHdr.ComponentMask = STL_VNODE_RECORD_COMP_VPORTLID;
+				pVNodeR->RID.VPortLID = pQuery->InputValue.VNodeRecord.Lid;
+				break;
+			default:
+				OMGT_OUTPUT_ERROR(port, "Query not supported by opamgt: Input=%s, Output=%s\n",
+						iba_sd_query_input_type_msg(pQuery->InputType),
+						iba_sd_query_result_type_msg(pQuery->OutputType));
+				fstatus = FINVALID_PARAMETER;
+				goto done;
+			}
+
+			BSWAPCOPY_STL_VNODE_RECORD(pVNodeR, pVNodeR);
+			MAD_SET_ATTRIB_ID(&mad, STL_SA_ATTR_VNODE_RECORD);
+
+			fstatus = sa_query_common(&mad, &pRsp, sizeof(STL_VNODE_RECORD), &pQR, port);
+			if (fstatus != FSUCCESS) {
+				break;
+			}
+
+			pVNodeRR = (STL_VNODE_RECORD_RESULTS *)pQR->QueryResult;
+			pVNodeR = pVNodeRR->VNodeRecords;
+			for (i = 0; i < pVNodeRR->NumVNodeRecords; i++, pVNodeR++) {
+				*pVNodeR = *((STL_VNODE_RECORD *)GET_RESULT_OFFSET(pRsp, i));
+				BSWAPCOPY_STL_VNODE_RECORD(pVNodeR, pVNodeR);
+			}
+		}
+		break;
+	case OutputTypeStlVPortInfoRecord:
+		{
+			STL_VPORT_INFO_RECORD_RESULTS *pVPortInfoRR;
+			STL_VPORT_INFO_RECORD *pVPortInfoR = (STL_VPORT_INFO_RECORD *)mad.Data;
+
+			switch (pQuery->InputType) {
+			case InputTypeNoInput:
+				break;
+			case InputTypeLid:
+				mad.SaHdr.ComponentMask = STL_VPORT_INFO_RECORD_COMP_VPORTLID;
+				pVPortInfoR->RID.VPortLID = pQuery->InputValue.VPortInfoRecord.Lid;
+				break;
+			default:
+				OMGT_OUTPUT_ERROR(port, "Query not supported by opamgt: Input=%s, Output=%s\n",
+						iba_sd_query_input_type_msg(pQuery->InputType),
+						iba_sd_query_result_type_msg(pQuery->OutputType));
+				fstatus = FINVALID_PARAMETER;
+				goto done;
+			}
+
+			BSWAPCOPY_STL_VPORT_INFO_RECORD(pVPortInfoR, pVPortInfoR);
+			MAD_SET_ATTRIB_ID(&mad, STL_SA_ATTR_VPORT_INFO_RECORD);
+
+			fstatus = sa_query_common(&mad, &pRsp, sizeof(STL_VPORT_INFO_RECORD), &pQR, port);
+			if (fstatus != FSUCCESS) {
+				break;
+			}
+
+			pVPortInfoRR = (STL_VPORT_INFO_RECORD_RESULTS *)pQR->QueryResult;
+			pVPortInfoR = pVPortInfoRR->VPortInfoRecords;
+			for (i = 0; i < pVPortInfoRR->NumVPortInfoRecords; i++, pVPortInfoR++) {
+				*pVPortInfoR = *((STL_VPORT_INFO_RECORD *)GET_RESULT_OFFSET(pRsp, i));
+				BSWAPCOPY_STL_VPORT_INFO_RECORD(pVPortInfoR, pVPortInfoR);
+			}
+		}
+		break;
+	case OutputTypeStlVLid:
+		{
+			/* List the LIDs assigned to VPorts by issuing a VPortInfoRecord
+			 * GetTable and returning RID.VPortLID of each record. VPort0 is
+			 * skipped (it mirrors the physical port LID, which -o lid
+			 * reports), as are unassigned (0) and duplicate LIDs.
+			 *
+			 * With an input LID, the LID may be either a VPort LID or the
+			 * LID of a physical port.  The SA can only filter on VPortLID,
+			 * which for a physical LID matches just VPort0 (never listed),
+			 * so the query is sent unfiltered and the filter is applied here:
+			 * a record is kept if its VPortLID is the requested LID, or if it
+			 * is a VPort of the physical port whose VPort0 has that LID.
+			 * Same record ordering contract as the SA VNodeRecord/
+			 * VPortInfoRecord handlers: a physical port's records are
+			 * contiguous and start with VPortIndex 0. */
+			STL_LID_RESULTS *pLR;
+			STL_VPORT_INFO_RECORD *pVPortInfoR = (STL_VPORT_INFO_RECORD *)mad.Data;
+			uint32_t numRecs, numLids = 0, j;
+			boolean filterByLid = FALSE;
+			boolean inGroup = FALSE;
+			STL_LID filterLid = STL_LID_RESERVED;
+
+			switch (pQuery->InputType) {
+			case InputTypeNoInput:
+				break;
+			case InputTypeLid:
+				/* No ComponentMask: filtered client-side, see above. */
+				filterByLid = TRUE;
+				filterLid = pQuery->InputValue.VPortInfoRecord.Lid;
+				break;
+			default:
+				OMGT_OUTPUT_ERROR(port, "Query not supported by opamgt: Input=%s, Output=%s\n",
+						iba_sd_query_input_type_msg(pQuery->InputType),
+						iba_sd_query_result_type_msg(pQuery->OutputType));
+				fstatus = FINVALID_PARAMETER;
+				goto done;
+			}
+
+			BSWAPCOPY_STL_VPORT_INFO_RECORD(pVPortInfoR, pVPortInfoR);
+			MAD_SET_ATTRIB_ID(&mad, STL_SA_ATTR_VPORT_INFO_RECORD);
+
+			fstatus = sa_query_common(&mad, &pRsp, sizeof(STL_VPORT_INFO_RECORD), &pQR, port);
+			if (fstatus != FSUCCESS) {
+				break;
+			}
+
+			/* sa_query_common sized the result for one VPortInfoRecord per
+			 * response record, which is always large enough for one LID each. */
+			pLR = (STL_LID_RESULTS *)pQR->QueryResult;
+			numRecs = pLR->NumLids;
+			for (i = 0; i < numRecs; i++) {
+				STL_VPORT_INFO_RECORD vpr;
+				boolean dup = FALSE;
+
+				vpr = *((STL_VPORT_INFO_RECORD *)GET_RESULT_OFFSET(pRsp, i));
+				BSWAPCOPY_STL_VPORT_INFO_RECORD(&vpr, &vpr);
+				if (vpr.RID.VPortIndex == 0) {
+					/* VPort0 starts a physical port's group; remember whether
+					 * the requested LID is that physical port's LID. */
+					inGroup = filterByLid && vpr.RID.VPortLID == filterLid;
+					continue;
+				}
+				if (vpr.RID.VPortLID == STL_LID_RESERVED)
+					continue;
+				if (filterByLid && !inGroup && vpr.RID.VPortLID != filterLid)
+					continue;
+				for (j = 0; j < numLids; j++) {
+					if (pLR->Lids[j] == vpr.RID.VPortLID) {
+						dup = TRUE;
+						break;
+					}
+				}
+				if (!dup)
+					pLR->Lids[numLids++] = vpr.RID.VPortLID;
+			}
+			pLR->NumLids = numLids;
+			pQR->ResultDataSize = numLids * sizeof(STL_LID);
+		}
+		break;
+	case OutputTypeStlVPortGUIDInfoRecord:
+		{
+			STL_VPORT_GUID_INFO_RECORD_RESULTS *pVPortGuidInfoRR;
+			STL_VPORT_GUID_INFO_RECORD *pVPortGuidInfoR = (STL_VPORT_GUID_INFO_RECORD *)mad.Data;
+
+			switch (pQuery->InputType) {
+			case InputTypeNoInput:
+				break;
+			case InputTypeLid:
+				mad.SaHdr.ComponentMask = STL_VPORT_GUID_INFO_RECORD_COMP_VPORTLID;
+				pVPortGuidInfoR->RID.VPortLID = pQuery->InputValue.VPortGUIDInfoRecord.Lid;
+				break;
+			default:
+				OMGT_OUTPUT_ERROR(port, "Query not supported by opamgt: Input=%s, Output=%s\n",
+						iba_sd_query_input_type_msg(pQuery->InputType),
+						iba_sd_query_result_type_msg(pQuery->OutputType));
+				fstatus = FINVALID_PARAMETER;
+				goto done;
+			}
+
+			BSWAPCOPY_STL_VPORT_GUID_INFO_RECORD(pVPortGuidInfoR, pVPortGuidInfoR);
+			MAD_SET_ATTRIB_ID(&mad, STL_SA_ATTR_VPORT_GUID_INFO_RECORD);
+
+			fstatus = sa_query_common(&mad, &pRsp, sizeof(STL_VPORT_GUID_INFO_RECORD), &pQR, port);
+			if (fstatus != FSUCCESS) {
+				break;
+			}
+
+			pVPortGuidInfoRR = (STL_VPORT_GUID_INFO_RECORD_RESULTS *)pQR->QueryResult;
+			pVPortGuidInfoR = pVPortGuidInfoRR->VPortGUIDInfoRecords;
+			for (i = 0; i < pVPortGuidInfoRR->NumVPortGUIDInfoRecords; i++, pVPortGuidInfoR++) {
+				*pVPortGuidInfoR = *((STL_VPORT_GUID_INFO_RECORD *)GET_RESULT_OFFSET(pRsp, i));
+				BSWAPCOPY_STL_VPORT_GUID_INFO_RECORD(pVPortGuidInfoR, pVPortGuidInfoR);
+			}
+		}
+		break;
+	case OutputTypeStlVPortPartitionTableRecord:
+		{
+			STL_VPORT_PARTITION_TABLE_RECORD_RESULTS *pVPortPKeyRR;
+			STL_VPORT_PARTITION_TABLE_RECORD *pVPortPKeyR = (STL_VPORT_PARTITION_TABLE_RECORD *)mad.Data;
+
+			switch (pQuery->InputType) {
+			case InputTypeNoInput:
+				break;
+			case InputTypeLid:
+				mad.SaHdr.ComponentMask = STL_VPORT_PARTITION_TABLE_RECORD_COMP_VPORTLID;
+				pVPortPKeyR->RID.VPortLID = pQuery->InputValue.VPortPartitionTableRecord.Lid;
+				break;
+			default:
+				OMGT_OUTPUT_ERROR(port, "Query not supported by opamgt: Input=%s, Output=%s\n",
+						iba_sd_query_input_type_msg(pQuery->InputType),
+						iba_sd_query_result_type_msg(pQuery->OutputType));
+				fstatus = FINVALID_PARAMETER;
+				goto done;
+			}
+
+			BSWAPCOPY_STL_VPORT_PARTITION_TABLE_RECORD(pVPortPKeyR, pVPortPKeyR);
+			MAD_SET_ATTRIB_ID(&mad, STL_SA_ATTR_VPORT_PARTITION_TABLE_RECORD);
+
+			fstatus = sa_query_common(&mad, &pRsp, sizeof(STL_VPORT_PARTITION_TABLE_RECORD), &pQR, port);
+			if (fstatus != FSUCCESS) {
+				break;
+			}
+
+			pVPortPKeyRR = (STL_VPORT_PARTITION_TABLE_RECORD_RESULTS *)pQR->QueryResult;
+			pVPortPKeyR = pVPortPKeyRR->VPortPartitionTableRecords;
+			for (i = 0; i < pVPortPKeyRR->NumVPortPartitionTableRecords; i++, pVPortPKeyR++) {
+				*pVPortPKeyR = *((STL_VPORT_PARTITION_TABLE_RECORD *)GET_RESULT_OFFSET(pRsp, i));
+				BSWAPCOPY_STL_VPORT_PARTITION_TABLE_RECORD(pVPortPKeyR, pVPortPKeyR);
+			}
+		}
+		break;
+
 	case OutputTypeStlVLArbTableRecord: 
 		{
 			STL_VLARBTABLE_RECORD_RESULTS  *pVLRR;
@@ -2148,6 +2616,48 @@ static FSTATUS omgt_query_sa_internal(struct omgt_port *port, OMGT_QUERY *pQuery
 		}
 		break;
 
+	case OutputTypeStlBwArbTableRecord:
+		{
+			STL_BW_ARBTABLE_RECORD_RESULTS	*pBWRR;
+			STL_BW_ARBTABLE_RECORD			*pBWR = (STL_BW_ARBTABLE_RECORD*)mad.Data;
+
+			switch ((int) pQuery->InputType) {
+			case InputTypeNoInput:
+				break;
+			case InputTypeLid:
+				mad.SaHdr.ComponentMask = STL_BWARB_COMPONENTMASK_LID;
+				pBWR->RID.LID = pQuery->InputValue.BwArbTableRecord.Lid;
+				break;
+			case InputTypeStlLidInternal:
+				mad.SaHdr.ComponentMask = STL_BWARB_COMPONENTMASK_LID | STL_BWARB_COMPONENTMASK_INTERNAL;
+				pBWR->RID.LID = pQuery->InputValue.BwArbTableRecord.Lid;
+				pBWR->RID.Internal = 1;
+				break;
+			default:
+				fprintf(stderr, "Query not supported by opamgt: Input=%s, Output=%s\n",
+						iba_sd_query_input_type_msg(pQuery->InputType),
+						iba_sd_query_result_type_msg(pQuery->OutputType));
+				fstatus = FINVALID_PARAMETER; goto done;
+			}
+
+			pBWR->Reserved = 0;
+
+			BSWAP_STL_BW_ARBTABLE_RECORD(pBWR);
+
+			MAD_SET_ATTRIB_ID(&mad, STL_SA_ATTR_BW_ARBTABLE_RECORD);
+
+			fstatus = sa_query_common(&mad, &pRsp, sizeof (STL_BW_ARBTABLE_RECORD), &pQR, port);
+			if (fstatus != FSUCCESS) break;
+
+			// Translate the data.
+			pBWRR = (STL_BW_ARBTABLE_RECORD_RESULTS*)pQR->QueryResult;
+			pBWR  = pBWRR->BwArbTableRecords;
+			for (i=0; i< pBWRR->NumBwArbTableRecords; i++, pBWR++) {
+				*pBWR =  * ((STL_BW_ARBTABLE_RECORD*)(GET_RESULT_OFFSET(pRsp, i)));
+				BSWAP_STL_BW_ARBTABLE_RECORD(pBWR);
+			}
+		}
+		break;
 
 	case OutputTypeStlPKeyTableRecord:  
 		{   
@@ -2223,6 +2733,220 @@ static FSTATUS omgt_query_sa_internal(struct omgt_port *port, OMGT_QUERY *pQuery
 		}
 		break;
 
+	case OutputTypeStlHftRecord:
+		{
+			STL_HIERARCHICAL_FDB_RECORD_RESULTS *pHFTRR;
+			STL_HIERARCHICAL_FORWARDING_TABLE_RECORD *pHFTR = (STL_HIERARCHICAL_FORWARDING_TABLE_RECORD*)mad.Data;
+
+			switch (pQuery->InputType) {
+			case InputTypeNoInput:
+				break;
+			case InputTypeLid:
+				mad.SaHdr.ComponentMask = STL_HFT_RECORD_COMP_LID;
+				pHFTR->RID.LID = pQuery->InputValue.HftRecord.Lid;
+				break;
+			default:
+				fprintf(stderr, "Query not supported by opamgt: Input=%s, Output=%s\n",
+						iba_sd_query_input_type_msg(pQuery->InputType),
+						iba_sd_query_result_type_msg(pQuery->OutputType));
+				fstatus = FINVALID_PARAMETER; goto done;
+			}
+
+			pHFTR->RID.Reserved1 = 0;
+			pHFTR->RID.Reserved2 = 0;
+
+			BSWAP_STL_HIERARCHICAL_FORWARDING_TABLE_RECORD(pHFTR);
+			MAD_SET_ATTRIB_ID(&mad, STL_SA_ATTR_HIERARCHICAL_FWDTBL_RECORD);
+
+			fstatus = sa_query_common(&mad, &pRsp, sizeof (STL_HIERARCHICAL_FORWARDING_TABLE_RECORD), &pQR, port);
+			if (fstatus != FSUCCESS) break;
+
+			// Translate the data.
+			pHFTRR = (STL_HIERARCHICAL_FDB_RECORD_RESULTS*)pQR->QueryResult;
+			pHFTR  = pHFTRR->HierarchicalFDBRecords;
+			for (i=0; i< pHFTRR->NumHierarchicalFDBRecords; i++, pHFTR++) {
+				*pHFTR =  * ((STL_HIERARCHICAL_FORWARDING_TABLE_RECORD*)(GET_RESULT_OFFSET(pRsp, i)));
+				BSWAP_STL_HIERARCHICAL_FORWARDING_TABLE_RECORD(pHFTR);
+			}
+		}
+		break;
+
+	case OutputTypeStlHftControlRecord:
+		{
+			STL_HIERARCHICAL_CONTROL_RECORD_RESULTS *pHFTRR;
+			STL_HIERARCHICAL_CONTROL_RECORD *pHFTR = (STL_HIERARCHICAL_CONTROL_RECORD*)mad.Data;
+
+			switch (pQuery->InputType) {
+			case InputTypeNoInput:
+				break;
+			case InputTypeLid:
+				mad.SaHdr.ComponentMask = STL_HFT_CONTROL_RECORD_COMP_LID;
+				pHFTR->RID.LID = pQuery->InputValue.HftCtrlRecord.Lid;
+				break;
+			default:
+				fprintf(stderr, "Query not supported by opamgt: Input=%s, Output=%s\n",
+						iba_sd_query_input_type_msg(pQuery->InputType),
+						iba_sd_query_result_type_msg(pQuery->OutputType));
+				fstatus = FINVALID_PARAMETER; goto done;
+			}
+
+			BSWAP_STL_HIERARCHICAL_CONTROL_RECORD(pHFTR);
+			MAD_SET_ATTRIB_ID(&mad, STL_SA_ATTR_HIERARCHICAL_CONTROL_RECORD);
+
+			fstatus = sa_query_common(&mad, &pRsp, sizeof (STL_HIERARCHICAL_CONTROL_RECORD), &pQR, port);
+			if (fstatus != FSUCCESS) break;
+
+			// Translate the data.
+			pHFTRR = (STL_HIERARCHICAL_CONTROL_RECORD_RESULTS*)pQR->QueryResult;
+			pHFTR  = pHFTRR->HierarchicalControlRecords;
+			for (i=0; i< pHFTRR->NumHierarchicalControlRecords; i++, pHFTR++) {
+				*pHFTR =  * ((STL_HIERARCHICAL_CONTROL_RECORD*)(GET_RESULT_OFFSET(pRsp, i)));
+				BSWAP_STL_HIERARCHICAL_CONTROL_RECORD(pHFTR);
+			}
+		}
+		break;
+
+	case OutputTypeStlHftTableSelectRecord:
+		{
+			STL_HIERARCHICAL_TABLE_SELECT_RECORD_RESULTS *pHFTRR;
+			STL_HIERARCHICAL_TABLE_SELECT_RECORD *pHFTR = (STL_HIERARCHICAL_TABLE_SELECT_RECORD*)mad.Data;
+
+			switch (pQuery->InputType) {
+			case InputTypeNoInput:
+				break;
+			case InputTypeLid:
+				mad.SaHdr.ComponentMask = STL_HFT_TABLE_SELECT_RECORD_COMP_LID;
+				pHFTR->RID.LID = pQuery->InputValue.HftTblSelRecord.Lid;
+				break;
+			default:
+				fprintf(stderr, "Query not supported by opamgt: Input=%s, Output=%s\n",
+						iba_sd_query_input_type_msg(pQuery->InputType),
+						iba_sd_query_result_type_msg(pQuery->OutputType));
+				fstatus = FINVALID_PARAMETER; goto done;
+			}
+
+			BSWAP_STL_HIERARCHICAL_TABLE_SELECT_RECORD(pHFTR);
+			MAD_SET_ATTRIB_ID(&mad, STL_SA_ATTR_HIERARCHICAL_TABSEL_RECORD);
+
+			fstatus = sa_query_common(&mad, &pRsp, sizeof (STL_HIERARCHICAL_TABLE_SELECT_RECORD), &pQR, port);
+			if (fstatus != FSUCCESS) break;
+
+			// Translate the data.
+			pHFTRR = (STL_HIERARCHICAL_TABLE_SELECT_RECORD_RESULTS*)pQR->QueryResult;
+			pHFTR  = pHFTRR->HierarchicalTableSelectRecords;
+			for (i=0; i< pHFTRR->NumHierarchicalTableSelectRecords; i++, pHFTR++) {
+				*pHFTR =  * ((STL_HIERARCHICAL_TABLE_SELECT_RECORD*)(GET_RESULT_OFFSET(pRsp, i)));
+				BSWAP_STL_HIERARCHICAL_TABLE_SELECT_RECORD(pHFTR);
+			}
+		}
+		break;
+
+	case OutputTypeStlHftTableControlRecord:
+		{
+			STL_HIERARCHICAL_TABLE_CONTROL_RECORD_RESULTS *pHFTRR;
+			STL_HIERARCHICAL_TABLE_CONTROL_RECORD *pHFTR = (STL_HIERARCHICAL_TABLE_CONTROL_RECORD*)mad.Data;
+
+			switch (pQuery->InputType) {
+			case InputTypeNoInput:
+				break;
+			case InputTypeLid:
+				mad.SaHdr.ComponentMask = STL_HFT_TABLE_CONTROL_RECORD_COMP_LID;
+				pHFTR->RID.LID = pQuery->InputValue.HftTblCtrlRecord.Lid;
+				break;
+			default:
+				fprintf(stderr, "Query not supported by opamgt: Input=%s, Output=%s\n",
+						iba_sd_query_input_type_msg(pQuery->InputType),
+						iba_sd_query_result_type_msg(pQuery->OutputType));
+				fstatus = FINVALID_PARAMETER; goto done;
+			}
+
+			pHFTR->RID.Reserved1 = 0;
+
+			BSWAP_STL_HIERARCHICAL_TABLE_CONTROL_RECORD(pHFTR);
+			MAD_SET_ATTRIB_ID(&mad, STL_SA_ATTR_HIERARCHICAL_TABCTRL_RECORD);
+
+			fstatus = sa_query_common(&mad, &pRsp, sizeof (STL_HIERARCHICAL_TABLE_CONTROL_RECORD), &pQR, port);
+			if (fstatus != FSUCCESS) break;
+
+			// Translate the data.
+			pHFTRR = (STL_HIERARCHICAL_TABLE_CONTROL_RECORD_RESULTS*)pQR->QueryResult;
+			pHFTR  = pHFTRR->HierarchicalTableControlRecords;
+			for (i=0; i< pHFTRR->NumHierarchicalTableControlRecords; i++, pHFTR++) {
+				*pHFTR =  * ((STL_HIERARCHICAL_TABLE_CONTROL_RECORD*)(GET_RESULT_OFFSET(pRsp, i)));
+				BSWAP_STL_HIERARCHICAL_TABLE_CONTROL_RECORD(pHFTR);
+			}
+		}
+		break;
+
+	case OutputTypeStlHftOverrideRecord:
+		{
+			STL_HIERARCHICAL_OVERRIDE_RECORD_RESULTS *pHFTRR;
+			STL_HIERARCHICAL_OVERRIDE_RECORD *pHFTR = (STL_HIERARCHICAL_OVERRIDE_RECORD*)mad.Data;
+
+			switch (pQuery->InputType) {
+			case InputTypeNoInput:
+				break;
+			case InputTypeLid:
+				mad.SaHdr.ComponentMask = STL_HFT_OVERRIDE_RECORD_COMP_LID;
+				pHFTR->RID.LID = pQuery->InputValue.HftOverrideRecord.Lid;
+				break;
+			default:
+				fprintf(stderr, "Query not supported by fequery: Input=%s, Output=%s\n",
+						iba_sd_query_input_type_msg(pQuery->InputType),
+						iba_sd_query_result_type_msg(pQuery->OutputType));
+				fstatus = FINVALID_PARAMETER; goto done;
+			}
+
+			BSWAP_STL_HIERARCHICAL_OVERRIDE_RECORD(pHFTR, 1);
+			MAD_SET_ATTRIB_ID(&mad, STL_SA_ATTR_HIER_OVERRIDE_RECORD);
+
+			fstatus = sa_query_common(&mad, &pRsp, sizeof (STL_HIERARCHICAL_OVERRIDE_RECORD), &pQR, port);
+			if (fstatus != FSUCCESS) break;
+
+			// Translate the data.
+			pHFTRR = (STL_HIERARCHICAL_OVERRIDE_RECORD_RESULTS*)pQR->QueryResult;
+			pHFTR  = pHFTRR->HierarchicalOverrideRecords;
+			for (i=0; i< pHFTRR->NumHierarchicalOverrideRecords; i++, pHFTR++) {
+				*pHFTR =  * ((STL_HIERARCHICAL_OVERRIDE_RECORD*)(GET_RESULT_OFFSET(pRsp, i)));
+				BSWAP_STL_HIERARCHICAL_OVERRIDE_RECORD(pHFTR, 0);
+			}
+		}
+		break;
+
+	case OutputTypeStlHftBcamOverrideRecord:
+		{
+			STL_HIERARCHICAL_BCAM_OVERRIDE_RECORD_RESULTS *pHFTRR;
+			STL_HIERARCHICAL_BCAM_OVERRIDE_RECORD *pHFTR = (STL_HIERARCHICAL_BCAM_OVERRIDE_RECORD*)mad.Data;
+
+			switch (pQuery->InputType) {
+			case InputTypeNoInput:
+				break;
+			case InputTypeLid:
+				mad.SaHdr.ComponentMask = STL_HFT_OVERRIDE_RECORD_COMP_LID;
+				pHFTR->RID.LID = pQuery->InputValue.HftOverrideRecord.Lid;
+				break;
+			default:
+				fprintf(stderr, "Query not supported by fequery: Input=%s, Output=%s\n",
+						iba_sd_query_input_type_msg(pQuery->InputType),
+						iba_sd_query_result_type_msg(pQuery->OutputType));
+				fstatus = FINVALID_PARAMETER; goto done;
+			}
+
+			BSWAP_STL_HIERARCHICAL_BCAM_OVERRIDE_RECORD(pHFTR, 1);
+			MAD_SET_ATTRIB_ID(&mad, STL_SA_ATTR_HIER_BCAM_OVERRIDE_RECORD);
+
+			fstatus = sa_query_common(&mad, &pRsp, sizeof (STL_HIERARCHICAL_BCAM_OVERRIDE_RECORD), &pQR, port);
+			if (fstatus != FSUCCESS) break;
+
+			// Translate the data.
+			pHFTRR = (STL_HIERARCHICAL_BCAM_OVERRIDE_RECORD_RESULTS*)pQR->QueryResult;
+			pHFTR  = pHFTRR->HierarchicalBcamOverrideRecords;
+			for (i=0; i< pHFTRR->NumHierarchicalBcamOverrideRecords; i++, pHFTR++) {
+				*pHFTR =  * ((STL_HIERARCHICAL_BCAM_OVERRIDE_RECORD*)(GET_RESULT_OFFSET(pRsp, i)));
+				BSWAP_STL_HIERARCHICAL_BCAM_OVERRIDE_RECORD(pHFTR, 0);
+			}
+		}
+		break;
 
 	case OutputTypeStlMCastFDBRecord:
 		{
@@ -2426,6 +3150,120 @@ static FSTATUS omgt_query_sa_internal(struct omgt_port *port, OMGT_QUERY *pQuery
 			{
 				*pRec = * ((STL_CONGESTION_INFO_RECORD*)(GET_RESULT_OFFSET(pRsp, i)));
                 BSWAP_STL_CONGESTION_INFO_RECORD(pRec);
+			}
+			break;
+		}
+	case OutputTypeStlHfiCongControlExchRecord:
+		{
+			STL_HFI_CONGESTION_CONTROL_EXCHANGE_RECORD_RESULTS *pHFICongCtrlExchRecords; 
+			STL_HFI_CONGESTION_CONTROL_EXCHANGE_RECORD *pHFCCE = (STL_HFI_CONGESTION_CONTROL_EXCHANGE_RECORD*)mad.Data;
+			MAD_STATUS madStatus = {0};
+			switch (pQuery->InputType) {
+			case InputTypeNoInput:
+				break;
+			case InputTypeLid:
+				mad.SaHdr.ComponentMask = STL_HFICCER_COMPONENTMASK_COMP_LID;  //TODO: Assuming 1 means LID across all types of query. Need to understand more
+				pHFCCE->RID.LID = pQuery->InputValue.HFICongControlExchgRecord.Lid;
+				break;
+			default:
+				fprintf(stderr, "Query not supported by fequery: Input=%s, Output=%s\n",
+						iba_sd_query_input_type_msg(pQuery->InputType),
+						iba_sd_query_result_type_msg(pQuery->OutputType));
+				fstatus = FINVALID_PARAMETER; goto done;
+			}
+			BSWAP_STL_HFI_CONGESTION_CONTROL_EXCHANGE_RECORD(pHFCCE);
+			MAD_SET_ATTRIB_ID(&mad, STL_SA_ATTR_HFI_CONG_CTRL_EXCH_RECORD);
+			MAD_SET_METHOD_TYPE(&mad, SUBN_ADM_GET);
+			fstatus = sa_query_common(&mad, &pRsp, sizeof (STL_HFI_CONGESTION_CONTROL_EXCHANGE_RECORD), &pQR, port);
+			if (fstatus != FSUCCESS) break;
+			MAD_GET_STATUS(pRsp, &madStatus);
+			if (madStatus.AsReg16 !=0 ) break;
+			pHFICongCtrlExchRecords = (STL_HFI_CONGESTION_CONTROL_EXCHANGE_RECORD_RESULTS*)pQR->QueryResult;
+			pHFCCE  = pHFICongCtrlExchRecords->HFICongestionControlExchangeRecords;
+			for (i=0; i< pHFICongCtrlExchRecords->NumHFICongControlExchangeRecords; i++, pHFCCE++) {
+				*pHFCCE =  * ((STL_HFI_CONGESTION_CONTROL_EXCHANGE_RECORD*)(GET_RESULT_OFFSET(pRsp, i)));
+				BSWAP_STL_HFI_CONGESTION_CONTROL_EXCHANGE_RECORD(pHFCCE);
+			}
+		}
+		break;
+	case OutputTypeStlSwitchCongExchRecord:
+		{
+			STL_SWITCH_CONGESTION_EXCHANGE_RECORD_RESULTS *pRecResults;
+			STL_SWITCH_CONGESTION_EXCHANGE_RECORD *pRec = (STL_SWITCH_CONGESTION_EXCHANGE_RECORD*)mad.Data;
+			MAD_STATUS madStatus = {0};
+
+			switch (pQuery->InputType) {
+			case InputTypeNoInput:
+				break;
+			case InputTypeLid:
+				mad.SaHdr.ComponentMask = SWCER_COMPONENTMASK_COMP_LID;
+				pRec->RID.LID = pQuery->InputValue.SwCongExcgRecord.Lid;
+				break;
+			default:
+				fprintf(stderr, "Query not supported by opamgt: Input=%s, Output=%s\n",
+						iba_sd_query_input_type_msg(pQuery->InputType),
+						iba_sd_query_result_type_msg(pQuery->OutputType));
+				fstatus = FINVALID_PARAMETER; goto done;
+			}
+			memset(pRec->Reserved, 0, sizeof(pRec->Reserved));
+
+			BSWAP_STL_SWITCH_CONGESTION_EXCHANGE_RECORD(pRec);
+			MAD_SET_ATTRIB_ID(&mad, STL_SA_ATTR_SW_CONG_EXCH_RECORD);
+
+			fstatus = sa_query_common(&mad, &pRsp, sizeof(STL_SWITCH_CONGESTION_EXCHANGE_RECORD), &pQR, port);
+			if(fstatus != FSUCCESS) break;
+			MAD_GET_STATUS(pRsp, &madStatus);
+			if (madStatus.AsReg16 !=0 ) break;
+
+			// Translate the data
+			pRecResults = (STL_SWITCH_CONGESTION_EXCHANGE_RECORD_RESULTS*)pQR->QueryResult;
+			pRec = pRecResults->Records;
+
+			for(i = 0; i < pRecResults->NumRecords; i++, pRec++)
+			{
+				*pRec = * ((STL_SWITCH_CONGESTION_EXCHANGE_RECORD*)(GET_RESULT_OFFSET(pRsp, i)));
+                BSWAP_STL_SWITCH_CONGESTION_EXCHANGE_RECORD(pRec);
+			}
+			break;
+		}
+
+	case OutputTypeStlSwitchTelemExchRecord:
+		{
+			STL_SWITCH_TELEMETRY_EXCHANGE_RECORD_RESULTS *pRecResults;
+			STL_SWITCH_TELEMETRY_EXCHANGE_RECORD *pRec = (STL_SWITCH_TELEMETRY_EXCHANGE_RECORD*)mad.Data;
+			MAD_STATUS madStatus = {0};
+
+			switch (pQuery->InputType) {
+			case InputTypeNoInput:
+				break;
+			case InputTypeLid:
+				mad.SaHdr.ComponentMask = SWCER_COMPONENTMASK_COMP_LID;
+				pRec->RID.LID = pQuery->InputValue.SwTelemExcgRecord.Lid;
+				break;
+			default:
+				fprintf(stderr, "Query not supported by opamgt: Input=%s, Output=%s\n",
+						iba_sd_query_input_type_msg(pQuery->InputType),
+						iba_sd_query_result_type_msg(pQuery->OutputType));
+				fstatus = FINVALID_PARAMETER; goto done;
+			}
+			memset(pRec->Reserved, 0, sizeof(pRec->Reserved));
+
+			BSWAP_STL_SWITCH_TELEMETRY_EXCHANGE_RECORD(pRec);
+			MAD_SET_ATTRIB_ID(&mad, STL_SA_ATTR_SW_TELEM_EXCH_RECORD);
+
+			fstatus = sa_query_common(&mad, &pRsp, sizeof(STL_SWITCH_TELEMETRY_EXCHANGE_RECORD), &pQR, port);
+			if(fstatus != FSUCCESS) break;
+			MAD_GET_STATUS(pRsp, &madStatus);
+			if (madStatus.AsReg16 !=0 ) break;
+
+			// Translate the data
+			pRecResults = (STL_SWITCH_TELEMETRY_EXCHANGE_RECORD_RESULTS*)pQR->QueryResult;
+			pRec = pRecResults->Records;
+
+			for(i = 0; i < pRecResults->NumRecords; i++, pRec++)
+			{
+				*pRec = * ((STL_SWITCH_TELEMETRY_EXCHANGE_RECORD*)(GET_RESULT_OFFSET(pRsp, i)));
+				BSWAP_STL_SWITCH_TELEMETRY_EXCHANGE_RECORD(pRec);
 			}
 			break;
 		}

@@ -1,6 +1,7 @@
 /* BEGIN_ICS_COPYRIGHT7 ****************************************
 
 Copyright (c) 2015-2020, Intel Corporation
+Copyright (c) 2021-2026, Cornelis Networks
 
 Redistribution and use in source and binary forms, with or without
 modification, are permitted provided that the following conditions are met:
@@ -10,7 +11,7 @@ modification, are permitted provided that the following conditions are met:
     * Redistributions in binary form must reproduce the above copyright
       notice, this list of conditions and the following disclaimer in the
       documentation and/or other materials provided with the distribution.
-    * Neither the name of Intel Corporation nor the names of its contributors
+    * Neither the name of Cornelis Networks nor the names of its contributors
       may be used to endorse or promote products derived from this software
       without specific prior written permission.
 
@@ -101,6 +102,10 @@ sm_counter_t smCounters[smCountersMax] = {
 	[smCounterTrapBadPKeySwPort]		= { "SM RX TRAP(BadPkeySwPort)", 0, 0, 0 },
 	[smCounterTrapLinkWidthDowngrade]	= { "SM RX TRAP(LinkWidthDowngrade)", 0, 0, 0 },
 	[smCounterTrapCostMatrixChange]		= { "SM RX TRAP(CostMatrixChange)", 0, 0, 0 },
+	[smCounterTrapVPortLocalChg]		= { "SM RX TRAP(VPortLocalChange)", 0, 0, 0 },
+	[smCounterTrapVPortStateChg]		= { "SM RX TRAP(VPortStateChange)", 0, 0, 0 },
+	[smCounterTrapVPortBadPKey]			= { "SM RX TRAP(VPortBadPKey)", 0, 0, 0 },
+	[smCounterTrapVPortBadQKey]			= { "SM RX TRAP(VPortBadQKey)", 0, 0, 0 },
 
 	[smCounterTrapsRepressed]           = { "SM TX TRAPREPRESS(Notice)", 0, 0, 0 },
 	[smCounterGetNodeDescription]       = { "SM TX GET(NodeDescription)", 0, 0, 0 },
@@ -128,9 +133,21 @@ sm_counter_t smCounters[smCountersMax] = {
 	[smCounterSetSC2SCMultiSet]         = { "SM TX SET(SC2SCMultiSet)", 0, 0, 0 },
 	[smCounterGetVLArbitrationTable]    = { "SM TX GET(VLArbitrationTable)", 0, 0, 0 },
 	[smCounterSetVLArbitrationTable]    = { "SM TX SET(VLArbitrationTable)", 0, 0, 0 },
+	[smCounterGetBwArbitrationTable]    = { "SM TX GET(BwArbitrationTable)", 0, 0, 0 },
+	[smCounterSetBwArbitrationTable]    = { "SM TX SET(BwArbitrationTable)", 0, 0, 0 },
 
 	[smCounterGetLft]                   = { "SM TX GET(LFT)", 0, 0, 0 },
 	[smCounterSetLft]                   = { "SM TX SET(LFT)", 0, 0, 0 },
+	[smCounterGetHft]                   = { "SM TX GET(HFTFdb)", 0, 0, 0 },
+	[smCounterSetHft]                   = { "SM TX SET(HFTFdb)", 0, 0, 0 },
+	[smCounterGetHftControl]            = { "SM TX GET(HFTControl)", 0, 0, 0 },
+	[smCounterSetHftControl]            = { "SM TX SET(HFTControl)", 0, 0, 0 },
+	[smCounterGetHftTabSel]             = { "SM TX GET(HFTTabSel)", 0, 0, 0 },
+	[smCounterSetHftTabSel]             = { "SM TX SET(HFTTabSel)", 0, 0, 0 },
+	[smCounterGetHftTabCtrl]            = { "SM TX GET(HFTTabCtrl)", 0, 0, 0 },
+	[smCounterSetHftTabCtrl]            = { "SM TX SET(HFTTabCtrl)", 0, 0, 0 },
+	[smCounterGetHftOverride]           = { "SM TX GET(HFTOverride)", 0, 0, 0 },
+	[smCounterSetHftOverride]           = { "SM TX SET(HFTOverride)", 0, 0, 0 },
 	[smCounterGetMft]                   = { "SM TX GET(MFT)", 0, 0, 0 },
 	[smCounterSetMft]                   = { "SM TX SET(MFT)", 0, 0, 0 },
 	[smCounterGetAggregate]             = { "SM TX GET(AGGREGATE)", 0, 0, 0 },
@@ -151,6 +168,8 @@ sm_counter_t smCounters[smCountersMax] = {
 	[smCounterSetBufferControlTable]    = { "SM TX SET(BufferControlTable)", 0, 0, 0 },
 	[smCounterGetARLidMask]             = { "SM TX GET(ARLidMask)", 0, 0, 0 },
 	[smCounterSetARLidMask]             = { "SM TX SET(ARLidMask)", 0, 0, 0 },
+	[smCounterGetSwCongestExchange]     = { "SM TX GET(SwCongExchange)", 0, 0, 0 },
+	[smCounterSetSwCongestExchange]     = { "SM TX SET(SwCongExchange)", 0, 0, 0 },
 
 	// CCA SMA Counters
 	[smCounterGetCongestionInfo]		= { "SM RX GET(CongestionInfo)", 0, 0, 0},
@@ -182,6 +201,17 @@ sm_counter_t smCounters[smCountersMax] = {
 	[smCounterSaRxGetPortInfoRecord]    = { "SA RX GET(PortInfo)", 0, 0, 0 },
 	[smCounterSaRxGetTblPortInfoRecord] = { "SA RX GETTBL(PortInfo)", 0, 0, 0 },
 
+	[smCounterSaRxGetVirtInfoRecord]    = { "SA RX GET(VirtualizationInfoRecord)", 0, 0, 0 },
+	[smCounterSaRxGetTblVirtInfoRecord] = { "SA RX GETTBL(VirtualizationInfoRecord)", 0, 0, 0 },
+	[smCounterSaRxGetVNodeRecord]       = { "SA RX GET(VNodeRecord)", 0, 0, 0 },
+	[smCounterSaRxGetTblVNodeRecord]    = { "SA RX GETTBL(VNodeRecord)", 0, 0, 0 },
+	[smCounterSaRxGetVPortInfoRecord]   = { "SA RX GET(VPortInfoRecord)", 0, 0, 0 },
+	[smCounterSaRxGetTblVPortInfoRecord]= { "SA RX GETTBL(VPortInfoRecord)", 0, 0, 0 },
+	[smCounterSaRxGetVPortGUIDInfoRecord]   = { "SA RX GET(VPortGUIDInfoRecord)", 0, 0, 0 },
+	[smCounterSaRxGetTblVPortGUIDInfoRecord]= { "SA RX GETTBL(VPortGUIDInfoRecord)", 0, 0, 0 },
+	[smCounterSaRxGetVPortPartitionTableRecord]   = { "SA RX GET(VPortPartitionTableRecord)", 0, 0, 0 },
+	[smCounterSaRxGetTblVPortPartitionTableRecord]= { "SA RX GETTBL(VPortPartitionTableRecord)", 0, 0, 0 },
+
 	[smCounterSaRxGetSc2ScMappingRecord]= { "SA RX GET(SC2SCMAP)", 0, 0, 0 },
 	[smCounterSaRxGetTblSc2ScMappingRecord] = { "SA RX GETTBL(SC2SCMap)", 0, 0, 0 },
 	[smCounterSaRxGetSl2ScMappingRecord]= { "SA RX GET(SL2SCMAP)", 0, 0, 0 },
@@ -199,11 +229,23 @@ sm_counter_t smCounters[smCountersMax] = {
 	[smCounterSaRxGetTblSwitchInfoRecord] = { "SA RX GETTBLE(SwitchInfo)", 0, 0, 0 },
 	[smCounterSaRxGetLftRecord]         = { "SA RX GET(LFT)", 0, 0, 0 },
 	[smCounterSaRxGetTblLftRecord]      = { "SA RX GETTBL(LFT)", 0, 0, 0 },
+	[smCounterSaRxGetHftRecord]         = { "SA RX GET(HFT)", 0, 0, 0 },
+	[smCounterSaRxGetTblHftRecord]      = { "SA RX GETTBL(HFT)", 0, 0, 0 },
+	[smCounterSaRxGetHftControlRecord]  = { "SA RX GET(HFTControl)", 0, 0, 0 },
+	[smCounterSaRxGetTblHftControlRecord] = { "SA RX GETTBL(HFTControl)", 0, 0, 0 },
+	[smCounterSaRxGetHftTabSelRecord]   = { "SA RX GET(HFTSelect)", 0, 0, 0 },
+	[smCounterSaRxGetTblHftTabSelRecord]= { "SA RX GETTBL(HFTSelect)", 0, 0, 0 },
+	[smCounterSaRxGetHftTabCtrlRecord]   = { "SA RX GET(HFTabCtrl)", 0, 0, 0 },
+	[smCounterSaRxGetTblHftTabCtrlRecord]= { "SA RX GETTBL(HFTabCtrl)", 0, 0, 0 },
+	[smCounterSaRxGetHftOverrideRecord] = { "SA RX GET(HFTOverride)", 0, 0, 0 },
+	[smCounterSaRxGetTblHftOverrideRecord]= { "SA RX GETTBL(HFTOverride)", 0, 0, 0 },
 	[smCounterSaRxGetMftRecord]         = { "SA RX GET(MFT)", 0, 0, 0 },
 	[smCounterSaRxGetTblMftRecord]      = { "SA RX GETTBL(MFT)", 0, 0, 0 },
 
 	[smCounterSaRxGetVlArbTableRecord]  = { "SA RX GET(VLArbitration)", 0, 0, 0 },
 	[smCounterSaRxGetTblVlArbTableRecord] = { "SA RX GETTBL(VLArbitration)", 0, 0, 0 },
+	[smCounterSaRxGetBwArbTableRecord]  = { "SA RX GET(BwArbitration)", 0, 0, 0 },
+	[smCounterSaRxGetTblBwArbTableRecord] = { "SA RX GETTBL(BwArbitration)", 0, 0, 0 },
 	[smCounterSaRxGetSmInfoRecord]      = { "SA RX GET(SmInfo)", 0, 0, 0 },
 	[smCounterSaRxGetTblSmInfoRecord]   = { "SA RX GETTBL(SmInfo)", 0, 0, 0 },
 	[smCounterSaRxGetInformInfoRecord]  = { "SA RX GET(InformInfo)", 0, 0, 0 },

@@ -1,6 +1,7 @@
 /* BEGIN_ICS_COPYRIGHT7 ****************************************
 
 Copyright (c) 2015-2017, Intel Corporation
+Copyright (c) 2021-2026, Cornelis Networks
 
 Redistribution and use in source and binary forms, with or without
 modification, are permitted provided that the following conditions are met:
@@ -10,7 +11,7 @@ modification, are permitted provided that the following conditions are met:
     * Redistributions in binary form must reproduce the above copyright
       notice, this list of conditions and the following disclaimer in the
       documentation and/or other materials provided with the distribution.
-    * Neither the name of Intel Corporation nor the names of its contributors
+    * Neither the name of Cornelis Networks nor the names of its contributors
       may be used to endorse or promote products derived from this software
       without specific prior written permission.
 
@@ -644,7 +645,7 @@ static void *ExpectedPortXmlParserStart(IXmlParserState_t *state, void *parent, 
 	return eportp;
 }
 
-// check enodep->ports size and grow as needed to accomidate adding portNum
+// check enodep->ports size and grow as needed to accommodate adding portNum
 static FSTATUS ExpectedNodePrepareSize(ExpectedNode *enodep, uint8 portNum)
 {
 	if ((portNum + 1) > enodep->portsSize) {
@@ -1113,7 +1114,7 @@ invalid:
 }
 
 static IXML_FIELD TopLevelFields[] = {
-	// "Topology" is the prefered input main tag
+	// "Topology" is the preferred input main tag
 	// however we also allow Report, this permits a -o links and/or -o brnodes
 	// report to be edited and used as input as the topology
 	{ tag:"Topology", format:'k', subfields:TopologyFields, start_func:TopologyXmlParserStart, end_func:TopologyXmlParserEnd }, // structure
@@ -1274,7 +1275,7 @@ void TopologyValidateLinkHelper(ExpectedNode *enodep)
 	if(!enodep)
 		return;
 	if(enodep->connected)
-		return; //already processsed this node
+		return; //already processed this node
 	enodep->connected = 1;
 
 	//recurse on all nodes with links from this node
@@ -1351,7 +1352,7 @@ static FSTATUS TopologyValidate(FabricData_t *fabricp, int quiet, TopoVal_t vali
 	}
 
 	// Validate that all SW0's have matching Node and Port GUIDs.
-	// This is meant to catch hand-edited topologies with errorneous switch
+	// This is meant to catch hand-edited topologies with erroneous switch
 	// GUIDs as SW0 is not checked by pre-defined topology.
 	for(it = QListHead(&fabricp->ExpectedSWs); it != NULL; it = QListNext(&fabricp->ExpectedSWs, it)) {
 		ExpectedNode *enodep = PARENT_STRUCT(it, ExpectedNode, ExpectedNodesEntry);

@@ -1,6 +1,7 @@
 /* BEGIN_ICS_COPYRIGHT1 ****************************************
 
 Copyright (c) 2015-2017, Intel Corporation
+Copyright (c) 2021-2026, Cornelis Networks
 
 Redistribution and use in source and binary forms, with or without
 modification, are permitted provided that the following conditions are met:
@@ -10,7 +11,7 @@ modification, are permitted provided that the following conditions are met:
     * Redistributions in binary form must reproduce the above copyright
       notice, this list of conditions and the following disclaimer in the
       documentation and/or other materials provided with the distribution.
-    * Neither the name of Intel Corporation nor the names of its contributors
+    * Neither the name of Cornelis Networks nor the names of its contributors
       may be used to endorse or promote products derived from this software
       without specific prior written permission.
 
@@ -229,7 +230,7 @@ typedef enum _SMA_EVENT {
  *
  *	The Event callback that will be called for any events generated as
  *	listed in SMA_EVENT. The callback will specify the type of event
- *	and cause with optional paramaters.
+* 	and cause with optional parameters.
  *
  * INPUTS:
  *	EventCode		-The type of event as listed in SMA_EVENT
@@ -246,7 +247,7 @@ typedef enum _SMA_EVENT {
  */
 typedef 
 void (SM_EVENT_CALLBACK)(
-	IN	SMA_EVENT		EventCode,			/* event that occured */
+	IN	SMA_EVENT		EventCode,			/* event that occurred */
 	IN	void			*Cause,				/* cause; can be Smp_block/port no */
 	IN	void			*Context			/* if PostSend */
 	);
@@ -260,7 +261,7 @@ void (SM_EVENT_CALLBACK)(
 /*
  * SmaOpen
  *
- *	Returns a pointer to an Object that refereces the SMA structures. 
+* 	Returns a pointer to an Object that references the SMA structures.
  *	The structures should be referenced as read-only.
  *	The SM can use the handles of CA/QP/CQ's for its own usage if required.
  *	No tracking of resources will be done if Handles are used.
@@ -345,10 +346,10 @@ IBA_API SMA_POST_SEND iba_smi_post_send;
 /*
  * SmaPostRecv
  *
- *	The caller can notify the SMA to recieve these many requests on this port.
+ *	The caller can notify the SMA to receive these many requests on this port.
  *	If the caller is expecting a known number of replies/receives, it should 
  *	inform the SMA in advance to queue additional receives so as not to drop 
- *	them. This call does not gaurantee that the SMA will not drop all
+* 	them. This call does not guarantee that the SMA will not drop all
  *	incoming requests. However, it can help the SMA decide the traffic
  *	on this port.
  *
@@ -432,7 +433,7 @@ IBA_API SMA_RECV iba_smi_recv;
  *		  cannot except the same buffers to be passed in by the SMA.
  *		* All buffers allocated and returned through any send/receive calls hold the same
  *		  size and is equal to the size of a MAD structure of 256 bytes.
- *		* A buffer once allocated from pool can be rturned back to pool by SmaPost() and
+ *		* A buffer once allocated from pool can be returned back to pool by SmaPost() and
  *		  SmaReturnToPool().
  *
  */

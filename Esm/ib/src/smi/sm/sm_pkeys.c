@@ -1,6 +1,7 @@
 /* BEGIN_ICS_COPYRIGHT7 ****************************************
 
 Copyright (c) 2015-2020, Intel Corporation
+Copyright (c) 2021-2026, Cornelis Networks
 
 Redistribution and use in source and binary forms, with or without
 modification, are permitted provided that the following conditions are met:
@@ -10,7 +11,7 @@ modification, are permitted provided that the following conditions are met:
     * Redistributions in binary form must reproduce the above copyright
       notice, this list of conditions and the following disclaimer in the
       documentation and/or other materials provided with the distribution.
-    * Neither the name of Intel Corporation nor the names of its contributors
+    * Neither the name of Cornelis Networks nor the names of its contributors
       may be used to endorse or promote products derived from this software
       without specific prior written permission.
 
@@ -69,7 +70,7 @@ _get_pkeys_worker(ParallelSweepContext_t *psc, ParallelWorkItem_t *pwi)
 	Port_t *portp;
 	Node_t *nodep;
 	size_t pkeyBlkCnt;
-	uint8_t pkeyCap;
+	uint16_t pkeyCap;
 	bitset_t outstanding;
 	boolean aggrFailure = FALSE;
 	Status_t status = VSTATUS_OK;
@@ -95,6 +96,7 @@ _get_pkeys_worker(ParallelSweepContext_t *psc, ParallelWorkItem_t *pwi)
 
 	bitset_init(&sm_pool, &outstanding, MAX_STL_PORTS + 1);
 	psc_lock(psc);
+
 	Node_t *cache_nodep = sm_find_guid(&old_topology, nodep->nodeInfo.NodeGUID);
 	Port_t *cache_portp = NULL;
 
@@ -111,7 +113,7 @@ _get_pkeys_worker(ParallelSweepContext_t *psc, ParallelWorkItem_t *pwi)
 			/* for switch external ports, use switchInfo->partCap */
 			pkeyCap = nodep->switchInfo.PartitionEnforcementCap;
 		}
-
+		
 		pkeyBlkCnt = (pkeyCap + NUM_PKEY_ELEMENTS_BLOCK - 1)/ NUM_PKEY_ELEMENTS_BLOCK;
 
 		if (!skipPort)
@@ -131,15 +133,27 @@ _get_pkeys_worker(ParallelSweepContext_t *psc, ParallelWorkItem_t *pwi)
 		}
 
 		// If we decided to skip this port, just process the next one UNLESS we're doing aggregate processing.
-		// We may need to send out a completed aggregate stil.
+		// We may need to send out a completed aggregate still.
 		if (skipPort && !sm_config.use_aggregates)
 			continue;
 
-		// Skip Aggregates for HFIs (only one port)
-		aggrFailure = aggrFailure || (nodep->nodeInfo.NodeType == STL_NODE_FI);
+		// Skip Aggregates for HFIs with only one port.
+		aggrFailure =
+			aggrFailure || (nodep->nodeInfo.NodeType == STL_NODE_FI && nodep->nodeInfo.NumPorts == 1);
 
 		if (sm_config.use_aggregates && !aggrFailure) {
-			const size_t blockSize = sizeof(STL_AGGREGATE) + 8 * ((sizeof(STL_PARTITION_TABLE) * pkeyBlkCnt + 7)/8);
+			/*
+			 * The STL_AGGREGATE RequestLength field is 7 bits wide, encoding the
+			 * payload size in 8-byte units (max 127 * 8 = 1016 bytes =
+			 * STL_MAX_PAYLOAD_AGGREGATE).  sizeof(STL_PARTITION_TABLE) is 64 bytes,
+			 * so at most 15 blocks fit per aggregate segment without overflowing
+			 * the field.  When a port's PKey table requires more than 15 blocks,
+			 * the table is fetched in block-chunk passes, each using a separate
+			 * aggregate MAD, until all blocks have been retrieved.
+			 */
+			const size_t maxAggrPkeyBlkCnt = STL_MAX_PAYLOAD_AGGREGATE / sizeof(STL_PARTITION_TABLE);
+			const size_t aggrPkeyBlkCnt = MIN(pkeyBlkCnt, maxAggrPkeyBlkCnt);
+			const size_t blockSize = sizeof(STL_AGGREGATE) + 8 * ((sizeof(STL_PARTITION_TABLE) * aggrPkeyBlkCnt + 7)/8);
 			const size_t portsPerAggr = (STL_MAX_PAYLOAD_SMP_DR / blockSize);
 
 			if (!skipPort) {
@@ -147,9 +161,8 @@ _get_pkeys_worker(ParallelSweepContext_t *psc, ParallelWorkItem_t *pwi)
 				aggrHdr->Result.s.Error = 0;
 				aggrHdr->Result.s.Reserved = 0;
 
-				aggrHdr->Result.s.RequestLength = ((sizeof(STL_PARTITION_TABLE) * pkeyBlkCnt) + 7)/ 8;
-				aggrHdr->AttributeModifier = ((0xff & pkeyBlkCnt)<<24) |
-											((nodep->nodeInfo.NodeType == NI_TYPE_SWITCH ? portp->index : 0)<<16);
+				aggrHdr->Result.s.RequestLength = ((sizeof(STL_PARTITION_TABLE) * aggrPkeyBlkCnt) + 7)/ 8;
+				aggrHdr->AttributeModifier = ((0xff & aggrPkeyBlkCnt)<<24) | (portp->index<<16);
 
 				aggrHdr = STL_AGGREGATE_NEXT(aggrHdr);
 
@@ -172,8 +185,8 @@ _get_pkeys_worker(ParallelSweepContext_t *psc, ParallelWorkItem_t *pwi)
 				if (status == VSTATUS_TIMEOUT_LIMIT) {
 					IB_LOG_WARN_FMT(__func__, "Timeout limit getting Partition Table for "
 								"node %s guid "FMT_U64" node index "
-								"%d port index %d", sm_nodeDescString(nodep), nodep->nodeInfo.NodeGUID,
-								nodep->index, portp->index);
+								"%d port index %d"FMT_PN, sm_nodeDescString(nodep), nodep->nodeInfo.NodeGUID,
+								nodep->index, portp->index, sm_GetLogPortName(portp));
 					psc_set_status(psc, VSTATUS_TIMEOUT_LIMIT);
 					psc_stop(psc);
 					goto exit;
@@ -195,20 +208,113 @@ _get_pkeys_worker(ParallelSweepContext_t *psc, ParallelWorkItem_t *pwi)
 							// Stop processing, rest of this Aggregate is bunk. Reset portp pointer so we can build
 							// a new aggregate excluding the failed port.
 							bitset_clear(&outstanding, cport);
+							aggrFailure = TRUE;
 							portp = current;
 							portp->portData->current.pkeys = 0;
 							IB_LOG_WARN_FMT(__func__, "Failed to get Partition Table for node %s guid "FMT_U64" node index"
-											" %d port index %d", sm_nodeDescString(nodep), nodep->nodeInfo.NodeGUID,
-											nodep->index, cport);
+											" %d port index %d"FMT_PN, sm_nodeDescString(nodep), nodep->nodeInfo.NodeGUID,
+											nodep->index, cport, sm_GetLogPortName(current));
 							break;
 						}
 
-						memcpy(current->portData->pPKey, aggrHdr->Data, sizeof(STL_PARTITION_TABLE) * pkeyBlkCnt);
+						/*
+						 * The N field of AttributeModifier records how many blocks
+						 * were actually requested in this aggregate segment (clamped
+						 * to maxAggrPkeyBlkCnt).  Copy only the returned data.
+						 */
+						const size_t returnedBlkCnt = (aggrHdr->AttributeModifier >> 24) & 0xff;
 
-						for (i = 0; i < pkeyBlkCnt; ++i)
+						if (returnedBlkCnt == 0 || returnedBlkCnt > aggrPkeyBlkCnt) {
+							/* treat as aggregate failure, fall through to manual path */
+							aggrFailure = TRUE;
+							portp = current;
+							current->portData->current.pkeys = 0;
+							IB_LOG_WARN_FMT(__func__, "Failed to get Partition Table for node %s guid "FMT_U64" node index"
+											" %d port index %d"FMT_PN" blk %zu is invalid",
+											sm_nodeDescString(nodep), nodep->nodeInfo.NodeGUID,
+											nodep->index, cport, sm_GetLogPortName(current), returnedBlkCnt);
+							break;
+						}
+
+						memcpy(current->portData->pPKey, aggrHdr->Data, sizeof(STL_PARTITION_TABLE) * returnedBlkCnt);
+
+						for (i = 0; i < returnedBlkCnt; ++i)
 							BSWAP_STL_PARTITION_TABLE((STL_PARTITION_TABLE*)&(current->portData->pPKey[i * NUM_PKEY_ELEMENTS_BLOCK]));
 
-						current->portData->current.pkeys = 1;
+						/*
+						 * If the port's full PKey table exceeds what one aggregate
+						 * segment can carry (pkeyBlkCnt > maxAggrPkeyBlkCnt), fetch
+						 * the remaining blocks using additional aggregate MADs, one
+						 * chunk at a time.  Each chunk is sent as a single-segment
+						 * aggregate so that the RequestLength field does not overflow.
+						 */
+						size_t blkOffset = returnedBlkCnt;
+						while (blkOffset < pkeyBlkCnt && !aggrFailure) {
+							uint8_t remainBuf[STL_MAX_PAYLOAD_SMP_DR] = {0};
+							STL_AGGREGATE *remainHdr = (STL_AGGREGATE*)remainBuf;
+							STL_AGGREGATE *remainEnd;
+							STL_AGGREGATE *remainLastSeg = NULL;
+							uint32_t remainMadStatus = 0;
+							const size_t chunkBlkCnt = MIN(pkeyBlkCnt - blkOffset, maxAggrPkeyBlkCnt);
+							const uint16_t startPkey = (uint16_t)(blkOffset * NUM_PKEY_ELEMENTS_BLOCK);
+
+							remainHdr->AttributeID = STL_MCLASS_ATTRIB_ID_PART_TABLE;
+							remainHdr->Result.s.Error = 0;
+							remainHdr->Result.s.Reserved = 0;
+							remainHdr->Result.s.RequestLength = ((sizeof(STL_PARTITION_TABLE) * chunkBlkCnt) + 7) / 8;
+							remainHdr->AttributeModifier = ((0xff & chunkBlkCnt) << 24) | (cport << 16) | (blkOffset & 0x7ff);
+							remainEnd = STL_AGGREGATE_NEXT(remainHdr);
+
+							psc_unlock(psc);
+							status = SM_Get_Aggregate_DR(maiPoolp->fd, (STL_AGGREGATE*)remainBuf, remainEnd, 0, nodep->path,
+								&remainLastSeg, &remainMadStatus);
+							psc_lock(psc);
+
+							status = sm_popo_port_error(&sm_popo, sm_topop,
+								nodep->nodeInfo.NodeType == NI_TYPE_SWITCH ? sm_get_port(nodep, 0) : current, status);
+							if (status == VSTATUS_TIMEOUT_LIMIT) {
+								IB_LOG_WARN_FMT(__func__, "Timeout limit getting Partition Table for "
+									"node %s guid "FMT_U64" node index %d port index %d"FMT_PN,
+									sm_nodeDescString(nodep), nodep->nodeInfo.NodeGUID,
+									nodep->index, cport, sm_GetLogPortName(current));
+								psc_set_status(psc, VSTATUS_TIMEOUT_LIMIT);
+								psc_stop(psc);
+								goto exit;
+							}
+
+							if (!remainLastSeg) {
+								IB_LOG_WARN_FMT(__func__, "Get(Aggregate) failed for remaining blocks of "
+									"node %s guid "FMT_U64" node index %d port index %d"FMT_PN" blk %zu",
+									sm_nodeDescString(nodep), nodep->nodeInfo.NodeGUID,
+									nodep->index, cport, sm_GetLogPortName(current), blkOffset);
+								aggrFailure = TRUE;
+								portp = current;
+								current->portData->current.pkeys = 0;
+								break;
+							}
+
+							if (remainHdr->Result.s.Error) {
+								IB_LOG_WARN_FMT(__func__, "Failed to get Partition Table for node %s guid "FMT_U64
+									" node index %d port index %d"FMT_PN" blk %zu",
+									sm_nodeDescString(nodep), nodep->nodeInfo.NodeGUID,
+									nodep->index, cport, sm_GetLogPortName(current), blkOffset);
+								aggrFailure = TRUE;
+								portp = current;
+								current->portData->current.pkeys = 0;
+								break;
+							}
+
+							memcpy(&current->portData->pPKey[startPkey], remainHdr->Data,
+								sizeof(STL_PARTITION_TABLE) * chunkBlkCnt);
+
+							for (i = 0; i < chunkBlkCnt; ++i)
+								BSWAP_STL_PARTITION_TABLE((STL_PARTITION_TABLE*)&(current->portData->pPKey[startPkey + i * NUM_PKEY_ELEMENTS_BLOCK]));
+
+							blkOffset += chunkBlkCnt;
+						}
+
+						if (!aggrFailure && blkOffset >= pkeyBlkCnt)
+							current->portData->current.pkeys = 1;
 						bitset_clear(&outstanding, cport);
 
 						cport = bitset_find_next_one(&outstanding, cport + 1);
@@ -220,60 +326,69 @@ _get_pkeys_worker(ParallelSweepContext_t *psc, ParallelWorkItem_t *pwi)
 					portp = sm_get_port(nodep, cport);
 					IB_LOG_WARN_FMT(__func__, "Get(Aggregate) failed for node %s guid "FMT_U64".",
 									sm_nodeDescString(nodep), nodep->nodeInfo.NodeGUID);
+
+					// Force fallback to manual.
 					aggrFailure = TRUE;
+					skipPort = 0;
 				}
 			}
 		}
 
 		// Trouble with Aggregates or disabled - try manually.
 		if (!skipPort && portp && (aggrFailure || !sm_config.use_aggregates)) {
-			uint32_t amod = ((0xff & pkeyBlkCnt)<<24) |
-				((nodep->nodeInfo.NodeType == NI_TYPE_SWITCH ? portp->index : 0)<<16);
-			boolean isNewError = TRUE;
+			uint32_t amod;
+			boolean isNewError;
+			uint16_t currPkeyBlkNum, currPkey;
 
-			SmpAddr_t addr = SMP_ADDR_CREATE_DR(nodep->path);
+			for_all_pkey_tbl_blks(currPkey, currPkeyBlkNum, pkeyCap, status) {
+				// Set Attribute Modifier
+				(void)sm_get_port_pkey_table_amod(portp->index, currPkey, currPkeyBlkNum, pkeyCap, &amod);
 
-			if (!sm_popo_is_nonresp_this_sweep(&sm_popo, cache_nodep)) {
-				psc_unlock(psc);
-				status = SM_Get_PKeyTable(maiPoolp->fd, amod, &addr, (STL_PARTITION_TABLE*)portp->portData->pPKey);
-				psc_lock(psc);
-			} else {
-				// If node was previously nonResp this Sweep, then use cache for Pkeys
-				status = VSTATUS_TIMEOUT;
-				isNewError = FALSE;
-			}
-			if (sm_popo_inc_and_use_cache_nonresp(&sm_popo, nodep, &status)
-				&& (topology_passcount && cache_nodep
-					&& (cache_portp = sm_find_node_port(&old_topology, cache_nodep, portp->index))))
-			{
-				IB_LOG_INFINI_INFO_FMT(__func__, "%s get Partition Table for node %s guid "FMT_U64
-					" node index %d port index %d; using cached data",
-					isNewError ? "Failed to" : "Nonresponsive, skipping", sm_nodeDescString(nodep),
-					nodep->nodeInfo.NodeGUID, nodep->index, portp->index);
+				isNewError = TRUE;
 
-				memcpy(portp->portData->pPKey, cache_portp->portData->pPKey, sizeof(STL_PKEY_ELEMENT) * SM_PKEYS);
-				portp->portData->current.pkeys = 1;
-				status = VSTATUS_OK;
+				SmpAddr_t addr = SMP_ADDR_CREATE_DR(nodep->path);
 
-			} else if (status != VSTATUS_OK) {
-				portp->portData->current.pkeys = 0;
-				IB_LOG_WARN_FMT(__func__, "Failed to get Partition Table for node %s guid "FMT_U64" node index"
-								"%d port index %d", sm_nodeDescString(nodep), nodep->nodeInfo.NodeGUID,
-								nodep->index, portp->index);
-				if ((status = sm_popo_port_error(&sm_popo, sm_topop, portp, status)) == VSTATUS_TIMEOUT_LIMIT) {
-					IB_LOG_WARN_FMT(__func__, "Timeout limit getting Partition Table for "
-								"node %s guid "FMT_U64" node index "
-								"%d port index %d", sm_nodeDescString(nodep), nodep->nodeInfo.NodeGUID,
-								nodep->index, portp->index);
-					psc_set_status(psc, VSTATUS_TIMEOUT_LIMIT);
-					psc_stop(psc);
-					goto exit;
+				if (!sm_popo_is_nonresp_this_sweep(&sm_popo, cache_nodep)) {
+					psc_unlock(psc);
+					status = SM_Get_PKeyTable(maiPoolp->fd, amod, &addr, (STL_PARTITION_TABLE *)&portp->portData->pPKey[currPkey].AsReg16);
+					psc_lock(psc);
+				} else {
+					// If node was previously nonResp this Sweep, then use cache for Pkeys
+					status = VSTATUS_TIMEOUT;
+					isNewError = FALSE;
 				}
-			} else {
-				sm_popo_clear_cache_nonresp(&sm_popo, nodep);
-				portp->portData->current.pkeys = 1;
-			}
-		}
+				if (sm_popo_inc_and_use_cache_nonresp(&sm_popo, nodep, &status)
+					&& (topology_passcount && cache_nodep
+						&& (cache_portp = sm_find_node_port(&old_topology, cache_nodep, portp->index) && sm_valid_port(cache_portp))))
+				{
+					IB_LOG_INFINI_INFO_FMT(__func__, "%s get Partition Table for node %s guid "FMT_U64
+						" node index %d port index %d"FMT_PN"; using cached data",
+						isNewError ? "Failed to" : "Nonresponsive, skipping", sm_nodeDescString(nodep),
+						nodep->nodeInfo.NodeGUID, nodep->index, portp->index, sm_GetLogPortName(portp));
+
+					memcpy(portp->portData->pPKey, cache_portp->portData->pPKey, sizeof(STL_PKEY_ELEMENT) * SM_PKEYS);
+					portp->portData->current.pkeys = 1;
+					status = VSTATUS_OK;
+				} else if (status != VSTATUS_OK) {
+					portp->portData->current.pkeys = 0;
+					IB_LOG_WARN_FMT(__func__, "Failed to get Partition Table for node %s guid "FMT_U64" node index"
+									"%d port index %d"FMT_PN, sm_nodeDescString(nodep), nodep->nodeInfo.NodeGUID,
+									nodep->index, portp->index, sm_GetLogPortName(portp));
+					if ((status = sm_popo_port_error(&sm_popo, sm_topop, portp, status)) == VSTATUS_TIMEOUT_LIMIT) {
+						IB_LOG_WARN_FMT(__func__, "Timeout limit getting Partition Table for "
+									"node %s guid "FMT_U64" node index "
+									"%d port index %d"FMT_PN, sm_nodeDescString(nodep), nodep->nodeInfo.NodeGUID,
+									nodep->index, portp->index, sm_GetLogPortName(portp));
+						psc_set_status(psc, VSTATUS_TIMEOUT_LIMIT);
+						psc_stop(psc);
+						goto exit;
+					}
+				} else {
+					sm_popo_clear_cache_nonresp(&sm_popo, nodep);
+					portp->portData->current.pkeys = 1;
+				}
+			} // for_all_pkey_tbl_blks
+		} // if try manually
 	} // for_all_ports
 
 exit:

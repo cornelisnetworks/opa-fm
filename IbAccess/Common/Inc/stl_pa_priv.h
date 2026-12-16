@@ -1,6 +1,7 @@
 /* BEGIN_ICS_COPYRIGHT7 ****************************************
 
 Copyright (c) 2015-2020, Intel Corporation
+Copyright (c) 2021-2026, Cornelis Networks
 
 Redistribution and use in source and binary forms, with or without
 modification, are permitted provided that the following conditions are met:
@@ -10,7 +11,7 @@ modification, are permitted provided that the following conditions are met:
     * Redistributions in binary form must reproduce the above copyright
       notice, this list of conditions and the following disclaimer in the
       documentation and/or other materials provided with the distribution.
-    * Neither the name of Intel Corporation nor the names of its contributors
+    * Neither the name of Cornelis Networks nor the names of its contributors
       may be used to endorse or promote products derived from this software
       without specific prior written permission.
 
@@ -516,6 +517,44 @@ BSWAP_STL_PA_VF_FOCUS_PORTS_RSP(STL_PA_VF_FOCUS_PORTS_RSP *pRecord)
 	pRecord->neighborValue				= ntoh64(pRecord->neighborValue);
 	pRecord->nodeGUID					= ntoh64(pRecord->nodeGUID);
 	pRecord->neighborGuid				= ntoh64(pRecord->neighborGuid);
+	BSWAP_STL_PA_IMAGE_ID(&pRecord->imageId);
+#endif /* CPU_LE */
+}
+static __inline void
+BSWAP_STL2_PA_PORT_COUNTERS_G2(STL2_PORT_COUNTERS_G2 *pRecord)
+{
+#if CPU_LE
+	pRecord->nodeLid							= ntoh32(pRecord->nodeLid);
+	pRecord->flags								= ntoh32(pRecord->flags);
+	pRecord->nodeClocks							= ntoh64(pRecord->nodeClocks);
+	pRecord->portXmitData						= ntoh64(pRecord->portXmitData);
+	pRecord->portRcvData						= ntoh64(pRecord->portRcvData);
+	pRecord->portXmitPkts						= ntoh64(pRecord->portXmitPkts);
+	pRecord->portRcvPkts						= ntoh64(pRecord->portRcvPkts);
+	pRecord->portMulticastXmitPkts				= ntoh64(pRecord->portMulticastXmitPkts);
+	pRecord->portMulticastRcvPkts				= ntoh64(pRecord->portMulticastRcvPkts);
+	pRecord->portXmitReliableLTPs				= ntoh64(pRecord->portXmitReliableLTPs);
+	pRecord->portRcvReliableLTPs				= ntoh64(pRecord->portRcvReliableLTPs);
+	pRecord->localLinkIntegrityErrors			= ntoh64(pRecord->localLinkIntegrityErrors);
+	pRecord->fmConfigErrors						= ntoh64(pRecord->fmConfigErrors);
+	pRecord->portRcvErrors						= ntoh64(pRecord->portRcvErrors);
+	pRecord->excessiveBufferOverruns			= ntoh64(pRecord->excessiveBufferOverruns);
+	pRecord->portRcvConstraintErrors			= ntoh64(pRecord->portRcvConstraintErrors);
+	pRecord->portRcvSwitchRelayErrors			= ntoh64(pRecord->portRcvSwitchRelayErrors);
+	pRecord->portXmitDiscards					= ntoh64(pRecord->portXmitDiscards);
+	pRecord->portXmitConstraintErrors			= ntoh64(pRecord->portXmitConstraintErrors);
+	pRecord->portRcvRemotePhysicalErrors		= ntoh64(pRecord->portRcvRemotePhysicalErrors);
+	pRecord->swPortCongestion					= ntoh64(pRecord->swPortCongestion);
+	pRecord->portXmitWait						= ntoh64(pRecord->portXmitWait);
+	pRecord->portRcvFECN						= ntoh64(pRecord->portRcvFECN);
+	pRecord->portRcvBECN						= ntoh64(pRecord->portRcvBECN);
+	pRecord->portXmitTimeCong					= ntoh64(pRecord->portXmitTimeCong);
+	pRecord->portXmitWastedBW					= ntoh64(pRecord->portXmitWastedBW);
+	pRecord->portXmitWaitData					= ntoh64(pRecord->portXmitWaitData);
+	pRecord->portRcvBubble						= ntoh64(pRecord->portRcvBubble);
+	pRecord->portMarkFECN						= ntoh64(pRecord->portMarkFECN);
+	pRecord->linkErrorRecovery					= ntoh32(pRecord->linkErrorRecovery);
+	pRecord->linkDowned							= ntoh32(pRecord->linkDowned);
 	BSWAP_STL_PA_IMAGE_ID(&pRecord->imageId);
 #endif /* CPU_LE */
 }

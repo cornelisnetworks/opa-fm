@@ -1,5 +1,5 @@
 CC=gcc
-CFLAGS=-D__X86_64__ -DCPU_LE -DLINUX -DIB_STACK_OPENIB -I/usr/include/opamgt -Wall -g
+CFLAGS=-D__X86_64__ -DCPU_LE -DLINUX -DIB_STACK_OPENIB -DSTL_CONGEXCH_ENABLE -DSTL_HIERARCHICAL_ENABLE -I/usr/include/opamgt -Wall -g
 
 LIBS=-lopamgt \
 	 -libverbs \

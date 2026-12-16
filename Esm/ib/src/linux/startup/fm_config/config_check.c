@@ -1,6 +1,7 @@
 /* BEGIN_ICS_COPYRIGHT5 ****************************************
 
 Copyright (c) 2015-2020, Intel Corporation
+Copyright (c) 2021-2026, Cornelis Networks
 
 Redistribution and use in source and binary forms, with or without
 modification, are permitted provided that the following conditions are met:
@@ -10,7 +11,7 @@ modification, are permitted provided that the following conditions are met:
     * Redistributions in binary form must reproduce the above copyright
       notice, this list of conditions and the following disclaimer in the
       documentation and/or other materials provided with the distribution.
-    * Neither the name of Intel Corporation nor the names of its contributors
+    * Neither the name of Cornelis Networks nor the names of its contributors
       may be used to endorse or promote products derived from this software
       without specific prior written permission.
 
@@ -60,7 +61,12 @@ OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 #define TRUE 1
 #endif
 
-#define MAX_INSTANCES 8
+/* MAX_INSTANCES is already provided by fm_xml.h (included above). Do NOT
+ * redefine it here - a local #define would silently shadow fm_xml.h's value
+ * (currently 32) with a stale hardcoded 8, causing opafmconfigcheck to only
+ * validate the first 8 <Fm> instances in a config while the FM itself now
+ * supports up to fm_xml.h's MAX_INSTANCES.
+ */
 #define FM_CONFIG_FILENAME "/etc/opa-fm/opafm.xml"
 
 uint8_t		debug;					// debugging mode - default is FALSE

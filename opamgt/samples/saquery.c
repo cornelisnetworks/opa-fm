@@ -47,8 +47,11 @@ void Usage()
 	fprintf(stdout, "    scsl          - list of SC to SL mapping table records\n");
 	fprintf(stdout, "    scvlt         - list of SC to VLt table records\n");
 	fprintf(stdout, "    scvlr         - list of SC to VLr table records\n");
+	/* STL-73669: scvlr is not supported on current SuperNIC HFIs; see PR #2070 for the runtime capability check. */
+	fprintf(stdout, "                    NOTE: This output type is not supported for SuperNICs. Query a port that supports VLr instead.\n");
 	fprintf(stdout, "    scvlnt        - list of SC to VLnt table records\n");
 	fprintf(stdout, "    vlarb         - list of VL arbitration table records\n");
+	fprintf(stdout, "    bwarb         - list of BW arbitration table records\n");
 	fprintf(stdout, "    pkey          - list of P-Key table records\n");
 	fprintf(stdout, "    service       - list of service records\n");
 	fprintf(stdout, "    mcmember      - list of multicast member records\n");
@@ -72,6 +75,16 @@ void Usage()
 	fprintf(stdout ,"    dgmember      - list of Device Group records\n");
 	fprintf(stdout ,"    dtree         - list of Device Tree records\n");
 	fprintf(stdout ,"    swcost        - list of switch cost records\n");
+	fprintf(stderr, "    hficongctrlexch - list of HFI Congestion Control Exchange\n");
+	fprintf(stderr, "    swcongexch    - list of Switch Congestion Exchange Settings\n");
+	fprintf(stderr, "    swtelemexch   - list of Switch Telemetry Exchange Settings\n");
+	fprintf(stderr, "    hierfdb       - list of switch hierarchical FDB records\n");
+	fprintf(stderr, "    hiercont      - list of switch hierarchical control records\n");
+	fprintf(stderr, "    hiertabsel    - list of switch hierarchical table select records\n");
+	fprintf(stderr, "    hiertabcont   - list of switch hierarchical table control records\n");
+	fprintf(stderr, "    hieroverride  - list of switch hierarchical override records\n");
+	fprintf(stderr, "    hierboverride - list of switch hierarchical BCAM override records\n");
+	fprintf(stderr, "    sitscvlt      - list of Sit to SC to VLt table records\n");
 	fprintf(stdout, "\n");
 	fprintf(stdout, "Usage examples:\n");
 	fprintf(stdout, "    saquery -o desc\n");
@@ -380,6 +393,10 @@ int main(int argc, char ** argv)
 		/* Valid Input Types: NoInput, Lid */
 		if (selector.InputType == InputTypeLid) selector.InputValue.VlArbTableRecord.Lid = lid;
 		status = omgt_sa_get_vlarb_records(port, &selector, &num_records, (STL_VLARBTABLE_RECORD **)&sa_records);
+	} else if (!strcmp(type, "bwarb")){
+		/* Valid Input Types: NoInput, Lid */
+		if (selector.InputType == InputTypeLid) selector.InputValue.BwArbTableRecord.Lid = lid;
+		status = omgt_sa_get_bwarb_records(port, &selector, &num_records, (STL_BW_ARBTABLE_RECORD **)&sa_records);
 	} else if (!strcmp(type, "pkey")){
 		/* Valid Input Types: NoInput, Lid */
 		if (selector.InputType == InputTypeLid) selector.InputValue.PKeyTableRecord.Lid = lid;
@@ -449,6 +466,52 @@ int main(int argc, char ** argv)
 		status = omgt_sa_get_switchcost_records(port, &selector, &num_records, (STL_SWITCH_COST_RECORD **)&sa_records);
 	}
 
+	else if (!strcmp(type, "hficongctrlexch")){
+		if (selector.InputType == InputTypeLid) selector.InputValue.HFICongControlExchgRecord.Lid = lid;
+		status = omgt_sa_get_hficongctrlexch_records(port, &selector, &num_records, (STL_HFI_CONGESTION_CONTROL_EXCHANGE_RECORD **)&sa_records);
+	}
+	else if (!strcmp(type, "swcongexch")){
+		if (selector.InputType == InputTypeLid) selector.InputValue.SwCongExcgRecord.Lid = lid;
+		status = omgt_sa_get_swcongexch_records(port, &selector, &num_records, (STL_SWITCH_CONGESTION_EXCHANGE_RECORD **)&sa_records);
+	}
+	else if (!strcmp(type, "swtelemexch")){
+		if (selector.InputType == InputTypeLid) selector.InputValue.SwTelemExcgRecord.Lid = lid;
+		status = omgt_sa_get_swtelemexch_records(port, &selector, &num_records, (STL_SWITCH_TELEMETRY_EXCHANGE_RECORD **)&sa_records);
+	}
+
+	else if (!strcmp(type, "hierfdb")){
+		if (selector.InputType == InputTypeLid) selector.InputValue.HftRecord.Lid = lid;
+		status = omgt_sa_get_hierfdb_records(port, &selector, &num_records, (STL_HIERARCHICAL_FORWARDING_TABLE_RECORD **)&sa_records);
+	}
+	else if (!strcmp(type, "hiercont")){
+		if (selector.InputType == InputTypeLid) selector.InputValue.HftCtrlRecord.Lid = lid;
+		status = omgt_sa_get_hiercont_records(port, &selector, &num_records, (STL_HIERARCHICAL_CONTROL_RECORD **)&sa_records);
+	}
+	else if (!strcmp(type, "hiertabsel")){
+		if (selector.InputType == InputTypeLid) selector.InputValue.HftTblSelRecord.Lid = lid;
+		status = omgt_sa_get_hiertabsel_records(port, &selector, &num_records, (STL_HIERARCHICAL_TABLE_SELECT_RECORD **)&sa_records);
+	}
+	else if (!strcmp(type, "hiertabcont")){
+		if (selector.InputType == InputTypeLid) selector.InputValue.HftTblCtrlRecord.Lid = lid;
+		status = omgt_sa_get_hiertabcont_records(port, &selector, &num_records, (STL_HIERARCHICAL_TABLE_CONTROL_RECORD **)&sa_records);
+	}
+	else if (!strcmp(type, "hieroverride")){
+		if (selector.InputType == InputTypeLid) selector.InputValue.HftOverrideRecord.Lid = lid;
+		status = omgt_sa_get_hieroverride_records(port, &selector, &num_records, (STL_HIERARCHICAL_OVERRIDE_RECORD **)&sa_records);
+	}
+	else if (!strcmp(type, "hierboverride")){
+		if (selector.InputType == InputTypeLid) selector.InputValue.HftOverrideRecord.Lid = lid;
+		status = omgt_sa_get_hierboverride_records(port, &selector, &num_records, (STL_HIERARCHICAL_BCAM_OVERRIDE_RECORD **)&sa_records);
+	}
+	else if (!strcmp(type, "sitscvlt")){
+		if (selector.InputType == InputTypeLid) selector.InputValue.SitScVltTableRecord.Lid = lid;
+		status = omgt_sa_get_sitscvlt_records(port, &selector, &num_records, (STL_SIT_SC2VLT_MAPPING_TABLE_RECORD **)&sa_records);
+	}
+	else {
+		fprintf(stderr, "Invalid output type: %s\n", type);
+		exitcode = 1;
+		goto fail2;
+	}
 
 	if (OMGT_STATUS_SUCCESS != status) {
 		fprintf(stderr, "failed to execute query. MadStatus=0x%x\n", omgt_get_sa_mad_status(port));

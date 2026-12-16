@@ -1,6 +1,7 @@
 /* BEGIN_ICS_COPYRIGHT4 ****************************************
 
 Copyright (c) 2015, Intel Corporation
+Copyright (c) 2021-2026, Cornelis Networks
 
 Redistribution and use in source and binary forms, with or without
 modification, are permitted provided that the following conditions are met:
@@ -10,7 +11,7 @@ modification, are permitted provided that the following conditions are met:
     * Redistributions in binary form must reproduce the above copyright
       notice, this list of conditions and the following disclaimer in the
      documentation and/or other materials provided with the distribution.
-    * Neither the name of Intel Corporation nor the names of its contributors
+    * Neither the name of Cornelis Networks nor the names of its contributors
       may be used to endorse or promote products derived from this software
       without specific prior written permission.
 
@@ -321,7 +322,7 @@ DeleteGlobalMemList(
 	//
 
 	//
-	// delink from list first
+	// unlink from list first
 	//
 
 	if ( NULL != MemList->Prev )
@@ -551,7 +552,7 @@ SmaReturnToBin(
 //
 //	In addition to the MAD buffer that is created in pool, a header is also
 //	allocated that will hold the transport header like the GRH and the 
-//	data transfer values for send/recevies.
+//	data transfer values for send/receives.
 //
 // Note:
 //	Lock taken by caller
@@ -859,7 +860,7 @@ SmaRemoveFromBin(void)
 //
 //	In addition to the MAD buffer that is created in pool, a header is also
 //	allocated that will hold the transport header like the GRH and the 
-//	data transfer values for send/recevies.
+//	data transfer values for send/receives.
 //
 // Note:
 //	Lock taken by caller
@@ -931,7 +932,7 @@ SmaCreateCaMemIndex(
 
 			//
 			// if the index is greater than what it can hold, a table 
-			// will subsiquently be created
+			// will subsequently be created
 			//
 			// if we have reached out, break
 			//

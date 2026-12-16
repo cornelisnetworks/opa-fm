@@ -1,6 +1,7 @@
 /* BEGIN_ICS_COPYRIGHT3 ****************************************
 
 Copyright (c) 2015, Intel Corporation
+Copyright (c) 2021-2026, Cornelis Networks
 
 Redistribution and use in source and binary forms, with or without
 modification, are permitted provided that the following conditions are met:
@@ -10,7 +11,7 @@ modification, are permitted provided that the following conditions are met:
     * Redistributions in binary form must reproduce the above copyright
       notice, this list of conditions and the following disclaimer in the
      documentation and/or other materials provided with the distribution.
-    * Neither the name of Intel Corporation nor the names of its contributors
+    * Neither the name of Cornelis Networks nor the names of its contributors
       may be used to endorse or promote products derived from this software
       without specific prior written permission.
 
@@ -46,13 +47,13 @@ extern "C"
  *
  * Resource Map definition
  *
- * A Resourcse Map tracks the available resources in a BitVector and
+ * A Resources Map tracks the available resources in a BitVector and
  * assists in allocating, freeing and manipulating the resources
  * allocation attempts to use an expanding blocks approach
  * The BitVector is not grown until all resources in its scope are
  * allocated.  When allocation is performed it moves increasing through
- * the BitVector until the end is reached, then it re-uses entries from
- * the start.  This will tend to recycle the resources and avoid re-use
+ * the BitVector until the end is reached, then it reuses entries from
+ * the start.  This will tend to recycle the resources and avoid reuse
  * of recently used resources (which can be good for security but bad
  * for cache hit rates).
  * 
@@ -114,7 +115,7 @@ ResMapInitState(
  * 
  * Inputs:
  *	pResMap		- Pointer to resource map
- *	InitialSize	- prefered initial number of resources
+ *	InitialSize	- preferred initial number of resources
  *	GrowSize	- number of resources to increasing scope
  *					allocate when incrementally growing	the resource map
  *					(will round up to multiple of 32 or 64)
@@ -281,7 +282,7 @@ ResMapAvailable(
  *	None.
  * 
  * Notes:
- * 	prefered interface is ResMapIsAllocated
+ * 	preferred interface is ResMapIsAllocated
  * 
  ****************************************************************************/
 static __inline boolean
@@ -405,7 +406,7 @@ ResMapFree(
  *	The called function has the form:
  *		void ApplyFunc( uint32 Number, uint8 IsAllocated, void *Context );
  *	where:
- *		Number = resourcse number
+ *		Number = resources number
  *		IsAllocated = 1/TRUE->allocated, 0/FALSE->free
  *		Context = user supplied context
  * 

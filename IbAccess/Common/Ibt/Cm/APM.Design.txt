@@ -1,6 +1,7 @@
 # BEGIN_ICS_COPYRIGHT8 ****************************************
 # 
 # Copyright (c) 2015, Intel Corporation
+# Copyright (c) 2021-2026, Cornelis Networks
 # 
 # Redistribution and use in source and binary forms, with or without
 # modification, are permitted provided that the following conditions are met:
@@ -10,7 +11,7 @@
 #     * Redistributions in binary form must reproduce the above copyright
 #       notice, this list of conditions and the following disclaimer in the
 #       documentation and/or other materials provided with the distribution.
-#     * Neither the name of Intel Corporation nor the names of its contributors
+#     * Neither the name of Cornelis Networks nor the names of its contributors
 #       may be used to endorse or promote products derived from this software
 #       without specific prior written permission.
 # 
@@ -210,7 +211,7 @@ broken for delayed APR, no way to identify if APR correlated to LAP
 							<---- LAP1 retry
 	APR1 ---------------->  <---- LAP2
 								APR1 mistaken as APR for LAP2
-Resolution: do not allow an alterate path to be replaced, require a
+Resolution: do not allow an alternate path to be replaced, require a
 migrated event before hand.  This is not a complete resolution, but will
 make this a less likely timing window
 
@@ -221,7 +222,7 @@ broken for delayed APR, no way to identify if APR correlated to LAP
 							<---- LAP1 retry exceeded, timeout
 							<---- LAP2
 								APR1 mistaken as APR for LAP2
-Resolution: treate timeout as indication server does not support APM
+Resolution: treat timeout as indication server does not support APM
 
 Basic Sequences:
 load new path (valid if don't have (Migrated) present alt path):
@@ -267,7 +268,7 @@ Migrate:
 		?? does kernel get callbacks for all QPs (user and kernel)
 		if so we could hook Async Event now quite easily
 
-Situtations to review:
+Situations to review:
 	Must allow load of new alternate path even if present altpath one is valid
 	- migrated while LAP in progress
 		? more interaction with CmMigrated?
@@ -311,7 +312,7 @@ Situtations to review:
 									FCM_ALTPATH_REPLY
 									QpModify, enable migration
 		provided QP handshake occurs for migration, above would
-		prevent migrated from occuring during LAP sequence
+		prevent migrated from occurring during LAP sequence
 		failure of LAP on client would leave QP w/o migration enabled
 		cep->AltValid cleared on LAP send/receipt
 		cep->AltValid set on APR send/receipt (or in REQ/REP w/alt)

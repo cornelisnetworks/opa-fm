@@ -63,7 +63,7 @@ Copyright (c) 2002, VIEO Inc.  All rights reserved.
         6.  "Exit this menu"
         7.  "Exit this menu"
         8.  "CS Test Menu"
-        9.  "String Converstion Tests"
+        9.  "String Conversion Tests"
        10.  verify results from log data
 
     Expected Results: 
@@ -185,7 +185,7 @@ Copyright (c) 2002, VIEO Inc.  All rights reserved.
         6.  "Exit this menu"
         7.  "Exit this menu"
         8.  "CS Test Menu"
-        9.  "String Converstion Tests"
+        9.  "String Conversion Tests"
        10.  verify results from log data
 
     Expected Results: 
@@ -307,7 +307,7 @@ Copyright (c) 2002, VIEO Inc.  All rights reserved.
         6.  "Exit this menu"
         7.  "Exit this menu"
         8.  "CS Test Menu"
-        9.  "String Converstion Tests"
+        9.  "String Conversion Tests"
        10.  verify results from log data
 
     Expected Results: 
@@ -429,7 +429,7 @@ Copyright (c) 2002, VIEO Inc.  All rights reserved.
         6.  "Exit this menu"
         7.  "Exit this menu"
         8.  "CS Test Menu"
-        9.  "String Converstion Tests"
+        9.  "String Conversion Tests"
        10.  verify results from log data
 
     Expected Results: 
@@ -547,7 +547,7 @@ Copyright (c) 2002, VIEO Inc.  All rights reserved.
         6.  "Exit this menu"
         7.  "Exit this menu"
         8.  "CS Test Menu"
-        9.  "String Converstion Tests"
+        9.  "String Conversion Tests"
        10.  verify results from log data
 
     Expected Results: 
@@ -666,7 +666,7 @@ Copyright (c) 2002, VIEO Inc.  All rights reserved.
         6.  "Exit this menu"
         7.  "Exit this menu"
         8.  "CS Test Menu"
-        9.  "String Converstion Tests"
+        9.  "String Conversion Tests"
        10.  verify results from log data
 
     Expected Results: 
@@ -785,7 +785,7 @@ Copyright (c) 2002, VIEO Inc.  All rights reserved.
         6.  "Exit this menu"
         7.  "Exit this menu"
         8.  "CS Test Menu"
-        9.  "String Converstion Tests"
+        9.  "String Conversion Tests"
        10.  verify results from log data
 
     Expected Results: 
@@ -904,7 +904,7 @@ Copyright (c) 2002, VIEO Inc.  All rights reserved.
         6.  "Exit this menu"
         7.  "Exit this menu"
         8.  "CS Test Menu"
-        9.  "String Converstion Tests"
+        9.  "String Conversion Tests"
        10.  verify results from log data
 
     Expected Results: 

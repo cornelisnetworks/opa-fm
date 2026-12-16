@@ -1,6 +1,7 @@
 /* BEGIN_ICS_COPYRIGHT5 ****************************************
 
 Copyright (c) 2015-2020, Intel Corporation
+Copyright (c) 2021-2026, Cornelis Networks
 
 Redistribution and use in source and binary forms, with or without
 modification, are permitted provided that the following conditions are met:
@@ -10,7 +11,7 @@ modification, are permitted provided that the following conditions are met:
     * Redistributions in binary form must reproduce the above copyright
       notice, this list of conditions and the following disclaimer in the
       documentation and/or other materials provided with the distribution.
-    * Neither the name of Intel Corporation nor the names of its contributors
+    * Neither the name of Cornelis Networks nor the names of its contributors
       may be used to endorse or promote products derived from this software
       without specific prior written permission.
 
@@ -46,8 +47,8 @@ OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 #include <syslog.h>
 #include <time.h>
 
-#define FORMAT1 "%s; MSG:%s|SM:%s|COND:%s|NODE:%s:port %u:"FMT_U64"|LINKEDTO:%s:port %u:"FMT_U64"|DETAIL:%s"
-#define FORMAT2 "%s; MSG:%s|SM:%s|COND:%s|NODE:%s:port %u:"FMT_U64"|DETAIL:%s"
+#define FORMAT1 "%s; MSG:%s|SM:%s|COND:%s|NODE:%s:port %u"FMT_PN":"FMT_U64"|LINKEDTO:%s:port %u"FMT_PN":"FMT_U64"|DETAIL:%s"
+#define FORMAT2 "%s; MSG:%s|SM:%s|COND:%s|NODE:%s:port %u"FMT_PN":"FMT_U64"|DETAIL:%s"
 #define FORMAT3 "%s; MSG:%s|SM:%s|COND:%s|DETAIL:%s"
 
 static const char * severityStrings[CSM_SEV_MAX] = {
@@ -138,17 +139,19 @@ int smCsmSetLogSmDesc(const char * nodeDesc, int port, uint64_t guid)
 	             translationFromChars, translationToChars);
 
 	myNodeId.port = port;
+	snprintf(myNodeId.portName, sizeof(myNodeId.portName), FMT_DEF_PN, myNodeId.port);
 	myNodeId.guid = guid;
 #ifdef __VXWORKS__
 	sprintf(smDescription, "%s:port %d", myNodeId.description, port);
 #else
-	snprintf(smDescription, MAX_SM_DESCRIPTION_SZ, "%s:port %d", myNodeId.description, port);
+	snprintf(smDescription, MAX_SM_DESCRIPTION_SZ, "%s:port %d"FMT_PN,
+		myNodeId.description, port, myNodeId.portName);
 #endif
 
 	return rc;
 }
 
-void smCsmFormatNodeId(SmCsmNodeId_t * id, uint8_t * desc, int port, uint64_t guid)
+void smCsmFormatNodeId(SmCsmNodeId_t * id, uint8_t * desc, int port, char * portName, uint64_t guid)
 {
 	StringCopy(id->description, (char *)desc, 64);
 
@@ -157,6 +160,7 @@ void smCsmFormatNodeId(SmCsmNodeId_t * id, uint8_t * desc, int port, uint64_t gu
 
 	id->port = port;
 	id->guid = guid;
+	snprintf(id->portName, sizeof(id->portName), "%s", portName);
 }
 
 
@@ -293,6 +297,16 @@ int smCsmLogMessage( SmCsmMsgType_t msgType, SmCsmMsgCondition_t cond,
 
 #else
 	char buffer[MSG_BUFFER_SZ];
+	/* detailFmt (and its varargs) are rendered into detailBuffer FIRST, before
+	 * being embedded into "buffer" below. This ensures "buffer" never contains
+	 * any unresolved printf conversion specifiers by the time it is emitted, so
+	 * it is safe to print with a constant "%s" format below instead of reusing
+	 * it as a format string. Reusing "buffer" as a format string (the previous
+	 * approach) allowed attacker/device-controlled fields interpolated into it
+	 * (e.g. node->portName, sourced from device-supplied CMIS port name data via
+	 * StlGetPortName) to inject stray '%' conversions, misaligning or overrunning
+	 * the va_list consumed by vfprintf()/vsyslog() - a format-string injection. */
+	char detailBuffer[MSG_BUFFER_SZ];
 	int priority = LOG_ERR;
 	int flush = 0;
 	extern FILE *log_file;	// from vslog.c
@@ -301,6 +315,11 @@ int smCsmLogMessage( SmCsmMsgType_t msgType, SmCsmMsgCondition_t cond,
 	FILE *f = NULL;
 	extern uint32_t log_to_console; 
 
+	/* Check the severity mask FIRST, before rendering detailFmt/varargs into
+	 * detailBuffer. This avoids paying the formatting cost (and consuming the
+	 * varargs) for a message type that is disabled and will just be dropped
+	 * via an early return below - matching the original (pre-refactor)
+	 * behavior where the mask check gated message construction. */
 	switch (msgType) {
  	 case CSM_SEV_INFO:
 		priority = LOG_INFO;
@@ -332,27 +351,35 @@ int smCsmLogMessage( SmCsmMsgType_t msgType, SmCsmMsgCondition_t cond,
 		break;
 	}
 
+	if (detailFmt != NULL) {
+		va_start(ap, detailFmt);
+		vsnprintf(detailBuffer, sizeof(detailBuffer), detailFmt, ap);
+		va_end(ap);
+	} else {
+		detailBuffer[0] = '\0';
+	}
+
 	if (node != NULL)
 	{
 		if (linkedTo != NULL)
 		{
 			snprintf(buffer, MSG_BUFFER_SZ, FORMAT1, myNodeId.description,
 			         severityStrings[msgType], smDescription, conditionStrings[cond], 
-			         node->description, node->port, node->guid,
-			         linkedTo->description, linkedTo->port, linkedTo->guid,
-			         detailFmt);
+			         node->description, node->port, node->portName, node->guid,
+			         linkedTo->description, linkedTo->port, linkedTo->portName, linkedTo->guid,
+			         detailBuffer);
 		} else
 		{
 			snprintf(buffer, MSG_BUFFER_SZ, FORMAT2, myNodeId.description,
 			         severityStrings[msgType], smDescription, conditionStrings[cond], 
-			         node->description, node->port, node->guid,
-			         detailFmt);
+			         node->description, node->port, node->portName, node->guid,
+			         detailBuffer);
 		}
 	} else
 	{
 		snprintf(buffer, MSG_BUFFER_SZ, FORMAT3, myNodeId.description,
 		         severityStrings[msgType], smDescription, conditionStrings[cond], 
-		         detailFmt);
+		         detailBuffer);
 	}
 	if(log_to_console){
 		f = stdout;
@@ -380,18 +407,18 @@ int smCsmLogMessage( SmCsmMsgType_t msgType, SmCsmMsgCondition_t cond,
 		}
 		// TBD - later output in one print so can't intermingle with others
 		fprintf(f, "%s: ", strTime);
-		va_start(ap, detailFmt);
-		vfprintf(f, buffer, ap);
-		va_end(ap);
+		/* "buffer" is fully-rendered message text (all conversions already
+		 * resolved above), not a format string - print it with a constant "%s"
+		 * so any literal '%' characters it contains (e.g. from device-supplied
+		 * node/port name data) cannot be misinterpreted as new conversions. */
+		fprintf(f, "%s", buffer);
 		fputc('\n', f);
 	    if (flush)
             fflush(f);
     }
 	if(output_fd == -1 || (logMode & 0x2) == 0)
 	{
-		va_start(ap, detailFmt);
-		vsyslog(priority, buffer, ap);
-		va_end(ap);
+		syslog(priority, "%s", buffer);
 	}
 
 #endif

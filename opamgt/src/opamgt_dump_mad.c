@@ -1,6 +1,7 @@
 /* BEGIN_ICS_COPYRIGHT7 ****************************************
 
 Copyright (c) 2015-2020, Intel Corporation
+Copyright (c) 2021-2026, Cornelis Networks
 
 Redistribution and use in source and binary forms, with or without
 modification, are permitted provided that the following conditions are met:
@@ -10,7 +11,7 @@ modification, are permitted provided that the following conditions are met:
     * Redistributions in binary form must reproduce the above copyright
       notice, this list of conditions and the following disclaimer in the
       documentation and/or other materials provided with the distribution.
-    * Neither the name of Intel Corporation nor the names of its contributors
+    * Neither the name of Cornelis Networks nor the names of its contributors
       may be used to endorse or promote products derived from this software
       without specific prior written permission.
 
@@ -164,9 +165,15 @@ const char *stl_attribute_str(uint8_t BaseVersion, uint8_t class, uint16_t attr)
 		case STL_MCLASS_ATTRIB_ID_PORT_INFO:                        return("PortInfo");
 		case STL_MCLASS_ATTRIB_ID_PART_TABLE:                       return("PKey");
 		case STL_MCLASS_ATTRIB_ID_SL_SC_MAPPING_TABLE:              return("SLtoSC");
-		case STL_MCLASS_ATTRIB_ID_SC_SC_MULTI_SET:                  return("SLtoSCMulti");
+		case STL_MCLASS_ATTRIB_ID_SC_SC_MULTI_SET:                  return("SCtoSCMulti");
 		case STL_MCLASS_ATTRIB_ID_VL_ARBITRATION:                   return("VLArb");
+		case STL_MCLASS_ATTRIB_ID_BW_ARBITRATION:                   return("BwArb");
 		case STL_MCLASS_ATTRIB_ID_LINEAR_FWD_TABLE:                 return("LinerFwdTable");
+		case STL_MCLASS_ATTRIB_ID_HIERARCHICAL_FWD_TABLE:           return("HierarchicalFwdTable");
+		case STL_MCLASS_ATTRIB_ID_HIER_CONTROL:                     return("HierarchicalControl");
+		case STL_MCLASS_ATTRIB_ID_HIER_TBL_SELECT:                  return("HierarchicalTabSel");
+		case STL_MCLASS_ATTRIB_ID_HIER_TBL_CONTROL:                 return("HierarchicalTabCtrl");
+		case STL_MCLASS_ATTRIB_ID_HIER_OVERRIDE:                    return("HierarchicalOverride");
 		case STL_MCLASS_ATTRIB_ID_MCAST_FWD_TABLE:                  return("MulticastFwdTable");
 		case STL_MCLASS_ATTRIB_ID_SM_INFO:                          return("SMInfo");
 		case STL_MCLASS_ATTRIB_ID_LED_INFO:                         return("LEDInfo");
@@ -184,10 +191,15 @@ const char *stl_attribute_str(uint8_t BaseVersion, uint8_t class, uint16_t attr)
 		case STL_MCLASS_ATTRIB_ID_CONGESTION_INFO:                  return("CongestionInfo");
 		case STL_MCLASS_ATTRIB_ID_SWITCH_CONGESTION_LOG:            return("SwitchCongLog");
 		case STL_MCLASS_ATTRIB_ID_SWITCH_CONGESTION_SETTING:        return("SwitchCongSetting");
+		case STL_MCLASS_ATTRIB_ID_SWITCH_CONGESTION_EXCHANGE:       return("SwitchCongExchange");
+		case STL_MCLASS_ATTRIB_ID_SWITCH_TELEMETRY_EXCHANGE:        return("SwitchTelemetryExchange");
 		case STL_MCLASS_ATTRIB_ID_SWITCH_PORT_CONGESTION_SETTING:   return("SwitchPortCongSetting");
 		case STL_MCLASS_ATTRIB_ID_HFI_CONGESTION_LOG:               return("HFICongLog");
 		case STL_MCLASS_ATTRIB_ID_HFI_CONGESTION_SETTING:           return("HFICongSetting");
 		case STL_MCLASS_ATTRIB_ID_HFI_CONGESTION_CONTROL_TABLE:     return("HFICongCtrlTable");
+		case STL_MCLASS_ATTRIB_ID_SIT_SC_VLT_MAPPING_TABLE:			return("SitSCVLtMap");
+		case STL_MCLASS_ATTRIB_ID_SIT_SC_VLT_MAPPING_TABLE_MULTI_SET:	return("SitSCVLtMapMultiSet");
+		case STL_MCLASS_ATTRIB_ID_PORT_INFO_EXTENSION: return("PortInfoExtension");
         }
         break;
     case MCLASS_SUBN_ADM: //SA  //0x03
@@ -200,6 +212,11 @@ const char *stl_attribute_str(uint8_t BaseVersion, uint8_t class, uint16_t attr)
 		case STL_SA_ATTR_SC_MAPTBL_RECORD:				return("SCMappingTableRecord");
 		case STL_SA_ATTR_SWITCHINFO_RECORD:				return("SwitchInfoRecord");
 		case STL_SA_ATTR_LINEAR_FWDTBL_RECORD:			return("LinerFwdTableRecord");
+		case STL_SA_ATTR_HIERARCHICAL_FWDTBL_RECORD:	return("HierarchicalFwdTableRecord");
+		case STL_SA_ATTR_HIERARCHICAL_CONTROL_RECORD:	return("HierarchicalControlRecord");
+		case STL_SA_ATTR_HIERARCHICAL_TABSEL_RECORD:	return("HierarchicalTabSelRecord");
+		case STL_SA_ATTR_HIERARCHICAL_TABCTRL_RECORD:	return("HierarchicalTabCtrlRecord");
+		case STL_SA_ATTR_HIER_OVERRIDE_RECORD:			return("HierarchicalOverrideRecord");
 		case STL_SA_ATTR_MCAST_FWDTBL_RECORD:			return("MulticastFwdTableRecord");
 		case STL_SA_ATTR_SMINFO_RECORD:					return("SMInfoRecord");
 		case STL_SA_ATTR_LINK_SPD_WDTH_PAIRS_RECORD:    return("LinkSpeedWithPairsRecord");
@@ -208,6 +225,7 @@ const char *stl_attribute_str(uint8_t BaseVersion, uint8_t class, uint16_t attr)
 		case STL_SA_ATTR_P_KEY_TABLE_RECORD:			return("PKeyTableRecord");
 		case STL_SA_ATTR_PATH_RECORD:					return("PathRecord");
 		case STL_SA_ATTR_VLARBTABLE_RECORD:				return("VLArbitrationRecord");
+		case STL_SA_ATTR_BW_ARBTABLE_RECORD:			return("BwArbitrationRecord");
 		case STL_SA_ATTR_MCMEMBER_RECORD:				return("MulticastMemberRecord");
 		case STL_SA_ATTR_TRACE_RECORD:					return("TraceRecord");
 		case STL_SA_ATTR_MULTIPATH_GID_RECORD:			return("MultipathGIDRecord");
@@ -229,6 +247,8 @@ const char *stl_attribute_str(uint8_t BaseVersion, uint8_t class, uint16_t attr)
 		case STL_SA_ATTR_QUARANTINED_NODE_RECORD:		return("QuarantinedNodeRecord");
 		case STL_SA_ATTR_CONGESTION_INFO_RECORD:		return("CongestionInfoRecord");
 		case STL_SA_ATTR_SWITCH_CONG_RECORD:			return("SwitchCongestionRecord");
+		case STL_SA_ATTR_SW_CONG_EXCH_RECORD:			return("SwitchCongExchangeRecord");
+		case STL_SA_ATTR_HFI_CONG_CTRL_EXCH_RECORD:     return("HfiCongCtrlExchange");
 		case STL_SA_ATTR_SWITCH_PORT_CONG_RECORD:		return("SwitchPortCongestionRecord");
 		case STL_SA_ATTR_HFI_CONG_RECORD:				return("HFICongestionRecord");
 		case STL_SA_ATTR_HFI_CONG_CTRL_RECORD:			return("HFICongestionCtrlRecord");
@@ -243,6 +263,9 @@ const char *stl_attribute_str(uint8_t BaseVersion, uint8_t class, uint16_t attr)
 		case STL_PM_ATTRIB_ID_DATA_PORT_COUNTERS:   return("DataPortCounters");
 		case STL_PM_ATTRIB_ID_ERROR_PORT_COUNTERS:  return("ErrorPortCounters");
 		case STL_PM_ATTRIB_ID_ERROR_INFO:           return("ErrorInfo");
+		case STL_PM_ATTRIB_ID_FREQUENT_COUNTERS:    return("FrequentCounters");
+		case STL_PM_ATTRIB_ID_INFREQUENT_COUNTERS:  return("InfrequentCounters");
+		case STL_PM_ATTRIB_ID_ALL_COUNTERS:         return("AllCounters");
         }
         break;
     case MCLASS_VFI_PM: //PA    //0x32
@@ -267,6 +290,7 @@ const char *stl_attribute_str(uint8_t BaseVersion, uint8_t class, uint16_t attr)
 		case STL_PA_ATTRID_GET_VF_PORT_CTRS:        return("VFPortCounters");
 		case STL_PA_ATTRID_CLR_VF_PORT_CTRS:        return("ClearVFPortCounters");
 		case STL_PA_ATTRID_GET_VF_FOCUS_PORTS:      return("VFFocusPorts");
+		case STL_PA_ATTRID_GET_PORT_CTRS_G2:        return("PortCountersG2");
 		case STL_PA_ATTRID_GET_FOCUS_PORTS_MULTISELECT: return("MultiSelectFocusPorts");
 		case STL_PA_ATTRID_GET_GRP_NODE_INFO:       return("GroupNodeInfo");
 		case STL_PA_ATTRID_GET_GRP_LINK_INFO:       return("GroupLinkInfo");

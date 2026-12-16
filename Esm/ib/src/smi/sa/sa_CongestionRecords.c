@@ -1,6 +1,7 @@
 /* BEGIN_ICS_COPYRIGHT5 ****************************************
 
 Copyright (c) 2015-2020, Intel Corporation
+Copyright (c) 2021-2026, Cornelis Networks
 
 Redistribution and use in source and binary forms, with or without
 modification, are permitted provided that the following conditions are met:
@@ -10,7 +11,7 @@ modification, are permitted provided that the following conditions are met:
     * Redistributions in binary form must reproduce the above copyright
       notice, this list of conditions and the following disclaimer in the
       documentation and/or other materials provided with the distribution.
-    * Neither the name of Intel Corporation nor the names of its contributors
+    * Neither the name of Cornelis Networks nor the names of its contributors
       may be used to endorse or promote products derived from this software
       without specific prior written permission.
 
@@ -64,6 +65,9 @@ static Status_t sa_SwitchCongRecord_GetTable(Mai_t *maip, uint32_t *records);
 static Status_t sa_SwitchPortCongRecord_GetTable(Mai_t *maip, uint32_t *records);
 static Status_t sa_HFICongRecord_GetTable(Mai_t *maip, uint32_t *records);
 static Status_t sa_HFICongCtrlRecord_GetTable(Mai_t *maip, uint32_t *records);
+static Status_t sa_SwitchCongExchRecord_GetTable(Mai_t *maip, uint32_t *records);
+static Status_t sa_SwitchTelemExchRecord_GetTable(Mai_t *maip, uint32_t *records);
+static Status_t sa_HFICongControlExchange_GetTable(Mai_t *maip, sa_cntxt_t* sa_cntxt, uint32_t *records);
 
 
 Status_t
@@ -125,6 +129,285 @@ sa_CongInfoRecord(Mai_t *maip, sa_cntxt_t* sa_cntxt ) {
 }
 
 
+Status_t sa_HfiCongCtrlExchRecord(Mai_t *maip, sa_cntxt_t* sa_cntxt ) {
+    uint32_t    records=0;
+    uint32_t    attribOffset;
+    IB_ENTER("sa_HfiCongCtrlExchRecord", maip, 0, 0, 0);
+    // Check Method
+	if (maip->base.method == SUBN_ADM_GET) {
+		INCREMENT_COUNTER(smCounterGetHfiCongestionControlExchange);
+	} else {
+		// Generate an error response and return.
+		maip->base.status = MAD_STATUS_BAD_METHOD;
+		IB_LOG_WARN_FMT(__func__, "invalid Method: %s (%u)",
+			cs_getMethodText(maip->base.method), maip->base.method);
+		(void)sa_send_reply(maip, sa_cntxt);
+		IB_EXIT(__func__, VSTATUS_OK);
+		return VSTATUS_OK;
+	}
+
+    // Check Base and Class Version
+	if (maip->base.bversion == STL_BASE_VERSION && maip->base.cversion == STL_SA_CLASS_VERSION) {
+		(void)sa_HFICongControlExchange_GetTable(maip, sa_cntxt, &records); //Implement the method here
+	} else {
+		// Generate an error response and return.
+		maip->base.status = MAD_STATUS_BAD_CLASS;
+		IB_LOG_WARN_FMT(__func__, " invalid Base and/or Class Versions: Base %u, Class %u",
+			maip->base.bversion, maip->base.cversion);
+		(void)sa_send_reply(maip, sa_cntxt);
+		IB_EXIT(__func__, VSTATUS_OK);
+		return VSTATUS_OK;
+	}
+
+    if (maip->base.status != MAD_STATUS_OK) {
+        records = 0;
+    } else if (records == 0) {
+        maip->base.status = MAD_STATUS_SA_NO_RECORDS;
+    } else if ((maip->base.method == SUBN_ADM_GET) && (records != 1)) {
+        IB_LOG_WARN_FMT(__func__, "sa_HfiCongCtrlExchRecord: too many records for SUBN_ADM_GET:", records); //For only one LID, one HFI one congestion control exchange record
+        records = 0;
+        maip->base.status = MAD_STATUS_SA_TOO_MANY_RECS;
+    } else {
+        maip->base.status = MAD_STATUS_OK;
+    }
+
+    attribOffset =  sizeof(STL_HFI_CONGESTION_CONTROL_EXCHANGE_RECORD) + Calculate_Padding(sizeof(STL_HFI_CONGESTION_CONTROL_EXCHANGE_RECORD));
+    sa_cntxt->attribLen = attribOffset;
+
+    sa_cntxt_data( sa_cntxt, sa_data, records * attribOffset);
+    (void)sa_send_reply(maip, sa_cntxt);
+
+    IB_EXIT("sa_HfiCongCtrlExchRecord", VSTATUS_OK);
+    return(VSTATUS_OK);
+}
+
+Status_t
+sa_HFICongControlExchange_GetTable(Mai_t *maip, sa_cntxt_t* sa_cntxt, uint32_t *records) {
+    uint8_t     *data;
+    uint32_t    bytes;
+    Node_t      *pNode;
+    Port_t      *pPort;
+    STL_SA_MAD  samad;
+    Status_t    status;
+    bool_t      checkLid;
+    STL_LID     lid=0;
+
+    STL_HFI_CONGESTION_CONTROL_EXCHANGE_RECORD record;
+
+    IB_ENTER("sa_HFICongControlExchange_GetTable", maip, *records, 0, 0);
+
+    *records = 0;
+
+	// Don't bother if congestion is disabled.
+	if (!sm_config.congestion.enable) {
+        maip->base.status = MAD_STATUS_SA_NO_RECORDS;
+        return VSTATUS_OK;
+    }
+
+    data = sa_data;
+    bytes = Calculate_Padding(sizeof(STL_HFI_CONGESTION_CONTROL_EXCHANGE_RECORD));
+
+//
+//  Verify the size of the data received for the request
+//
+	if ( maip->datasize-sizeof(STL_SA_MAD_HEADER) < sizeof(STL_HFI_CONGESTION_CONTROL_EXCHANGE_RECORD) ) {
+		IB_LOG_ERROR_FMT(__func__,
+			"invalid MAD length; size of STL_HFI_CONGESTION_CONTROL_EXCHANGE_RECORD[%"PRISZT"], datasize[%d]",
+			sizeof(STL_HFI_CONGESTION_CONTROL_EXCHANGE_RECORD), (int)(maip->datasize-sizeof(STL_SA_MAD_HEADER)));
+		maip->base.status = MAD_STATUS_SA_REQ_INVALID;
+		IB_EXIT("sa_HFICongControlExchange_GetTable", MAD_STATUS_SA_REQ_INVALID);
+		return (MAD_STATUS_SA_REQ_INVALID);
+	}
+    //No need to go further if the congestion control is not enabled in the xml
+    if (!sm_config.congestion.enable) return VSTATUS_OK;
+    BSWAPCOPY_STL_SA_MAD((STL_SA_MAD*)maip->data, &samad, sizeof(STL_HFI_CONGESTION_CONTROL_EXCHANGE_RECORD));
+
+    checkLid = (samad.header.mask & STL_HFICCER_COMPONENTMASK_COMP_LID);
+    if (checkLid) { 
+        lid = ntoh32(((STL_HFI_CONGESTION_CONTROL_EXCHANGE_RECORD*)(samad.data))->RID.LID);
+        IB_LOG_WARN_FMT("sa_HFICongControlExchange_GetTable", "CheckLid true. Lid is %x\n",lid);
+    }
+
+    //  Create the template mask for the lookup.
+    status = sa_create_template_mask(maip->base.aid, samad.header.mask);
+    if (status != VSTATUS_OK) {
+        IB_EXIT("sa_HFICongControlExchange_GetTable", VSTATUS_OK);
+        return(VSTATUS_OK);
+    }
+
+    //  Find the Congestion Info in the SADB
+    (void)vs_rdlock(&old_topology_lock);
+    //This query only applicable for HFI's. So no need to handle the enhanced ports 
+    if (checkLid) {
+        if ((pPort = sm_find_node_and_port_lid(&old_topology, lid, &pNode)) != NULL) {
+            if (!sm_valid_port(pPort) || pPort->state <= IB_PORT_DOWN) {
+                IB_LOG_WARN_FMT("sa_HFICongControlExchange_GetTable", "CheckLid true. Port not valid for Lid is %x \n",lid);
+                goto done;
+            }
+            if (pNode->nodeInfo.NodeType == NI_TYPE_SWITCH) {
+                IB_LOG_WARN_FMT("sa_HFICongControlExchange_GetTable", "CheckLid true. But node is not HFI for Lid is %x \n",lid);
+                goto done;
+            }
+            if ((status = sa_check_len(data, sizeof(STL_HFI_CONGESTION_CONTROL_EXCHANGE_RECORD), bytes)) != VSTATUS_OK) {
+                maip->base.status = MAD_STATUS_SA_NO_RESOURCES;
+                IB_LOG_ERROR_FMT( "sa_HFICongControlExchange_GetTable", "Reached size limit at %d records", *records);
+                goto done;
+            }
+
+            memset(&record, 0, sizeof(record));
+            record.RID.LID = lid;
+            record.hfiCongestionControlExchangeData = pPort->portData->hfiCongCtrlExchange;
+            BSWAPCOPY_STL_HFI_CONGESTION_CONTROL_EXCHANGE_RECORD(&record, (STL_HFI_CONGESTION_CONTROL_EXCHANGE_RECORD*)data);
+            (void)sa_template_test(samad.data, &data, sizeof(STL_HFI_CONGESTION_CONTROL_EXCHANGE_RECORD), bytes, records);
+        }
+    } else {
+        for_all_nodes(&old_topology, pNode) {
+            if ((pNode->nodeInfo.NodeType == NI_TYPE_SWITCH)) {
+                IB_LOG_WARN_FMT("sa_HFICongControlExchange_GetTable", "CheckLid false. But node is not HFI for Lid is %x \n",lid);
+                continue;
+            }
+
+            for_all_ports(pNode, pPort) {
+                if (!sm_valid_port(pPort) || pPort->state <= IB_PORT_DOWN) continue;
+                if (pNode->nodeInfo.NodeType == NI_TYPE_SWITCH) break;
+
+                if ((status = sa_check_len(data, sizeof(STL_HFI_CONGESTION_CONTROL_EXCHANGE_RECORD), bytes)) != VSTATUS_OK) {
+                    maip->base.status = MAD_STATUS_SA_NO_RESOURCES;
+                    IB_LOG_ERROR_FMT( "sa_HFICongControlExchange_GetTable", "Reached size limit at %d records", *records);
+                    goto done;
+                }
+
+                memset(&record, 0, sizeof(record));
+                record.RID.LID = pPort->portData->lid;
+                record.hfiCongestionControlExchangeData = pPort->portData->hfiCongCtrlExchange;
+                BSWAPCOPY_STL_HFI_CONGESTION_CONTROL_EXCHANGE_RECORD(&record, (STL_HFI_CONGESTION_CONTROL_EXCHANGE_RECORD*)data);
+                (void)sa_template_test(samad.data, &data, sizeof(STL_HFI_CONGESTION_CONTROL_EXCHANGE_RECORD), bytes, records);
+            }
+
+        }
+    }
+
+done:
+    (void)vs_rwunlock(&old_topology_lock);
+
+    IB_EXIT("sa_HFICongControlExchange_GetTable", VSTATUS_OK);
+    return(VSTATUS_OK);
+}
+
+Status_t
+sa_SwitchCongExchRecord(Mai_t *maip, sa_cntxt_t* sa_cntxt ) {
+    uint32_t    records;
+    uint32_t    attribOffset;
+
+    IB_ENTER("sa_SwitchCongExchRecord", maip, 0, 0, 0);
+
+    records = 0;
+
+	// Check Method
+	if (maip->base.method == SA_CM_GET) {
+		INCREMENT_COUNTER(smCounterSaRxGetSwitchExchRecord);
+	} else if (maip->base.method == SA_CM_GETTABLE) {
+		INCREMENT_COUNTER(smCounterSaRxGetTblSwitchExchRecord);
+	} else {
+		// Generate an error response and return.
+		maip->base.status = MAD_STATUS_BAD_METHOD;
+		IB_LOG_WARN_FMT(__func__, "invalid Method: %s (%u)",
+			cs_getMethodText(maip->base.method), maip->base.method);
+		(void)sa_send_reply(maip, sa_cntxt);
+		IB_EXIT(__func__, VSTATUS_OK);
+		return VSTATUS_OK;
+	}
+	// Check Base and Class Version
+	if (maip->base.bversion == STL_BASE_VERSION && maip->base.cversion == STL_SA_CLASS_VERSION) {
+		(void)sa_SwitchCongExchRecord_GetTable(maip, &records);
+	} else {
+		// Generate an error response and return.
+		maip->base.status = MAD_STATUS_BAD_CLASS;
+		IB_LOG_WARN_FMT(__func__, "invalid Base and/or Class Versions: Base %u, Class %u",
+			maip->base.bversion, maip->base.cversion);
+		(void)sa_send_reply(maip, sa_cntxt);
+		IB_EXIT(__func__, VSTATUS_OK);
+		return VSTATUS_OK;
+	}
+
+    if (maip->base.status != MAD_STATUS_OK) {
+        records = 0;
+    } else if (records == 0) {
+        maip->base.status = MAD_STATUS_SA_NO_RECORDS;
+    } else if ((maip->base.method == SA_CM_GET) && (records != 1)) {
+        IB_LOG_WARN("sa_SwitchCongExchRecord: too many records for SA_CM_GET:", records);
+        records = 0;
+        maip->base.status = MAD_STATUS_SA_TOO_MANY_RECS;
+    } else {
+        maip->base.status = MAD_STATUS_OK;
+    }
+
+    attribOffset =  sizeof(STL_SWITCH_CONGESTION_EXCHANGE_RECORD) + Calculate_Padding(sizeof(STL_SWITCH_CONGESTION_EXCHANGE_RECORD));
+    sa_cntxt->attribLen = attribOffset;
+
+    sa_cntxt_data( sa_cntxt, sa_data, records * attribOffset);
+    (void)sa_send_reply(maip, sa_cntxt);
+
+    IB_EXIT("sa_SwitchCongExchRecord", VSTATUS_OK);
+    return(VSTATUS_OK);
+}
+
+Status_t sa_SwitchTelemExchRecord(Mai_t *maip, sa_cntxt_t* sa_cntxt ) {
+    uint32_t    records;
+    uint32_t    attribOffset;
+
+    IB_ENTER("sa_SwitchTelemExchRecord", maip, 0, 0, 0);
+
+    records = 0;
+
+	// Check Method
+	if (maip->base.method == SA_CM_GET) {
+		INCREMENT_COUNTER(smCounterSaRxGetSwitchExchRecord);
+	} else if (maip->base.method == SA_CM_GETTABLE) {
+		INCREMENT_COUNTER(smCounterSaRxGetTblSwitchExchRecord);
+	} else {
+		// Generate an error response and return.
+		maip->base.status = MAD_STATUS_BAD_METHOD;
+		IB_LOG_WARN_FMT(__func__, "invalid Method: %s (%u)",
+			cs_getMethodText(maip->base.method), maip->base.method);
+		(void)sa_send_reply(maip, sa_cntxt);
+		IB_EXIT(__func__, VSTATUS_OK);
+		return VSTATUS_OK;
+	}
+	// Check Base and Class Version
+	if (maip->base.bversion == STL_BASE_VERSION && maip->base.cversion == STL_SA_CLASS_VERSION) {
+		(void)sa_SwitchTelemExchRecord_GetTable(maip, &records);
+	} else {
+		// Generate an error response and return.
+		maip->base.status = MAD_STATUS_BAD_CLASS;
+		IB_LOG_WARN_FMT(__func__, "invalid Base and/or Class Versions: Base %u, Class %u",
+			maip->base.bversion, maip->base.cversion);
+		(void)sa_send_reply(maip, sa_cntxt);
+		IB_EXIT(__func__, VSTATUS_OK);
+		return VSTATUS_OK;
+	}
+
+    if (maip->base.status != MAD_STATUS_OK) {
+        records = 0;
+    } else if (records == 0) {
+        maip->base.status = MAD_STATUS_SA_NO_RECORDS;
+    } else if ((maip->base.method == SA_CM_GET) && (records != 1)) {
+        IB_LOG_WARN("sa_SwitchTelemExchRecord: too many records for SA_CM_GET:", records);
+        records = 0;
+        maip->base.status = MAD_STATUS_SA_TOO_MANY_RECS;
+    } else {
+        maip->base.status = MAD_STATUS_OK;
+    }
+
+    attribOffset =  sizeof(STL_SWITCH_TELEMETRY_EXCHANGE_RECORD) + Calculate_Padding(sizeof(STL_SWITCH_TELEMETRY_EXCHANGE_RECORD));
+    sa_cntxt->attribLen = attribOffset;
+
+    sa_cntxt_data( sa_cntxt, sa_data, records * attribOffset);
+    (void)sa_send_reply(maip, sa_cntxt);
+
+    IB_EXIT("sa_SwitchTelemExchRecord", VSTATUS_OK);
+    return(VSTATUS_OK);
+}
 
 Status_t
 sa_SwitchCongRecord(Mai_t *maip, sa_cntxt_t* sa_cntxt ) {
@@ -543,6 +826,233 @@ done:
     return(VSTATUS_OK);
 }
 
+Status_t
+sa_SwitchCongExchRecord_GetTable(Mai_t *maip, uint32_t *records) {
+    uint8_t     *data;
+    uint32_t    bytes;
+    Node_t      *pNode;
+    Port_t      *pPort;
+    STL_SA_MAD  samad;
+    Status_t    status;
+    bool_t      checkLid;
+    STL_LID     lid=0;
+	uint8_t		portNum=1;
+	bool_t		checkPort;
+
+    STL_SWITCH_CONGESTION_EXCHANGE_RECORD record;
+
+    IB_ENTER("sa_SwitchCongExchRecord_GetTable", maip, *records, 0, 0);
+
+    *records = 0;
+
+	// The SM programs zero values to all ports via Set(SwitchCongestionExchange) even when
+	// CongestionExchange is disabled (sm_topology.c:sm_SetCongestionExchangeBlk),
+	// to handle the case where the feature is disabled on a live fabric without rebooting.
+	// portData->swPortCongExchange is always initialized (to zero when disabled) for
+	// capability-supporting switches. The capability mask check below is the correct gate;
+	// the enable flag is not.
+
+    data = sa_data;
+    bytes = Calculate_Padding(sizeof(STL_SWITCH_CONGESTION_EXCHANGE_RECORD));
+
+//
+//  Verify the size of the data received for the request
+//
+	if ( maip->datasize-sizeof(STL_SA_MAD_HEADER) < sizeof(STL_SWITCH_CONGESTION_EXCHANGE_RECORD) ) {
+		IB_LOG_ERROR_FMT(__func__,
+			"invalid MAD length; size of STL_SWITCH_CONGESTION_EXCHANGE_RECORD[%"PRISZT"], datasize[%d]",
+			sizeof(STL_SWITCH_CONGESTION_EXCHANGE_RECORD), (int)(maip->datasize-sizeof(STL_SA_MAD_HEADER)));
+		maip->base.status = MAD_STATUS_SA_REQ_INVALID;
+		IB_EXIT("sa_SwitchCongExchRecord_GetTable", MAD_STATUS_SA_REQ_INVALID);
+		return (MAD_STATUS_SA_REQ_INVALID);
+	}
+
+    BSWAPCOPY_STL_SA_MAD((STL_SA_MAD*)maip->data, &samad, sizeof(STL_SWITCH_CONGESTION_EXCHANGE_RECORD));
+
+    checkLid = (samad.header.mask & SWCER_COMPONENTMASK_COMP_LID);
+    if (checkLid) { 
+        lid = ntoh32(((STL_SWITCH_CONGESTION_EXCHANGE_RECORD*)(samad.data))->RID.LID);
+		samad.header.mask ^= SWCER_COMPONENTMASK_COMP_LID;
+    }
+	checkPort = (samad.header.mask & SWCER_COMPONENTMASK_COMP_PORT);
+	if (checkPort) {	
+		portNum = ((STL_SWITCH_CONGESTION_EXCHANGE_RECORD*)(samad.data))->RID.Port;
+		samad.header.mask ^= SWCER_COMPONENTMASK_COMP_PORT;
+	}
+
+
+    //  Create the template mask for the lookup.
+    status = sa_create_template_mask(maip->base.aid, samad.header.mask);
+    if (status != VSTATUS_OK) {
+        IB_EXIT("sa_SwitchCongExchRecord_GetTable", VSTATUS_OK);
+        return(VSTATUS_OK);
+    }
+
+    //  Find the Congestion Exchange Records in the SADB
+    (void)vs_rdlock(&old_topology_lock);
+
+	if (checkLid) {
+		if ((pPort = sm_find_node_and_port_lid(&old_topology, lid, &pNode)) != NULL) {
+			if (pNode->nodeInfo.NodeType != NI_TYPE_SWITCH) goto done;
+			if (pNode->switchInfo.CapabilityMask.s.IsCongestionExchangeSupported == 0) goto done;
+			for_all_physical_ports(pNode, pPort) {
+				if (!sm_valid_port(pPort) || pPort->state <= IB_PORT_DOWN) continue;
+				if (checkPort && (portNum != pPort->index)) continue;
+				if ((status = sa_check_len(data, sizeof(STL_SWITCH_CONGESTION_EXCHANGE_RECORD), bytes)) != VSTATUS_OK) {
+					maip->base.status = MAD_STATUS_SA_NO_RESOURCES;
+					IB_LOG_ERROR_FMT( "sa_SwitchCongExchRecord_GetTable", "Reached size limit at %d records", *records);
+					goto done;
+				}
+
+				memset(&record, 0, sizeof(record));
+				record.RID.LID = lid;
+				record.RID.Port = pPort->index;
+				record.CongestionExchange = pPort->portData->swPortCongExchange;
+				BSWAPCOPY_STL_SWITCH_CONGESTION_EXCHANGE_RECORD(&record, (STL_SWITCH_CONGESTION_EXCHANGE_RECORD*)data);
+				(void)sa_template_test(samad.data, &data, sizeof(STL_SWITCH_CONGESTION_EXCHANGE_RECORD), bytes, records);
+			}
+        }
+    } else {
+		for_all_switch_nodes(&old_topology, pNode) {
+			if (pNode->switchInfo.CapabilityMask.s.IsCongestionExchangeSupported == 0) continue;
+			for_all_physical_ports(pNode, pPort) {
+				if (!sm_valid_port(pPort) || pPort->state <= IB_PORT_DOWN) continue;
+				if ((status = sa_check_len(data, sizeof(STL_SWITCH_CONGESTION_EXCHANGE_RECORD), bytes)) != VSTATUS_OK) {
+					maip->base.status = MAD_STATUS_SA_NO_RESOURCES;
+					IB_LOG_ERROR_FMT( "sa_SwitchCongExchRecord_GetTable", "Reached size limit at %d records", *records);
+					goto done;
+				}
+
+				memset(&record, 0, sizeof(record));
+				record.RID.LID = pNode->port[0].portData->lid;
+				record.RID.Port = pPort->index;
+				record.CongestionExchange = pPort->portData->swPortCongExchange;
+				BSWAPCOPY_STL_SWITCH_CONGESTION_EXCHANGE_RECORD(&record, (STL_SWITCH_CONGESTION_EXCHANGE_RECORD*)data);
+				(void)sa_template_test(samad.data, &data, sizeof(STL_SWITCH_CONGESTION_EXCHANGE_RECORD), bytes, records);
+			}
+		}
+	}
+
+done:
+    (void)vs_rwunlock(&old_topology_lock);
+
+    IB_EXIT("sa_SwitchCongExchRecord_GetTable", VSTATUS_OK);
+    return(VSTATUS_OK);
+}
+
+Status_t sa_SwitchTelemExchRecord_GetTable(Mai_t *maip, uint32_t *records) {
+    uint8_t     *data;
+    uint32_t    bytes;
+    Node_t      *pNode;
+    Port_t      *pPort;
+    STL_SA_MAD  samad;
+    Status_t    status;
+    bool_t      checkLid;
+    STL_LID     lid=0;
+	uint8_t		portNum=1;
+	bool_t		checkPort;
+
+    STL_SWITCH_TELEMETRY_EXCHANGE_RECORD record;
+
+    IB_ENTER("sa_SwitchTelemExchRecord_GetTable", maip, *records, 0, 0);
+
+    *records = 0;
+
+	// The SM programs hardware reset values to all ports via Set(SwitchTelemetryExchange) even
+	// when TelemetryExchange is disabled (sm_topology.c:sm_SetTelemetryExchangeBlk),
+	// to handle the case where the feature is disabled on a live fabric without rebooting.
+	// portData->swTelemExgTxPort is always initialized for capability-supporting switches.
+	// The capability mask check below is the correct gate; the enable flag is not.
+
+    data = sa_data;
+    bytes = Calculate_Padding(sizeof(STL_SWITCH_TELEMETRY_EXCHANGE_RECORD));
+
+	//
+	//  Verify the size of the data received for the request
+	//
+	if ( maip->datasize-sizeof(STL_SA_MAD_HEADER) < sizeof(STL_SWITCH_TELEMETRY_EXCHANGE_RECORD) ) {
+		IB_LOG_ERROR_FMT(__func__,
+			"invalid MAD length; size of STL_SWITCH_TELEMETRY_EXCHANGE_RECORD[%"PRISZT"], datasize[%d]",
+			sizeof(STL_SWITCH_TELEMETRY_EXCHANGE_RECORD), (int)(maip->datasize-sizeof(STL_SA_MAD_HEADER)));
+		maip->base.status = MAD_STATUS_SA_REQ_INVALID;
+		IB_EXIT("sa_SwitchTelemExchRecord_GetTable", MAD_STATUS_SA_REQ_INVALID);
+		return (MAD_STATUS_SA_REQ_INVALID);
+	}
+
+    BSWAPCOPY_STL_SA_MAD((STL_SA_MAD*)maip->data, &samad, sizeof(STL_SWITCH_TELEMETRY_EXCHANGE_RECORD));
+
+    checkLid = (samad.header.mask & SWCER_COMPONENTMASK_COMP_LID);
+    if (checkLid) { 
+        lid = ntoh32(((STL_SWITCH_TELEMETRY_EXCHANGE_RECORD*)(samad.data))->RID.LID);
+		samad.header.mask ^= SWCER_COMPONENTMASK_COMP_LID;
+    }
+	checkPort = (samad.header.mask & SWCER_COMPONENTMASK_COMP_PORT);
+	if (checkPort) {	
+		portNum = ((STL_SWITCH_TELEMETRY_EXCHANGE_RECORD*)(samad.data))->RID.Port;
+		samad.header.mask ^= SWCER_COMPONENTMASK_COMP_PORT;
+	}
+
+
+    //  Create the template mask for the lookup.
+    status = sa_create_template_mask(maip->base.aid, samad.header.mask);
+    if (status != VSTATUS_OK) {
+        IB_EXIT("sa_SwitchTelemExchRecord_GetTable", VSTATUS_OK);
+        return(VSTATUS_OK);
+    }
+
+    //  Find the Telemetry Exchange Records in the SADB
+    (void)vs_rdlock(&old_topology_lock);
+
+	if (checkLid) {
+		if ((pPort = sm_find_node_and_port_lid(&old_topology, lid, &pNode)) != NULL) {
+			if (pNode->nodeInfo.NodeType != NI_TYPE_SWITCH) goto done;
+			if (pNode->switchInfo.CapabilityMask.s.IsTelemetryExchangeSupported == 0) goto done;
+			for_all_physical_ports(pNode, pPort) {
+				if (!sm_valid_port(pPort) || pPort->state <= IB_PORT_DOWN) continue;
+				if (checkPort && (portNum != pPort->index)) continue;
+				if ((status = sa_check_len(data, sizeof(STL_SWITCH_TELEMETRY_EXCHANGE_RECORD), bytes)) != VSTATUS_OK) {
+					maip->base.status = MAD_STATUS_SA_NO_RESOURCES;
+					IB_LOG_ERROR_FMT( "sa_SwitchTelemExchRecord_GetTable", "Reached size limit at %d records", *records);
+					goto done;
+				}
+
+				memset(&record, 0, sizeof(record));
+				record.RID.LID = lid;
+				record.RID.Port = pPort->index;
+				record.TelemetryExchange = pPort->portData->swTelemExgTxPort;
+				record.TelemetryConfig = pNode->swTelemExgConfig;
+				BSWAPCOPY_STL_SWITCH_TELEMETRY_EXCHANGE_RECORD(&record, (STL_SWITCH_TELEMETRY_EXCHANGE_RECORD*)data);
+				(void)sa_template_test(samad.data, &data, sizeof(STL_SWITCH_TELEMETRY_EXCHANGE_RECORD), bytes, records);
+			}
+        }
+    } else {
+		for_all_switch_nodes(&old_topology, pNode) {
+			if (pNode->switchInfo.CapabilityMask.s.IsTelemetryExchangeSupported == 0) continue;
+			for_all_physical_ports(pNode, pPort) {
+				if (!sm_valid_port(pPort) || pPort->state <= IB_PORT_DOWN) continue;
+				if ((status = sa_check_len(data, sizeof(STL_SWITCH_TELEMETRY_EXCHANGE_RECORD), bytes)) != VSTATUS_OK) {
+					maip->base.status = MAD_STATUS_SA_NO_RESOURCES;
+					IB_LOG_ERROR_FMT( "sa_SwitchTelemExchRecord_GetTable", "Reached size limit at %d records", *records);
+					goto done;
+				}
+
+				memset(&record, 0, sizeof(record));
+				record.RID.LID = pNode->port[0].portData->lid;
+				record.RID.Port = pPort->index;
+				record.TelemetryExchange = pPort->portData->swTelemExgTxPort;
+				record.TelemetryConfig = pNode->swTelemExgConfig;
+				BSWAPCOPY_STL_SWITCH_TELEMETRY_EXCHANGE_RECORD(&record, (STL_SWITCH_TELEMETRY_EXCHANGE_RECORD*)data);
+				(void)sa_template_test(samad.data, &data, sizeof(STL_SWITCH_TELEMETRY_EXCHANGE_RECORD), bytes, records);
+			}
+		}
+	}
+
+done:
+    (void)vs_rwunlock(&old_topology_lock);
+
+    IB_EXIT("sa_SwitchTelemExchRecord_GetTable", VSTATUS_OK);
+    return(VSTATUS_OK);
+}
 
 Status_t
 sa_SwitchPortCongRecord_GetTable(Mai_t *maip, uint32_t *records) {

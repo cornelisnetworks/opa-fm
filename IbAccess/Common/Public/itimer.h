@@ -1,6 +1,7 @@
 /* BEGIN_ICS_COPYRIGHT3 ****************************************
 
 Copyright (c) 2015, Intel Corporation
+Copyright (c) 2021-2026, Cornelis Networks
 
 Redistribution and use in source and binary forms, with or without
 modification, are permitted provided that the following conditions are met:
@@ -10,7 +11,7 @@ modification, are permitted provided that the following conditions are met:
     * Redistributions in binary form must reproduce the above copyright
       notice, this list of conditions and the following disclaimer in the
      documentation and/or other materials provided with the distribution.
-    * Neither the name of Intel Corporation nor the names of its contributors
+    * Neither the name of Cornelis Networks nor the names of its contributors
       may be used to endorse or promote products derived from this software
       without specific prior written permission.
 
@@ -58,7 +59,7 @@ OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
  * However if a callback is in progress and has already started to
  * execute the consumer callback function, TimerStop will not stop it nor
  * will TimerStop preempt nor wait for the callback to finish.
- * See the discussion of TimerCallbackStopped for a dicussion of the
+ * See the discussion of TimerCallbackStopped for a discussion of the
  * recommended locking and usage model to prevent races and deadlocks.
  * (This behaviour is necessary such that TimerStop will not deadlock with
  * a caller who holds a consumer lock and is stopping the timer while the
@@ -118,7 +119,7 @@ typedef struct _TIMER_PRIV
  */
 typedef struct _TIMER
 {
-	/* No publically accessible members. */
+	/* No publicly accessible members. */
 	TIMER_PRIV	m_Private;
 } TIMER;
 

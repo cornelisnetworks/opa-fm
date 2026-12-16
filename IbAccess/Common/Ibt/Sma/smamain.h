@@ -1,6 +1,7 @@
 /* BEGIN_ICS_COPYRIGHT4 ****************************************
 
 Copyright (c) 2015-2017, Intel Corporation
+Copyright (c) 2021-2026, Cornelis Networks
 
 Redistribution and use in source and binary forms, with or without
 modification, are permitted provided that the following conditions are met:
@@ -10,7 +11,7 @@ modification, are permitted provided that the following conditions are met:
     * Redistributions in binary form must reproduce the above copyright
       notice, this list of conditions and the following disclaimer in the
       documentation and/or other materials provided with the distribution.
-    * Neither the name of Intel Corporation nor the names of its contributors
+    * Neither the name of Cornelis Networks nor the names of its contributors
       may be used to endorse or promote products derived from this software
       without specific prior written permission.
 
@@ -157,13 +158,13 @@ typedef struct _POOL_DATA_BLOCK {
 	SMP_BLOCK	Block;
 
 	void		*Base;				// Base to _SMP_LIST
-	size_t		CaMemIndex;			// Memroy index for SMP enclosed
+	size_t		CaMemIndex;			// Memory index for SMP enclosed
 	IB_HANDLE	AvHandle;			// AV Handle for sends
 	boolean		CQTrigger;			// Trigger CQ
 }POOL_DATA_BLOCK;
 
 typedef struct _POOL_BIN {
-		// Lock heirachy, get in following order if need both
+		// Lock hierarchy, get in following order if need both
 		//	 Mutex
 		//   then Lock
 	SPIN_LOCK			Lock;		// protects all but MemList and TotalAllocated

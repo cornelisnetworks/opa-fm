@@ -1,6 +1,7 @@
 /* BEGIN_ICS_COPYRIGHT2 ****************************************
 
 Copyright (c) 2015-2020, Intel Corporation
+Copyright (c) 2021-2026, Cornelis Networks
 
 Redistribution and use in source and binary forms, with or without
 modification, are permitted provided that the following conditions are met:
@@ -10,7 +11,7 @@ modification, are permitted provided that the following conditions are met:
     * Redistributions in binary form must reproduce the above copyright
       notice, this list of conditions and the following disclaimer in the
       documentation and/or other materials provided with the distribution.
-    * Neither the name of Intel Corporation nor the names of its contributors
+    * Neither the name of Cornelis Networks nor the names of its contributors
       may be used to endorse or promote products derived from this software
       without specific prior written permission.
 
@@ -208,7 +209,8 @@ static int open_verbs_ctx(struct omgt_port *port)
 	if (i >= num_devices) {
 		ibv_free_device_list(dev_list);
 		OMGT_OUTPUT_ERROR(port, "failed to find verbs device\n");
-		return EIO;
+		port->verbs_ctx = NULL;
+		goto init_lock;
 	}
 
 	port->verbs_ctx = ibv_open_device(dev_list[i]);
@@ -221,9 +223,12 @@ static int open_verbs_ctx(struct omgt_port *port)
 		return EIO;
 	}
 
+init_lock:
 	if (sem_init(&port->lock,0,1) != 0)
 	{
-		ibv_close_device(port->verbs_ctx);
+		if (port->verbs_ctx != NULL) {
+			ibv_close_device(port->verbs_ctx);
+		}
 		OMGT_OUTPUT_ERROR(port, "failed to init registry lock\n");
 		return EIO;
 	}
@@ -235,7 +240,9 @@ static int open_verbs_ctx(struct omgt_port *port)
 static void close_verbs_ctx(struct omgt_port *port)
 {
 	sem_destroy(&port->lock);
-	ibv_close_device(port->verbs_ctx);
+	if (port->verbs_ctx != NULL) {
+		ibv_close_device(port->verbs_ctx);
+	}
 }
 
 static void update_umad_port_cache(struct omgt_port *port)
@@ -243,6 +250,9 @@ static void update_umad_port_cache(struct omgt_port *port)
     int rc;
     struct ibv_async_event event;
 
+    if (port->verbs_ctx == NULL) {
+        return;
+    }
     ibv_get_async_event(port->verbs_ctx, &event);
     ibv_ack_async_event(&event);
     switch (event.event_type) {
@@ -318,7 +328,11 @@ static void *umad_port_thread(void *arg)
         struct pollfd pollfd[3];
 
         /* Verbs event */
-        pollfd[0].fd = port->verbs_ctx->async_fd;
+        if (port->verbs_ctx != NULL) {
+            pollfd[0].fd = port->verbs_ctx->async_fd;
+        } else {
+            pollfd[0].fd = -1;
+        }
         pollfd[0].events = POLLIN;
         pollfd[0].revents = 0;
         nfds++;
@@ -360,10 +374,10 @@ static void *umad_port_thread(void *arg)
             handle_sa_ud_qp(port);
         } else {
             OMGT_DBGPRINT(port, "poll returned but no ready file desc: %d - %d, %d - %d, %d - %d\n",
-                         pollfd[0].revents, port->verbs_ctx->async_fd,
+                         pollfd[0].revents, pollfd[0].fd,
                          pollfd[1].revents, port->umad_port_sv[1],
-                         port->sa_qp_comp_channel? pollfd[2].revents : 0, 
-			 port->sa_qp_comp_channel? port->sa_qp_comp_channel->fd : -1);
+                         port->sa_qp_comp_channel? pollfd[2].revents : 0,
+                         port->sa_qp_comp_channel? port->sa_qp_comp_channel->fd : -1);
         }
     }
 
@@ -386,13 +400,14 @@ static int start_port_thread(struct omgt_port *port)
         OMGT_OUTPUT_ERROR(port, "Failed to open thread sock pair : %s\n", strerror(errno));
         return EIO;
     }
-
-    /* change the blocking mode of the async event queue */
-    flags = fcntl(port->verbs_ctx->async_fd, F_GETFL);
-    err = fcntl(port->verbs_ctx->async_fd, F_SETFL, flags | O_NONBLOCK);
-    if (err < 0) {
-        OMGT_OUTPUT_ERROR(port, "Failed to change file descriptor of async event queue\n");
-        return EIO;
+    if (port->verbs_ctx != NULL) {
+        /* change the blocking mode of the async event queue */
+        flags = fcntl(port->verbs_ctx->async_fd, F_GETFL);
+        err = fcntl(port->verbs_ctx->async_fd, F_SETFL, flags | O_NONBLOCK);
+        if (err < 0) {
+            OMGT_OUTPUT_ERROR(port, "Failed to change file descriptor of async event queue\n");
+            return EIO;
+        }
     }
 
     pthread_attr_init(&attr);
@@ -608,7 +623,7 @@ static OMGT_STATUS_T omgt_open_port_internal(struct omgt_port *port, char *hfi_n
 		OMGT_OUTPUT_ERROR(port, "can't open UMAD port (%s:%d)\n", hfi_name, port_num);
 		err = OMGT_STATUS_INVALID_PARAMETER;
 		goto free_port;
-    }
+	}
 
 	if (!port_is_opa(hfi_name, port_num)) {
 		umad_close_port(port->umad_fd);
@@ -656,7 +671,7 @@ static OMGT_STATUS_T omgt_open_port_internal(struct omgt_port *port, char *hfi_n
 	if (sem_init(&port->umad_port_cache_lock,0,1) != 0) {
 		OMGT_OUTPUT_ERROR(port, "failed to init umad_port_cache_lock\n");
 		err = OMGT_STATUS_INVALID_STATE;
-        goto close_port;
+		goto close_port;
 	}
 
 	if (open_verbs_ctx(port) != 0) {
@@ -669,9 +684,9 @@ static OMGT_STATUS_T omgt_open_port_internal(struct omgt_port *port, char *hfi_n
 		goto close_verbs;
 	}
 
-    if (start_port_thread(port) != 0) {
+	if (start_port_thread(port) != 0) {
 		err = OMGT_STATUS_ERROR;
-        goto release_cache;
+		goto release_cache;
 	}
 
 	port->hfi_num = omgt_get_hfi_num(port->hfi_name);
@@ -871,7 +886,7 @@ static void destroy_sa_qp(struct omgt_port *port)
         ibv_destroy_qp(port->sa_qp);
 
     for (i = 0; i<port->num_userspace_recv_buf; i++)
-    	if (port->recv_bufs)
+        if (port->recv_bufs)
             ibv_dereg_mr(port->recv_bufs[i].mr);
 
     if (port->sa_qp_pd)
@@ -895,7 +910,7 @@ void omgt_close_port(struct omgt_port *port)
 	int i, j;
 	FSTATUS status = FSUCCESS;
 
-	/* If port is in OOB mode just close connction */
+	/* If port is in OOB mode just close connection */
 	if (port->is_oob_enabled) {
 		if (port->is_ssl_enabled && port->is_ssl_initialized) {
 			if (port->x509_store) {
@@ -1466,7 +1481,7 @@ static int bind_single_class(struct omgt_port *port,
 	}
 
 	if (port->umad_agents[class_ver][mclass] != OMGT_INVALID_AGENTID) {
-		OMGT_OUTPUT_ERROR(port, "WARNINIG re-register of class 0x%x; version 0x%x; was %d\n",
+		OMGT_OUTPUT_ERROR(port, "WARNING re-register of class 0x%x; version 0x%x; was %d\n",
 					mclass, class_ver, port->umad_agents[class_ver][mclass]);
 		umad_unregister(port->umad_fd, port->umad_agents[class_ver][mclass]);
 		rereg = 1;
@@ -1479,7 +1494,7 @@ static int bind_single_class(struct omgt_port *port,
 	}
 
 	if (rereg)
-		OMGT_OUTPUT_ERROR(port, "WARNINIG re-register new %d\n", aid);
+		OMGT_OUTPUT_ERROR(port, "WARNING re-register new %d\n", aid);
 
 	// Store the agent id; be able to correlate it to mgmt class/version.
 	port->umad_agents[class_ver][mclass] = (int)aid;
@@ -1735,7 +1750,7 @@ FSTATUS omgt_send_mad2(struct omgt_port *port, uint8_t *send_mad, size_t send_si
     }
 
     // Initialize the user mad.
-    // umad has limititation that outgoing packets must be > 36 bytes.
+    // umad has limitation that outgoing packets must be > 36 bytes.
     padded_size = ( MAX(send_size,36) + 7) & ~0x7;
     OMGT_DBGPRINT (port, "dlid %d qpn %d qkey %x sl %d\n", addr->lid, addr->qpn, addr->qkey, addr->sl);
 
@@ -1971,7 +1986,7 @@ retry2:
 				for (i = 0; i < full_segments; i++) {
 					/* Copy Full Segments */
 					memcpy(new_ptr, old_ptr, STL_SUBN_ADM_DATASIZE);
-					/* Remove 16 byte offset from old segement */
+					/* Remove 16 byte offset from old segment */
 					old_ptr += RMPP_PA_DATA_OFFSET;
 					/* Move Pointers */
 					old_ptr += STL_SUBN_ADM_DATASIZE;

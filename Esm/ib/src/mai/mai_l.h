@@ -1,6 +1,7 @@
 /* BEGIN_ICS_COPYRIGHT2 ****************************************
 
 Copyright (c) 2015-2017, Intel Corporation
+Copyright (c) 2021-2026, Cornelis Networks
 
 Redistribution and use in source and binary forms, with or without
 modification, are permitted provided that the following conditions are met:
@@ -10,7 +11,7 @@ modification, are permitted provided that the following conditions are met:
     * Redistributions in binary form must reproduce the above copyright
       notice, this list of conditions and the following disclaimer in the
       documentation and/or other materials provided with the distribution.
-    * Neither the name of Intel Corporation nor the names of its contributors
+    * Neither the name of Cornelis Networks nor the names of its contributors
       may be used to endorse or promote products derived from this software
       without specific prior written permission.
 
@@ -42,7 +43,7 @@ OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
  *      mai_fd                          Context for an up-channel           *
  *      mai_filter                      Filter description                  *
  *      mai_stats                       global stats description            *
- *      MAI_MAX_CHANNELS                Maximum channles we support         *
+ *      MAI_MAX_CHANNELS                Maximum channels we support         *
  *      MAI_MAX_FILTERS                 Maximum total filters we handle     *
  *      MAI_MAX_DATA                    Total number of queued MADs         *
  *      MAI_MAX_QUEUED                  Maximum queued MADs on one channel  *
@@ -117,7 +118,7 @@ OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 
 /*
  * MAI_MAX_FILTERS
- *   The managment API handles a fixed maximum number of filters.  If the
+ *   The management API handles a fixed maximum number of filters.  If the
  * build environment does not provide one, we set a reasonable default
  * here.
  */
@@ -254,7 +255,7 @@ typedef struct {
 /*
  * mai_dc
  *   This internal data structure fully describes one open IB down 
- * channel.  Each combination CA, PORT, QP uses requires a seperate
+ * channel.  Each combination CA, PORT, QP uses requires a separate
  * hardware (down) channel.
  */
 typedef struct mai_dc {

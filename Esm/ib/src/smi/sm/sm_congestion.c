@@ -1,6 +1,7 @@
 /* BEGIN_ICS_COPYRIGHT2 ****************************************
 
 Copyright (c) 2015-2020, Intel Corporation
+Copyright (c) 2021-2026, Cornelis Networks
 
 Redistribution and use in source and binary forms, with or without
 modification, are permitted provided that the following conditions are met:
@@ -10,7 +11,7 @@ modification, are permitted provided that the following conditions are met:
     * Redistributions in binary form must reproduce the above copyright
       notice, this list of conditions and the following disclaimer in the
       documentation and/or other materials provided with the distribution.
-    * Neither the name of Intel Corporation nor the names of its contributors
+    * Neither the name of Cornelis Networks nor the names of its contributors
       may be used to endorse or promote products derived from this software
       without specific prior written permission.
 
@@ -80,6 +81,7 @@ static void
 _congestion_worker(ParallelSweepContext_t *psc, ParallelWorkItem_t *pwi)
 {
 	Node_t *nodep = NULL;
+	SmpAddr_t addr;
 	Status_t status = VSTATUS_OK;
 
 	IB_ENTER(__func__, psc, pwi, 0, 0);
@@ -130,7 +132,7 @@ _congestion_worker(ParallelSweepContext_t *psc, ParallelWorkItem_t *pwi)
 			goto exit;
 		}
 
-		SmpAddr_t addr = SMP_ADDR_CREATE_LR(sm_lid, portp->portData->lid);
+		smp_addr_set_stl_lr(sm_topop, sm_lid, portp->portData->lid, portp, &addr);
 
 		psc_unlock(psc);
 		status = SM_Get_CongestionInfo(maiPoolp->fd, 0, &addr, &nodep->congestionInfo);

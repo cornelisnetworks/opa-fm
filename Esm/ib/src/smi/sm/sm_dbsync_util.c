@@ -1,6 +1,7 @@
 /* BEGIN_ICS_COPYRIGHT7 ****************************************
 
 Copyright (c) 2015-2020, Intel Corporation
+Copyright (c) 2021-2026, Cornelis Networks
 
 Redistribution and use in source and binary forms, with or without
 modification, are permitted provided that the following conditions are met:
@@ -10,7 +11,7 @@ modification, are permitted provided that the following conditions are met:
     * Redistributions in binary form must reproduce the above copyright
       notice, this list of conditions and the following disclaimer in the
       documentation and/or other materials provided with the distribution.
-    * Neither the name of Intel Corporation nor the names of its contributors
+    * Neither the name of Cornelis Networks nor the names of its contributors
       may be used to endorse or promote products derived from this software
       without specific prior written permission.
 
@@ -81,7 +82,7 @@ char *getSyncCapText(DBSyncCap_t value) {
 
 
 /*
- * sync satus text display value
+ * sync status text display value
 */
 char *getSyncStatText(DBSyncStat_t value) {
     switch (value) {
@@ -327,7 +328,11 @@ sm_dbsync_addSm(Node_t *nodep, Port_t * portp, STL_SMINFO_RECORD *sminforec)
 			if (topology_passcount != 0)
 			{
 				SmCsmNodeId_t csmNode;
-				smCsmFormatNodeId(&csmNode, smrecp->nodeDescString, smrecp->portNumber, smrecp->portguid);
+				/* portp is the actual Port_t* for this SM node (function parameter above);
+				 * smrecp is a SmRec_t*, NOT a Port_t*, so it must never be passed to
+				 * sm_GetLogPortName() directly. */
+				smCsmFormatNodeId(&csmNode, smrecp->nodeDescString, smrecp->portNumber, sm_GetLogPortName(portp),
+					smrecp->portguid);
 				smCsmLogMessage(CSM_SEV_NOTICE, CSM_COND_APPEARANCE, &csmNode, NULL, 
 				                "SM at Lid 0x%x, priority: %d", sminforec->RID.LID,
 				                sminforec->SMInfo.u.s.Priority);
@@ -337,7 +342,7 @@ sm_dbsync_addSm(Node_t *nodep, Port_t * portp, STL_SMINFO_RECORD *sminforec)
         /* 
          * entry existed already
          * If we are master and we still don't know this SM's sync capability, queue request to get it.
-         * If it sync is supported but still unitialized, request a full sync for this SM
+         * If sync is supported but still uninitialized, request a full sync for this SM
          * Must always replace sminfo record value in SM record with input 
          */
         smrecp->lid = sminforec->RID.LID;
@@ -465,7 +470,7 @@ void sm_dbsync_updateSm(SmRecKey_t recKey, STL_SM_INFO *sminfop) {
 boolean sm_dbsync_isUpToDate(SmRecKey_t recKey, char **reason) {
     SmRecp          smrecp = NULL;
     Status_t        status = VSTATUS_OK;
-    boolean         uptodate = 0;
+    boolean         upToDate = 0;
 
     IB_ENTER(__func__, recKey, 0, 0, 0);
 
@@ -480,10 +485,10 @@ boolean sm_dbsync_isUpToDate(SmRecKey_t recKey, char **reason) {
 			if (reason) *reason = "SM not in SM Record table";
 		} else if (smrecp->smInfoRec.SMInfo.u.s.SMStateCurrent == SM_STATE_MASTER) {
 			/* Already thinks it's master */
-			uptodate = 1;
+			upToDate = 1;
 		} else if (smrecp->syncCapability == DBSYNC_CAP_NOTSUPPORTED) {
 			/* Sync is disabled */
-			uptodate = 0;
+			upToDate = 0;
 		} else if (smrecp->syncCapability == DBSYNC_CAP_SUPPORTED) {
 			if (smrecp->dbsync.fullSyncStatus == DBSYNC_STAT_FAILURE) {
 				if (reason) *reason = "SM synchronization failed";
@@ -493,14 +498,14 @@ boolean sm_dbsync_isUpToDate(SmRecKey_t recKey, char **reason) {
 			&& smrecp->pmdbsync.firstUpdateState != DBSYNC_STAT_SYNCHRONIZED) {
 				if (reason) *reason = "PM not synchronized";
 			} else {
-					uptodate = 1;
+					upToDate = 1;
 			}
         } else if (smrecp->syncCapability <= DBSYNC_CAP_ASKING) {
 				if (reason) *reason = "SM synchronization capabilities unknown";
 		}
         (void)vs_unlock(&smRecords.smLock);
     }
-    return uptodate;
+    return upToDate;
 }
 
 
@@ -817,7 +822,11 @@ Status_t sm_dbsync_disableStandbySm(SmRecp smRecp, SmCsmMsgCondition_t condition
 						"could not DEACTIVATE standby SM %s : "FMT_U64"",
 						smRecp->nodeDescString, smRecp->portguid);
 	} else {
-		smCsmFormatNodeId(&csmNodeId, smRecp->nodeDescString, smRecp->portNumber, smRecp->portguid);
+		/* SmRecp is NOT a Port_t*; look up the real Port_t for this SM's guid before
+		 * calling sm_GetLogPortName(), which requires a valid Port_t*. */
+		Port_t *smPortp = sm_find_port_guid(&sm_newTopology, smRecp->portguid);
+		smCsmFormatNodeId(&csmNodeId, smRecp->nodeDescString, smRecp->portNumber, sm_GetLogPortName(smPortp),
+			smRecp->portguid);
 		smCsmLogMessage(CSM_SEV_WARNING, condition, &csmNodeId, NULL,
 						"Deactivating standby SM %s : "FMT_U64""
 						"The secondary PM will also be deactivated.", smRecp->nodeDescString, smRecp->portguid);
@@ -964,7 +973,10 @@ Status_t sm_dbsync_upsmlist(SweepContext_t *sweep_context) {
                                    smrecp->lid, *smreckeyp);
                         }
 
-						smCsmFormatNodeId(&csmNodeId, smrecp->nodeDescString, smrecp->portNumber, smrecp->portguid);
+						/* portp was just resolved to a valid Port_t* above via
+						 * sm_find_port_guid(); use it, not smrecp (a SmRec_t*). */
+						smCsmFormatNodeId(&csmNodeId, smrecp->nodeDescString, smrecp->portNumber, sm_GetLogPortName(portp),
+							smrecp->portguid);
 						smCsmLogMessage(CSM_SEV_NOTICE, CSM_COND_DISAPPEARANCE, &csmNodeId, NULL,
 						                "SM at Lid 0x%x has disappeared", smrecp->lid);
 
@@ -1015,7 +1027,14 @@ Status_t sm_dbsync_upsmlist(SweepContext_t *sweep_context) {
                         smrecp->syncCapability = DBSYNC_CAP_NOTSUPPORTED;
                     }
                 } else {
-					smCsmFormatNodeId(&csmNodeId, smrecp->nodeDescString, smrecp->portNumber, smrecp->portguid);
+					/* sm_find_port_guid() against sm_newTopology already failed for this
+					 * SM (that's why we're in this branch) -- fall back to old_topology
+					 * for a real Port_t* to name; sm_GetLogPortName() safely returns
+					 * "Unknown" if that also comes back NULL. smrecp is a SmRec_t*, not
+					 * a Port_t*, and must never be passed to sm_GetLogPortName(). */
+					Port_t *lostPortp = sm_find_port_guid(&old_topology, smrecp->portguid);
+					smCsmFormatNodeId(&csmNodeId, smrecp->nodeDescString, smrecp->portNumber, sm_GetLogPortName(lostPortp),
+						smrecp->portguid);
 					smCsmLogMessage(CSM_SEV_NOTICE, CSM_COND_DISAPPEARANCE, &csmNodeId, NULL,
 					                "SM at Lid 0x%x has disappeared", smrecp->lid);
 
@@ -1039,7 +1058,7 @@ Status_t sm_dbsync_upsmlist(SweepContext_t *sweep_context) {
     */
     if (topology_passcount == 0 && sm_state == SM_STATE_MASTER) {
         /*
-         * check the informInfo records to make sure subsciber Gid is still in fabric
+         * check the informInfo records to make sure subscriber Gid is still in fabric
          */
         if (!saSubscribers.subsMap || vs_lock(&saSubscribers.subsLock) != VSTATUS_OK) 
             return VSTATUS_BAD;

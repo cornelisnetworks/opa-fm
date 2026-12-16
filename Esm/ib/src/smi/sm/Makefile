@@ -1,6 +1,7 @@
 # BEGIN_ICS_COPYRIGHT8 ****************************************
 #
 # Copyright (c) 2015-2020, Intel Corporation
+# Copyright (c) 2021-2026, Cornelis Networks
 #
 # Redistribution and use in source and binary forms, with or without
 # modification, are permitted provided that the following conditions are met:
@@ -10,7 +11,7 @@
 #     * Redistributions in binary form must reproduce the above copyright
 #       notice, this list of conditions and the following disclaimer in the
 #       documentation and/or other materials provided with the distribution.
-#     * Neither the name of Intel Corporation nor the names of its contributors
+#     * Neither the name of Cornelis Networks nor the names of its contributors
 #       may be used to endorse or promote products derived from this software
 #       without specific prior written permission.
 #
@@ -47,11 +48,11 @@ CFILES			= \
 				  sm_topology_rcv.c sm_mkey.c sm_multicast.c sm_control.c \
 				  sm_userexits.c sm_attribute.c sm_idb.c sm_dbsync.c \
 				  sm_dbsync_util.c sm_routing.c sm_routing_funcs.c sm_dispatch.c \
-				  sm_shortestpath.c sm_fattree.c sm_dgrouting.c sm_counters.c \
+				  sm_shortestpath.c sm_fattree.c sm_hierarchical_fattree.c sm_dgrouting.c sm_counters.c \
 		  		  sm_partMgr.c sm_qos.c sm_ar.c sm_timesync.c sm_jm.c sm_jm_wire.c \
 				  sm_switch_info.c sm_buffer_control_tables.c stl_cca.c sm_scvlmatrix.c \
 				  sm_hypercube.c sm_dor.c sm_df.c sm_activate.c \
-				  sm_utility_hft.c sm_routing_hft.c \
+				  sm_utility_hft.c sm_routing_hft.c sm_utility_telemetry.c \
 				  sm_pkeys.c sm_popo.c sm_parallelsweep.c sm_discovery.c sm_flapping.c \
 				  sm_mf.c sm_update_fields.c sm_lid_assignment.c sm_cable_info.c \
 				  sm_congestion.c
@@ -119,7 +120,7 @@ INCLUDE_SUBDIR		=
 #LINTLOCAL	= User defined lint flags [Empty]
 #LOCAL_INCLUDE_DIRS	= User include directories to search for C/C++ headers [Empty]
 #LDLOCAL	= User defined C flags for linking [Empty]
-#IMPLIBLOCAL	= User flags for Object Lirary Manager [Empty]
+#IMPLIBLOCAL	= User flags for Object Library Manager [Empty]
 #MIDLLOCAL	= User flags for IDL compiler [Empty]
 #RSCLOCAL	= User flags for resource compiler [Empty]
 #LOCALDEPLIBS	= User libraries to include in dependencies [Empty]

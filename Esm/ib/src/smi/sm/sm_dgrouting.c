@@ -1,6 +1,7 @@
 /* BEGIN_ICS_COPYRIGHT7 ****************************************
 
 Copyright (c) 2015-2020, Intel Corporation
+Copyright (c) 2021-2026, Cornelis Networks
 
 Redistribution and use in source and binary forms, with or without
 modification, are permitted provided that the following conditions are met:
@@ -10,7 +11,7 @@ modification, are permitted provided that the following conditions are met:
     * Redistributions in binary form must reproduce the above copyright
       notice, this list of conditions and the following disclaimer in the
       documentation and/or other materials provided with the distribution.
-    * Neither the name of Intel Corporation nor the names of its contributors
+    * Neither the name of Cornelis Networks nor the names of its contributors
       may be used to endorse or promote products derived from this software
       without specific prior written permission.
 
@@ -72,7 +73,7 @@ dgmh_pre_process_discovery(Topology_t *topop, void **outContext)
 	}
 
 	// NOTA BENE: vs_pool_alloc() zeroes out the allocated memory.
-	// We will be assuming that that is the case...
+	// We will be assuming that is the case...
 	status = vs_pool_alloc(&sm_pool, sizeof(DGTopology), (void**)&dgp);
 	if (status != VSTATUS_OK) {
 		IB_LOG_ERRORRC("Failed to allocate DG data structure; rc:",
@@ -367,7 +368,8 @@ dgmh_calculate_lft(Topology_t * topop, Node_t * switchp)
 			}
 
 			for_all_port_lids(portp, portLid) {
-				switchp->lft[portLid] = xftPorts[portLid - pdp->lid];
+				switchp->lft[portLid] =
+					sm_routing_get_lft_port_entry(switchp, portLid, xftPorts[portLid - pdp->lid]);
 				IB_LOG_DEBUG4_FMT(__func__, "Setting LID %u to egress port %u", 
 					portLid, xftPorts[portLid - pdp->lid]);
 			}
@@ -468,7 +470,8 @@ dgmh_calculate_all_lfts(Topology_t * topop)
 				}
 
 				for_all_port_lids(portp, portLid) {
-					switchp->lft[portLid] = xftPorts[portLid - pdp->lid];
+					switchp->lft[portLid] =
+						sm_routing_get_lft_port_entry(switchp, portLid, xftPorts[portLid - pdp->lid]);
 					IB_LOG_DEBUG4_FMT(__func__, "Setting LID %u to egress port %u", 
 						portLid, xftPorts[portLid - pdp->lid]);
 				}
@@ -549,15 +552,15 @@ dgmh_compare_device_groups(Topology_t *topop)
 
 			if (pp->state != opp->state) {
 				IB_LOG_INFO_FMT(__func__,"Node 0x%"PRIx64
-					" port %d changed state.",
-					nodep->nodeInfo.NodeGUID, i);
+					" "FMT_STL_PORT" changed state.",
+					nodep->nodeInfo.NodeGUID, STL_PORT_PRINTARGS(pp));
 				rebalance_needed = 1;
 				break;
 			} else if (pp->state == IB_PORT_ACTIVE && !bitset_equal(&(pp->portData->dgMember),&(opp->portData->dgMember))) {
 				// NOTA BENE: the dgMember bitset may not be initialized for a down port.
 				IB_LOG_INFO_FMT(__func__,"Node 0x%"PRIx64
-					" membership changed for port %d.",
-					nodep->nodeInfo.NodeGUID, i);
+					" membership changed for "FMT_STL_PORT".",
+					nodep->nodeInfo.NodeGUID, STL_PORT_PRINTARGS(pp));
 				rebalance_needed = 1;
 				break;
 			} 
@@ -664,6 +667,17 @@ dgmh_post_process_routing_copy(Topology_t *src_topop, Topology_t *dst_topop, int
 }
 
 static Status_t
+_process_xml_config(void)
+{
+	if (sm_IsFgarConfigured()) {
+		IB_LOG_ERROR_FMT(__func__,
+			"dgshortestpath does not support FGAR. Change algorithm or disable FGAR.");
+		return VSTATUS_BAD;
+	}
+	return VSTATUS_OK;
+}
+
+static Status_t
 dgmh_copy(struct _RoutingModule * dest, const struct _RoutingModule * src)
 {
 	memcpy(dest, src, sizeof(RoutingModule_t));
@@ -686,6 +700,7 @@ dgmh_make_routing_module(RoutingModule_t *rm)
 	rm->funcs.calculate_routes = dgmh_calculate_lft;
 	rm->release = dgmh_destroy;
 	rm->copy = dgmh_copy;
+	rm->funcs.process_xml_config = _process_xml_config;
 
 	if (sm_config.shortestPathBalanced) {
 		rm->funcs.init_switch_routing = _init_switch_lfts_dg;

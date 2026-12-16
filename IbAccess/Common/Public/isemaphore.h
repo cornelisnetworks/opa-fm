@@ -1,6 +1,7 @@
 /* BEGIN_ICS_COPYRIGHT1 ****************************************
 
 Copyright (c) 2015, Intel Corporation
+Copyright (c) 2021-2026, Cornelis Networks
 
 Redistribution and use in source and binary forms, with or without
 modification, are permitted provided that the following conditions are met:
@@ -10,7 +11,7 @@ modification, are permitted provided that the following conditions are met:
     * Redistributions in binary form must reproduce the above copyright
       notice, this list of conditions and the following disclaimer in the
      documentation and/or other materials provided with the distribution.
-    * Neither the name of Intel Corporation nor the names of its contributors
+    * Neither the name of Cornelis Networks nor the names of its contributors
       may be used to endorse or promote products derived from this software
       without specific prior written permission.
 
@@ -126,7 +127,7 @@ SemaDestroy(
  *	None
  * 
  * Returns:
- *	FSUCCESS	- The samphore was successfully acquired.
+ *	FSUCCESS	- The semaphore was successfully acquired.
  *	FTIMEOUT	- The operation timed out.
  * 
  ****************************************************************************/

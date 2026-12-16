@@ -74,7 +74,7 @@ int main(void)
 		}
 		break;
 	case STL_TRAP_GID_OUT_OF_SERVICE:
-		/* Node Disapears */
+		/* Node Disappears */
 		{
 			char gid_buf[46] = {0};
 			STL_TRAP_GID *new_gid = (STL_TRAP_GID *)&notice->Data[0];

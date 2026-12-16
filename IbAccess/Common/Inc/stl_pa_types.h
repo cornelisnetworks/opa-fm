@@ -10,7 +10,7 @@ modification, are permitted provided that the following conditions are met:
     * Redistributions in binary form must reproduce the above copyright
       notice, this list of conditions and the following disclaimer in the
       documentation and/or other materials provided with the distribution.
-    * Neither the name of Intel Corporation nor the names of its contributors
+    * Neither the name of Cornelis Networks nor the names of its contributors
       may be used to endorse or promote products derived from this software
       without specific prior written permission.
 
@@ -70,7 +70,7 @@ typedef STL_FIELDUNION8(STL_PA_CLASS_PORT_INFO_CAPABILITY_MASK, 16,
 		                                    /* (unexpclrport, norespport and */
 		                                    /* skippedport) in GetFocusPorts and */
 		                                    /* adds GetFocusPortsMultiSelect */
-		Reserved3:                  1,
+		IsPortCountersG2Supported:  1,      /* RO - PA supports Gen2 Counter based queries */
 		IsAbsTimeQuerySupported:    1,      /* RO - PA supports AbsImageTime queries w/ absoluteTime in Image ID */
 		Reserved2:                  8);     /* class independent bits*/
 
@@ -78,6 +78,7 @@ typedef STL_FIELDUNION8(STL_PA_CLASS_PORT_INFO_CAPABILITY_MASK, 16,
  * PA capability mask defines
  */
 #define STL_PA_CPI_CAPMASK_ABSTIMEQUERY   0x0100
+#define STL_PA_CPI_CAPMASK_GEN2_CNTRS     0x0200
 #define STL_PA_CPI_CAPMASK_EXT_FOCUSTYPES 0x0400
 #define STL_PA_CPI_CAPMASK_TOPO_INFO      0x0800
 #define STL_PA_CPI_CAPMASK_VF_FOCUSTYPES  0x1000
@@ -89,12 +90,13 @@ StlPaClassPortInfoCapMask(char buf[80], uint16 cmask)
 	if (!cmask) {
 		snprintf(buf, 80, "-");
 	} else {
-		snprintf(buf, 80, "%s%s%s%s%s%s%s%s",
+		snprintf(buf, 80, "%s%s%s%s%s%s%s%s%s",
 			(cmask & STL_CLASS_PORT_CAPMASK_TRAP) ? "Trap " : "",
 			(cmask & STL_CLASS_PORT_CAPMASK_NOTICE) ? "Notice " : "",
 			(cmask & STL_CLASS_PORT_CAPMASK_CM2) ? "CapMask2 " : "",
 			/* Class Specific */
 			(cmask & STL_PA_CPI_CAPMASK_ABSTIMEQUERY) ? "AbsTime " : "",
+			(cmask & STL_PA_CPI_CAPMASK_GEN2_CNTRS) ? "G2Cntrs " : "",
 			(cmask & STL_PA_CPI_CAPMASK_EXT_FOCUSTYPES) ? "ExtFocusTypes " : "",
 			(cmask & STL_PA_CPI_CAPMASK_TOPO_INFO) ? "TopologyInfo " : "",
 			(cmask & STL_PA_CPI_CAPMASK_VF_FOCUSTYPES) ? "VFFocusTypes " : "",
@@ -292,7 +294,7 @@ typedef struct _STL_PORT_COUNTERS_DATA {
 typedef union {
 	uint32	AsReg32;
 
-	struct stl_counter_select_mask { IB_BITFIELD28(uint32,
+	struct stl_counter_select_mask { IB_BITFIELD31(uint32,
 		PortXmitData : 1,
 		PortRcvData : 1,
 		PortXmitPkts : 1,
@@ -320,7 +322,10 @@ typedef union {
 		LinkErrorRecovery : 1,
 		LinkDowned : 1,
 		UncorrectableErrors : 1,
-		Reserved : 5)
+		PortXmitReliableLTPs : 1,		/* Gen2 Counters */
+		PortRcvReliableLTPs : 1,
+		NodeClocks : 1,
+		Reserved : 2)
 	} PACK_SUFFIX s;
 
 } CounterSelectMask_t;
@@ -436,7 +441,7 @@ typedef struct _STL_MOVE_FREEZE_DATA {
 #define STL_PA_SELECT_UTIL_LOW			0x00020101 // lowest first, ascending
 #define STL_PA_SELECT_UTIL_MC_LOW		0x00020102 // not supported
 #define STL_PA_SELECT_VF_UTIL_LOW	0x00020103   // Only used with VFs
-#define STL_PA_SELECT_CATEGORY_INTEG	0x00030001 // hightest first, descending
+#define STL_PA_SELECT_CATEGORY_INTEG	0x00030001 // highest first, descending
 #define STL_PA_SELECT_CATEGORY_CONG		0x00030002
 #define STL_PA_SELECT_CATEGORY_SMA_CONG	0x00030003
 #define STL_PA_SELECT_CATEGORY_BUBBLE	0x00030004
@@ -783,6 +788,55 @@ typedef struct _STL_PA_Group_LinkInfo_Rsp {
 	uint8 reserved[3];
 } PACK_SUFFIX STL_PA_GROUP_LINKINFO_RSP;
 
+/* Attributes Structs Introduced in Gen2 */
+typedef struct _STL2_PORT_COUNTERS_G2 {
+	STL_LID				nodeLid;
+	uint8				portNumber;
+	uint8				reserved[3];
+	uint32				flags;
+	uint32				reserved1;
+	uint64				reserved3;
+	STL_PA_IMAGE_ID_DATA imageId;
+	uint64				nodeClocks;
+	uint64				portXmitData;
+	uint64				portRcvData;
+	uint64				portXmitPkts;
+	uint64				portRcvPkts;
+	uint64				portMulticastXmitPkts;
+	uint64				portMulticastRcvPkts;
+	uint64				portXmitReliableLTPs;
+	uint64				portRcvReliableLTPs;
+	uint64				localLinkIntegrityErrors;
+	uint64				fmConfigErrors;
+	uint64				portRcvErrors;
+	uint64				excessiveBufferOverruns;
+	uint64				portRcvConstraintErrors;
+	uint64				portRcvSwitchRelayErrors;
+	uint64				portXmitDiscards;
+	uint64				portXmitConstraintErrors;
+	uint64				portRcvRemotePhysicalErrors;
+	uint64				swPortCongestion;
+	uint64				portXmitWait;
+	uint64				portRcvFECN;
+	uint64				portRcvBECN;
+	uint64				portXmitTimeCong;
+	uint64				portXmitWastedBW;
+	uint64				portXmitWaitData;
+	uint64				portRcvBubble;
+	uint64				portMarkFECN;
+	uint32				linkErrorRecovery;
+	uint32				linkDowned;
+	uint8				uncorrectableErrors;
+	union {
+		uint8			AsReg8;
+		struct {		IB_BITFIELD3(uint8,
+						numLanesDown : 4,
+						reserved : 1,
+						linkQualityIndicator : 3)
+		} PACK_SUFFIX s;
+	} lq;
+	uint8				reserved2[6];
+} PACK_SUFFIX STL2_PORT_COUNTERS_G2;
 
 typedef struct _STL_PA_GRP_LIST2 {
 	char                 groupName[STL_PM_GROUPNAMELEN]; // \0 terminated
@@ -826,6 +880,7 @@ typedef struct _STL_PA_VF_LIST2 {
 #define STL_PA_ATTRID_GET_VF_PORT_CTRS   0xB0
 #define STL_PA_ATTRID_CLR_VF_PORT_CTRS   0xB1
 #define STL_PA_ATTRID_GET_VF_FOCUS_PORTS 0xB2
+#define STL_PA_ATTRID_GET_PORT_CTRS_G2   0xB3
 #define STL_PA_ATTRID_GET_FOCUS_PORTS_MULTISELECT 0xB4
 #define STL_PA_ATTRID_GET_GRP_NODE_INFO  0xB5
 #define STL_PA_ATTRID_GET_GRP_LINK_INFO  0xB6
@@ -843,8 +898,8 @@ typedef struct _STL_PA_VF_LIST2 {
 #define STL_MAD_STATUS_STL_PA_BAD_DATA		0x1100  // Bad Data when query was unsuccessful
 
 /* PM Service Record values */
-#define STL_PM_SERVICE_NAME     "Primary Intel OmniPath Performance Manager"
-#define STL_PM_SERVICE_NAME_SEC "Secondary Intel OmniPath Performance Manager"
+#define STL_PM_SERVICE_NAME     "Primary Cornelis Networks Omni-Path Performance Manager"
+#define STL_PM_SERVICE_NAME_SEC "Secondary Cornelis Networks Omni-Path Performance Manager"
 #define STL_PM_SERVICE_ID		(0x1100d03c34845555ull)
 #define STL_PM_SERVICE_ID_SEC   (0x1100d03c34845555ull)
 #define STL_PM_VERSION		0x01

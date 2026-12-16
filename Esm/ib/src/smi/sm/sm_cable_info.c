@@ -1,6 +1,7 @@
 /* BEGIN_ICS_COPYRIGHT2 ****************************************
 
 Copyright (c) 2015-2020, Intel Corporation
+Copyright (c) 2021-2026, Cornelis Networks
 
 Redistribution and use in source and binary forms, with or without
 modification, are permitted provided that the following conditions are met:
@@ -10,7 +11,7 @@ modification, are permitted provided that the following conditions are met:
     * Redistributions in binary form must reproduce the above copyright
       notice, this list of conditions and the following disclaimer in the
       documentation and/or other materials provided with the distribution.
-    * Neither the name of Intel Corporation nor the names of its contributors
+    * Neither the name of Cornelis Networks nor the names of its contributors
       may be used to endorse or promote products derived from this software
       without specific prior written permission.
 
@@ -139,14 +140,14 @@ _cable_info_worker(ParallelSweepContext_t *psc, ParallelWorkItem_t *pwi)
 
 				if (status == VSTATUS_NOSUPPORT) {
 					IB_LOG_INFO_FMT(__func__,
-						"CableInfo not supported for node %s nodeGuid "FMT_U64" port %d",
-						sm_nodeDescString(nodep), nodep->nodeInfo.NodeGUID, portp->index);
+						"CableInfo not supported for node %s nodeGuid "FMT_U64" "FMT_STL_PORT,
+						sm_nodeDescString(nodep), nodep->nodeInfo.NodeGUID, STL_PORT_PRINTARGS(portp));
 						sm_Port_t_SetCableInfoSupported(portp, FALSE);
 				}
 				else if (status != VSTATUS_OK) {
 					IB_LOG_ERROR_FMT(__func__,
-						"Failed to Get(CableInfo) for node %s nodeGuid "FMT_U64" port %d",
-						sm_nodeDescString(nodep), nodep->nodeInfo.NodeGUID, portp->index);
+						"Failed to Get(CableInfo) for node %s nodeGuid "FMT_U64" "FMT_STL_PORT,
+						sm_nodeDescString(nodep), nodep->nodeInfo.NodeGUID, STL_PORT_PRINTARGS(portp));
 					if (status == VSTATUS_TIMEOUT_LIMIT) {
 						psc_set_status(psc, status);
 						psc_stop(psc);

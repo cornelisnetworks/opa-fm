@@ -1,90 +1,116 @@
-.\" .\" *********************************************************************
-.\" .\" *                                                                   *
-.\" .\" *             Copyright 2015-2019, Intel Corporation                *
-.\" .\" *                                                                   *
-.\" .\" *                       All Rights Reserved.                        *
-.\" .\" *                                                                   *
-.\" .\" *********************************************************************
-
-.TH opafmconfigpp 8 "Intel Corporation" "Copyright(C) 2015\-2019" "IFSFFCLIRG (Man Page)"
-.SH NAME
+'\" t
+.\"     Title: opafmconfigpp
+.\"    Author: [FIXME: author] [see http://docbook.sf.net/el/author]
+.\" Generator: DocBook XSL Stylesheets v1.79.1 <http://docbook.sf.net/>
+.\"      Date: October 2026
+.\"    Manual: CLI Man Pages
+.\"    Source: Cornelis Omni-Path
+.\"  Language: English
+.\"
+.TH "OPAFMCONFIGPP" "8" "October 2026" "Cornelis Omni-Path" "CLI Man Pages"
+.\" -----------------------------------------------------------------
+.\" * Define some portability stuff
+.\" -----------------------------------------------------------------
+.\" ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+.\" http://bugs.debian.org/507673
+.\" http://lists.gnu.org/archive/html/groff/2009-02/msg00013.html
+.\" ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+.ie \n(.g .ds Aq \(aq
+.el       .ds Aq '
+.\" -----------------------------------------------------------------
+.\" * set default formatting
+.\" -----------------------------------------------------------------
+.\" disable hyphenation
+.nh
+.\" disable justification (adjust text to left margin only)
+.ad l
+.\" -----------------------------------------------------------------
+.\" * MAIN CONTENT STARTS HERE *
+.\" -----------------------------------------------------------------
+.SH "NAME"
+opafmconfigpp \- Merges opafm\&.xml pre\-process file with set of VirtualFabric and DeviceGroup XML files\&.
+.SH "SYNTAX"
+.HP \w'\fBopafmconfigpp\fR\ 'u
+\fBopafmconfigpp\fR [\-p\ \fIppfile\fR] [\-o\ \fIoutput\fR] [\-b] [\-s] [\-f] [\-h]
+.SH "OPTIONS"
+.PP
+\-\-help
+.RS 4
+Produces full help text\&.
+.RE
+.PP
+\-p \fIppfile\fR
+.RS 4
+Specifies the file to preprocess\&. Default is
+/etc/opa\-fm/opafm_pp\&.xml\&.
+.RE
+.PP
+\-o \fIoutput\fR
+.RS 4
+Specifies the output XML file\&. Default is
+/etc/opa\-fm/opafm\&.xml\&.
+.RE
+.PP
+\-b
+.RS 4
+Backs up the old output file if one exists\&. Default is 0\&.
+.RE
+.PP
+\-s
+.RS 4
+Skips running Config Check on output\&. Default is 0\&.
+.RE
+.PP
+\-f
+.RS 4
+Forces overwrite of old output file\&. Default is 0\&.
+.RE
+.SH "EXAMPLES"
+.sp
+.if n \{\
+.RS 4
+.\}
+.nf
 opafmconfigpp
-
-
+opafmconfigpp \-b \-s
+.fi
+.if n \{\
+.RE
+.\}
+.SH "NOTES"
 .PP
-Merges opafm.xml pre-process file with set of VirtualFabric and DeviceGroup XML files.
-.SH Syntax
-opafmconfigpp [-p  \fIppfile\fR] [-o  \fIoutput\fR] [-b] [-s] [-f] [-h]
-.SH Options
-
-.TP 10
--h
-
-Produces full help text.
-
-.TP 10
--p \fIppfile\fR
-
-Specifies the file to preprocess. Default is /etc/opa-fm/opafm\(ulpp.xml.
-
-.TP 10
--o \fIoutput\fR
-
-Specifies the output XML file. Default is /etc/opa-fm/opafm.xml.
-
-.TP 10
--b
-
-Backs up the old output file if one exists. Default is 0.
-
-.TP 10
--s
-
-Skips running Config Check on output. Default is 0.
-
-.TP 10
--f
-
-Forces overwrite of old output file. Default is 0.
-
-.SH Notes
-
-.PP
-The output file will contain two comments at the top, along with the local time it was generated.
+The output file will contain two comments at the top, along with the local time it was generated\&.
 .PP
 The special INCLUDE comments follow this style:
-.PP
-
-.br
-   <!-- INCLUDE:DG\(ulDIR=$DG\(ulDIR -->
-.br
-
-   <!-- INCLUDE:VF\(ulDIR=$VF\(ulDIR -->
-
-.br
-
+.sp
+.if n \{\
+.RS 4
+.\}
+.nf
+<!\-\- INCLUDE:DG_DIR=$DG_DIR \-\->
+<!\-\- INCLUDE:VF_DIR=$VF_DIR \-\->
+.fi
+.if n \{\
+.RE
+.\}
 .PP
 Examples:
+.sp
+.if n \{\
+.RS 4
+.\}
+.nf
+<!\-\- INCLUDE:VF_DIR=/etc/opa\-fm/vfs \-\->
+<!\-\- INCLUDE:VF_DIR=/etc/opa\-fm/vfs_fm1 \-\->
+<!\-\- INCLUDE:DG_DIR=/etc/opa\-fm/dgs \-\->
+<!\-\- INCLUDE:DG_DIR=/etc/opa\-fm/dgs_fm0 \-\->
+.fi
+.if n \{\
+.RE
+.\}
 .PP
-
+INCLUDE comments will be replaced with contents of the given directories\&.
+.SH "COPYRIGHT"
 .br
-   <!-- INCLUDE:VF\(ulDIR=/etc/opa-fm/vfs -->
+Copyright \(co 2026 Cornelis Networks, Inc. All rights reserved.
 .br
-
-   <!-- INCLUDE:VF\(ulDIR=/etc/opa-fm/vfs\(ulfm1 -->
-.br
-
-   <!-- INCLUDE:DG\(ulDIR=/etc/opa-fm/dgs -->
-.br
-
-   <!-- INCLUDE:DG\(ulDIR=/etc/opa-fm/dgs\(ulfm0 -->
-
-.br
-
-.PP
-INCLUDE comments will be replaced with contents of the given directories.
-.SH Example
-opafmconfigpp
-.br
-
-opafmconfigpp -b -s

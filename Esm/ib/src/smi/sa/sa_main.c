@@ -1,6 +1,7 @@
 /* BEGIN_ICS_COPYRIGHT5 ****************************************
 
 Copyright (c) 2015-2020, Intel Corporation
+Copyright (c) 2021-2026, Cornelis Networks
 
 Redistribution and use in source and binary forms, with or without
 modification, are permitted provided that the following conditions are met:
@@ -10,7 +11,7 @@ modification, are permitted provided that the following conditions are met:
     * Redistributions in binary form must reproduce the above copyright
       notice, this list of conditions and the following disclaimer in the
       documentation and/or other materials provided with the distribution.
-    * Neither the name of Intel Corporation nor the names of its contributors
+    * Neither the name of Cornelis Networks nor the names of its contributors
       may be used to endorse or promote products derived from this software
       without specific prior written permission.
 
@@ -341,6 +342,19 @@ sa_main(void) {
 		STL_SA_CAPABILITY2_MFTTOP_SUPPORT |
 		STL_SA_CAPABILITY2_FULL_PORTINFO |
 		STL_SA_CAPABILITY2_EXT_SUPPORT |
+		/*
+		 * IBTA Volume 1, Release 1.4, Annex A18.5.1, CA18-18.1.1: SA
+		 * shall set ClassPortInfo:CapabilityMask2 bit 14
+		 * (IsVirtualizationSupported) to 1 if it supports this
+		 * virtualization annex. This SA implements the A18.5.2
+		 * modifications to existing attributes (PathRecord,
+		 * ServiceRecord, InformInfo/InformInfoRecord,
+		 * MCMemberRecord) and all five A18.5.3 new attributes
+		 * (VirtualizationInfoRecord, VNodeRecord, VPortInfoRecord,
+		 * VPortGUIDInfoRecord, VPortPartitionTableRecord), so this
+		 * bit must be advertised.
+		 */
+		STL_SA_CAPABILITY2_VIRTUALIZATION_SUPPORT |
 		STL_SA_CAPABILITY2_SENDONLY_FULL_MEM_SUPPORT |
 		STL_SA_CAPABILITY2_DGDTRECORD_SUPPORT;
 	saClassPortInfo.u1.s.RespTimeValue = sm_config.sa_resp_time_n2;
@@ -526,7 +540,7 @@ sa_main_reader(uint32_t argc, uint8_t ** argv) {
             timeMftLastUpdated = now;
         } else if (sa_mft_reprog && (now - timeMftLastUpdated) > VTIMER_1S) {
             topology_wakeup_time = 0ull;
-            AtomicWrite(&sm_McGroups_Need_Prog, 1); /* tells Topoloy thread that MFT reprogramming is needed */
+            AtomicWrite(&sm_McGroups_Need_Prog, 1); /* tells Topology thread that MFT reprogramming is needed */
 
             sm_trigger_sweep(SM_SWEEP_REASON_MCMEMBER);
             /* clear the indicators */
@@ -759,7 +773,7 @@ void sa_cntxt_age(void)
                     // Touch the entry
                     tout_cntxt->tstamp = timeLastAged ;
                     // Call timeout
-                    tout_cntxt->sendFd = fd_sa_writer->fdMai;       // use sa writer mai handle for restransmits
+                    tout_cntxt->sendFd = fd_sa_writer->fdMai;       // use sa writer mai handle for retransmits
                     if (tout_cntxt->method == SA_CM_GETMULTI && tout_cntxt->reqInProg) {
                         // resend the getMulti request ACK
                         sa_getMulti_resend_ack(tout_cntxt);
@@ -1053,7 +1067,7 @@ void sa_cntxt_clear(void) {
     		sa_cntxt_insert_head( sa_cntxt_free_list, &sa_cntxt_pool[i] );
     	}
         if ((status = vs_unlock(&sa_cntxt_lock)) != VSTATUS_OK) {
-            IB_LOG_ERRORRC("sa_cntxt_clear: Failed to unlock SA contex, rc:", status);
+            IB_LOG_ERRORRC("sa_cntxt_clear: Failed to unlock SA context, rc:", status);
         }
     }
 }

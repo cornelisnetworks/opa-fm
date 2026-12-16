@@ -1,6 +1,7 @@
 /* BEGIN_ICS_COPYRIGHT5 ****************************************
 
 Copyright (c) 2015-2017, Intel Corporation
+Copyright (c) 2021-2026, Cornelis Networks
 
 Redistribution and use in source and binary forms, with or without
 modification, are permitted provided that the following conditions are met:
@@ -10,7 +11,7 @@ modification, are permitted provided that the following conditions are met:
     * Redistributions in binary form must reproduce the above copyright
       notice, this list of conditions and the following disclaimer in the
       documentation and/or other materials provided with the distribution.
-    * Neither the name of Intel Corporation nor the names of its contributors
+    * Neither the name of Cornelis Networks nor the names of its contributors
       may be used to endorse or promote products derived from this software
       without specific prior written permission.
 
@@ -273,7 +274,8 @@ sa_ServiceRecord_GetTable(Mai_t *maip, uint32_t *records) {
     CS_HashTableItr_t itr;
 	Port_t*			reqPortp=NULL;
 	Node_t*			reqNodep;
-    
+	VPort_t			*reqVp = NULL;
+
 	IB_ENTER("sa_ServiceRecord_GetTable", maip, *records, 0, 0);
 
 	*records = 0;
@@ -336,14 +338,17 @@ sa_ServiceRecord_GetTable(Mai_t *maip, uint32_t *records) {
 					/* IBTA 1.2.1 C15-0.2-1.3 - if not trusted and pkey is defined on create, check req pkey */
 					if (osrp->pkeyDefined) {
 						if (!reqPortp) {
-							reqPortp = sm_find_node_and_port_lid(&old_topology, maip->addrInfo.slid, 
-								&reqNodep);
+							reqPortp = sm_find_node_and_port_lid_ex(&old_topology, maip->addrInfo.slid,
+								&reqNodep, &reqVp);
 						}
 						if (!sm_valid_port(reqPortp) ||
 							reqPortp->state <= IB_PORT_DOWN ||
-							!smValidatePortPKey(srkeyp->servicep_key, reqPortp)) {
+							(reqVp ? !smValidateEndpointPKey(srkeyp->servicep_key, reqPortp, reqVp) :
+							!smValidatePortPKey(srkeyp->servicep_key, reqPortp)
+							)
+							) {
 							IB_LOG_WARN_FMT( "sa_ServiceRecord_GetTable", 
-								"Filter serviced record ID="FMT_U64" from lid 0x%.8X "
+								"Filter service record ID="FMT_U64" from lid 0x%.8X "
 								"due to pkey mismatch from request port",
 								osrp->serviceRecord.RID.ServiceID, maip->addrInfo.slid);
 							continue;
@@ -356,7 +361,7 @@ sa_ServiceRecord_GetTable(Mai_t *maip, uint32_t *records) {
 				
 				srp->RID.Reserved = 0;
 				srp->Reserved = 0;
-                /* put in outbut buffer */
+                /* put in output buffer */
                 sa_increment_and_pad((uint8_t**)&srp, sizeof(STL_SERVICE_RECORD), 
 					pad_len, records);
             }
@@ -384,7 +389,8 @@ sa_IbServiceRecord_GetTable(Mai_t *maip, uint32_t *records) {
     CS_HashTableItr_t	itr;
 	Port_t*				reqPortp=NULL;
 	Node_t*				reqNodep;
-    
+	VPort_t				*reqVp = NULL;
+
 	IB_ENTER("sa_IbServiceRecord_GetTable", maip, *records, 0, 0);
 
 	*records = 0;
@@ -477,15 +483,18 @@ sa_IbServiceRecord_GetTable(Mai_t *maip, uint32_t *records) {
 			if (sm_smInfo.SM_Key && samad.SaHdr.SmKey != sm_smInfo.SM_Key) {
 				/* IBTA 1.2.1 C15-0.2-1.3 - if not trusted and pkey is defined on create, check req pkey */
 				if (osrp->pkeyDefined) {
-					reqPortp = sm_find_node_and_port_lid(&old_topology, 
-						maip->addrInfo.slid, 
-						&reqNodep);
+					reqPortp = sm_find_node_and_port_lid_ex(&old_topology,
+						maip->addrInfo.slid,
+						&reqNodep, &reqVp);
 
 					if (!sm_valid_port(reqPortp) ||
 						reqPortp->state <= IB_PORT_DOWN ||
-						!smValidatePortPKey(srkeyp->servicep_key, reqPortp)) {
+						(reqVp ? !smValidateEndpointPKey(srkeyp->servicep_key, reqPortp, reqVp) :
+						!smValidatePortPKey(srkeyp->servicep_key, reqPortp)
+						)
+						) {
 						IB_LOG_WARN_FMT( "sa_IbServiceRecord_GetTable", 
-							"Filter serviced record ID="FMT_U64" from lid "
+							"Filter service record ID="FMT_U64" from lid "
 							"0x%.8X due to pkey mismatch from request port",
 							osrp->serviceRecord.RID.ServiceID, 
 							maip->addrInfo.slid);
@@ -496,7 +505,7 @@ sa_IbServiceRecord_GetTable(Mai_t *maip, uint32_t *records) {
 				/* IBTA 1.2 C15-0.2.2 - do not return real serviceKey if not trusted request */
 				memset(ibsrp->ServiceKey, 0, sizeof(ibsrp->ServiceKey));
 			}
-			/* put in outbut buffer */
+			/* put in output buffer */
 			sa_increment_and_pad((uint8_t**)&ibsrp, sizeof(IB_SERVICE_RECORD), 
 				pad_len, records);
 		} while (cs_hashtable_iterator_advance(&itr));
@@ -667,12 +676,14 @@ sa_ServiceRecord_DoAdd(uint16_t slid, STL_SERVICE_RECORD *serviceRecordp,
 	Port_t*			servicePortp;
 	Port_t*			reqPortp;
 	Node_t*			reqNodep;
+	VPort_t			*reqVp = NULL;
+	VPort_t			*serviceVp = NULL;
 
 	timer = serviceRecordp->ServiceLease;
 	(void)vs_time_get(&now);
     *records = 0;
 	
-	// protect outselves
+	// protect ourselves
 	serviceRecordp->ServiceName[sizeof(serviceRecordp->ServiceName)-1] = '\0';
 
     /* 
@@ -695,29 +706,36 @@ sa_ServiceRecord_DoAdd(uint16_t slid, STL_SERVICE_RECORD *serviceRecordp,
 		/* C15-02-1.3 */
 		if (PKEY_VALUE(srkeyp->servicep_key) == 0) {
 			IB_LOG_WARN_FMT( "sa_ServiceRecord_Add", 
-				"Failed to ADD serviced record ID="FMT_U64" from lid 0x%.8X due to invalid pkey",
+				"Failed to ADD service record ID="FMT_U64" from lid 0x%.8X due to invalid pkey",
 				serviceRecordp->RID.ServiceID, slid);
 			free(srkeyp);
 			return(VSTATUS_BAD);
 		}
 
 		/* C15-0.2-1.4 */
-		reqPortp = sm_find_node_and_port_lid(&old_topology, slid, &reqNodep);
+		reqPortp = sm_find_node_and_port_lid_ex(&old_topology, slid, &reqNodep, &reqVp);
 		if (!sm_valid_port(reqPortp) ||
 			reqPortp->state <= IB_PORT_DOWN ||
-			!smValidatePortPKey(srkeyp->servicep_key, reqPortp)) {
+			(reqVp ? !smValidateEndpointPKey(srkeyp->servicep_key, reqPortp, reqVp) :
+			!smValidatePortPKey(srkeyp->servicep_key, reqPortp)
+			)
+			) {
 			IB_LOG_WARN_FMT( "sa_ServiceRecord_Add", 
-				"Failed to ADD serviced record ID="FMT_U64" from lid 0x%.8X due to pkey mismatch from request port",
+				"Failed to ADD service record ID="FMT_U64" from lid 0x%.8X due to pkey mismatch from request port",
 				serviceRecordp->RID.ServiceID, slid);
 			free(srkeyp);
 			return(VSTATUS_BAD);
 		}
-		servicePortp = sm_find_port_guid(&old_topology, serviceRecordp->RID.ServiceGID.Type.Global.InterfaceID);
+		servicePortp = sm_find_port_guid_ex(&old_topology,
+			serviceRecordp->RID.ServiceGID.Type.Global.InterfaceID, 0, &serviceVp);
 		if (!sm_valid_port(servicePortp) ||
 			servicePortp->state <= IB_PORT_DOWN ||
-			!smValidatePortPKey(srkeyp->servicep_key, servicePortp)) {
+			(serviceVp ? !smValidateEndpointPKey(srkeyp->servicep_key, servicePortp, serviceVp) :
+			!smValidatePortPKey(srkeyp->servicep_key, servicePortp)
+			)
+			) {
 			IB_LOG_WARN_FMT( "sa_ServiceRecord_Add", 
-				"Failed to ADD serviced record ID="FMT_U64" from lid 0x%.8X due to pkey mismatch from service port",
+				"Failed to ADD service record ID="FMT_U64" from lid 0x%.8X due to pkey mismatch from service port",
 				serviceRecordp->RID.ServiceID, slid);
 			free(srkeyp);
 			return(VSTATUS_BAD);
@@ -749,7 +767,7 @@ sa_ServiceRecord_DoAdd(uint16_t slid, STL_SERVICE_RECORD *serviceRecordp,
         if (!cs_hashtable_insert(saServiceRecords.serviceRecMap, srkeyp, osrp)) {
             (void)vs_unlock(&saServiceRecords.serviceRecLock);
             IB_LOG_ERROR_FMT( "sa_ServiceRecord_Add", 
-                   "Failed to ADD serviced record ID="FMT_U64", serviceName[%s] from lid 0x%.8X to service record hashtable",
+                   "Failed to ADD service record ID="FMT_U64", serviceName[%s] from lid 0x%.8X to service record hashtable",
                    osrp->serviceRecord.RID.ServiceID, osrp->serviceRecord.ServiceName, slid);
             free(srkeyp);
             free(osrp);

@@ -1,6 +1,7 @@
 /* BEGIN_ICS_COPYRIGHT2 ****************************************
 
 Copyright (c) 2015-2020, Intel Corporation
+Copyright (c) 2021-2026, Cornelis Networks
 
 Redistribution and use in source and binary forms, with or without
 modification, are permitted provided that the following conditions are met:
@@ -10,7 +11,7 @@ modification, are permitted provided that the following conditions are met:
     * Redistributions in binary form must reproduce the above copyright
       notice, this list of conditions and the following disclaimer in the
       documentation and/or other materials provided with the distribution.
-    * Neither the name of Intel Corporation nor the names of its contributors
+    * Neither the name of Cornelis Networks nor the names of its contributors
       may be used to endorse or promote products derived from this software
       without specific prior written permission.
 
@@ -110,13 +111,28 @@ OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 #define CS64u	CS64"u"
 
 /*
- * Convienience formatting macros for standardizing log messages
+ * Convenience formatting macros for standardizing log messages
  */
 #define FMT_U64 "0x%.16" CS64x
 
 #define FMT_GID "0x%.16" CS64x ":%.16" CS64x
 
 #define GIDPRINTARGS(GID) ntoh64(alignArray64(&GID[0])), ntoh64(alignArray64(&GID[8]))
+
+#define FMT_PN "(%s)"
+#define FMT_DEF_PN	"P%d"	// Default format for the Port Name
+
+/* NOTE: FMT_STL_PORT/STL_PORT_PRINTARGS(portp) used to live here, but that
+ * macro pair depends on sm_GetLogPortName(), which is only declared in
+ * Esm/ib/src/smi/include/sm_l.h (SM-only scope). cs_log.h is a lower-level
+ * common log header included by ~50 non-SM translation units (cs_bitset.c,
+ * mai_util.c, if3_ssl.c, vs_thr.c, em_trap.c, etc.) that have no visibility
+ * of sm_GetLogPortName - defining the macro here would fail to compile for
+ * any such caller that tried to use it. FMT_STL_PORT/STL_PORT_PRINTARGS now
+ * live in sm_l.h, next to sm_GetLogPortName's definition, keeping the macro's
+ * symbol dependency in the same header layer that declares it. See sm_l.h
+ * for the macro definitions and full usage guidance.
+ */
 
 static __inline__ uint64_t
 alignArray64(uint8_t * array) {
@@ -164,7 +180,7 @@ alignArray64(uint8_t * array) {
 #define VS_LOG_ARGS      (0x20000)	/* function entry with more args */
 #define VS_LOG_EXIT      (0x40000)	/* Function exit */
 
-/* combination flags which can be used when initialize mask */
+/* Combination flags that can be used when initializing a mask */
 #define VS_LOG_OFF	    (0x00000000)	/* Disable all logging */
 #define VS_LOG_TRACE	(VS_LOG_ARGS|VS_LOG_ENTER|VS_LOG_EXIT) /* Tracing ON .. enter/exit/args */
 #define VS_LOG_ALL	    (0xFFFFFFFF)	/* Enable all debugging info */
@@ -201,9 +217,12 @@ alignArray64(uint8_t * array) {
 
 #define VIEO_APP_MOD_ID          12	/* Generic VIEO mod id */
 									/* also used for all CSM messages */
-#define VIEO_LAST_MOD_ID         13	/* last in list, used to size array */
-// the present implementation is limited to 32 module ids (0-31)
-// However that limitation only occurs in cs_log_set_mods_mask API
+#define VIEO_RESERVED_MOD_ID1    13
+#define VIEO_RESERVED_MOD_ID2    14
+#define VIEO_RESERVED_MOD_ID3    15
+#define VIEO_LAST_MOD_ID         16	/* last in list, used to size array */
+// The present implementation is limited to 32 module IDs (0-31).
+// However, that limitation only occurs in the cs_log_set_mods_mask API
 // and the internals of cs_log_translate_level
 
 #define VS_MOD_ALL		        (0xffffffff)	/* all modules */
@@ -211,7 +230,7 @@ alignArray64(uint8_t * array) {
 #define DEFAULT_LOG_MODS    (VS_MOD_ALL & ~(1<<VIEO_CS_MOD_ID))	/* all but CS */
 
 /***************************************************************************
- * Set the default module ID. Local libriaries should redefine this
+ * Set the default module ID. Local libraries should redefine this
  * locally so that context is appropriately identified.
  *
  * #undef LOCAL_MOD_ID
@@ -357,7 +376,7 @@ extern uint32_t cs_log_masks[VIEO_LAST_MOD_ID+1];
 #define IB_LOG_FMTRC(sev, p1, p2) IB_LOG_FMTSTR(sev, p1, cs_convert_status(p2))
 #define IB_LOG_MOD_FMTRC(sev, modid, p1, p2) IB_LOG_MOD_FMTSTR(sev, modid, p1, cs_convert_status(p2))
 
-// Its prefered to use the IB_LOG_x_FMT and IB_LOG_x_FMT_VF macros.
+// It's preferred to use the IB_LOG_x_FMT and IB_LOG_x_FMT_VF macros.
 // arguments and format string can be variables.
 // Log_StrDup will be performed internally as part of formatting the message
 #define cs_log(sev, function, fmt...) \
@@ -1071,14 +1090,14 @@ extern uint32_t cs_log_masks[VIEO_LAST_MOD_ID+1];
  *    Function used to pass commands to the logging subsystem.
  *
  * INPUTS
- *    cmd               Defines the action to carried out in the subsystem
- *    arg1              First arg type
- *    arg2              Second arg
- *    arg3              Second arg
+ *    cmd               Defines the action to be carried out in the subsystem
+ *    arg1              First argument
+ *    arg2              Second argument
+ *    arg3              Third argument
  *
  * cmd == VS_LOG_STARTSYSLOG
  *
- *        arg1, arg2 and arg3 is NULL.
+ *        arg1, arg2, and arg3 are NULL.
  *
  * cmd == VS_LOG_SETFACILITY
  *
@@ -1087,7 +1106,7 @@ extern uint32_t cs_log_masks[VIEO_LAST_MOD_ID+1];
  *
  * cmd == VS_LOG_SETMASK
  *
- *        arg1 Contains a new debug mask
+ *        arg1 contains a new debug mask
  *        arg2 NULL
  *        arg3 NULL
  *
@@ -1099,12 +1118,12 @@ extern uint32_t cs_log_masks[VIEO_LAST_MOD_ID+1];
 Status_t        vs_log_control(int cmd, void *arg1, void *arg2,
 			       void *arg3);
 
-// module name in form of "name: ", useful for messages where name is optional
+// Module name in the form "name: ", useful for messages where the name is optional
 // for VIEO_NONE_MOD_ID, returns ""
 const char *
 cs_log_get_module_prefix(uint32_t modid);
 
-// module name in simple form, useful to put in middle of other messages
+// Module name in simple form, useful in the middle of other messages
 // names provided also match prefixes used in LogMask config file names
 // for VIEO_NONE_MOD_ID, returns "NONE"
 const char *
@@ -1189,7 +1208,7 @@ void vs_fatal_error(uint8_t *string);
 #endif
 
 //
-// IB_*_NOREPEAT(lastMst, msgNum, [argument list]) 
+// IB_*_NOREPEAT(lastMsg, msgNum, [argument list]) 
 //
 // Prevent the same error from coming out over and over by tracking the
 // previous error that was logged. Functions using these macros should locally

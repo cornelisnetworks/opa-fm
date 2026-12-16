@@ -1,6 +1,7 @@
 /* BEGIN_ICS_COPYRIGHT7 ****************************************
 
 Copyright (c) 2015-2017, Intel Corporation
+Copyright (c) 2021-2026, Cornelis Networks
 
 Redistribution and use in source and binary forms, with or without
 modification, are permitted provided that the following conditions are met:
@@ -10,7 +11,7 @@ modification, are permitted provided that the following conditions are met:
     * Redistributions in binary form must reproduce the above copyright
       notice, this list of conditions and the following disclaimer in the
       documentation and/or other materials provided with the distribution.
-    * Neither the name of Intel Corporation nor the names of its contributors
+    * Neither the name of Cornelis Networks nor the names of its contributors
       may be used to endorse or promote products derived from this software
       without specific prior written permission.
 
@@ -36,9 +37,14 @@ OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
  */
 FSTATUS ProcessPmaClassPortInfo(PmNode_t* pmnodep, STL_CLASS_PORT_INFO *classp)
 {
+	STL_PM_CPI_CAPMASK CapMask = {0};
 	pmnodep->u.s.PmaGotClassPortInfo = 1;
 	BSWAP_STL_CLASS_PORT_INFO(classp);
 
+	CapMask.AsReg16 = classp->CapMask;
+	pmnodep->u.s.PmaIsNodeClocksSupported = CapMask.s.IsNodeClocksSupported;
+	pmnodep->u.s.PmaIsVirtualizationSupported =
+		(classp->u1.s.CapMask2 & STL_PM_CPI_CAPMASK2_IS_VIRTUALIZATION_SUPPORTED) != 0;
 	IB_LOG_DEBUG1_FMT(__func__, "PMA ClassPortInfo.CapMask = 0x%04x", classp->CapMask);
 
 	return FSUCCESS;

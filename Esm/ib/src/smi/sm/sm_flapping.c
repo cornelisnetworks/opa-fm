@@ -1,6 +1,7 @@
 /* BEGIN_ICS_COPYRIGHT7 ****************************************
 
 Copyright (c) 2015-2020, Intel Corporation
+Copyright (c) 2021-2026, Cornelis Networks
 
 Redistribution and use in source and binary forms, with or without
 modification, are permitted provided that the following conditions are met:
@@ -10,7 +11,7 @@ modification, are permitted provided that the following conditions are met:
     * Redistributions in binary form must reproduce the above copyright
       notice, this list of conditions and the following disclaimer in the
       documentation and/or other materials provided with the distribution.
-    * Neither the name of Intel Corporation nor the names of its contributors
+    * Neither the name of Cornelis Networks nor the names of its contributors
       may be used to endorse or promote products derived from this software
       without specific prior written permission.
 
@@ -94,6 +95,26 @@ sm_flap_state_handler(Popo_t *popop, PopoPort_t *poportp)
 	int low_thresh = sm_config.port_quarantine.flapping.low_thresh;
 
 	QUICK_LIST *list = (QUICK_LIST *)poportp->quarantine.longTermData.data;
+	Port_t *portp = NULL;
+	Node_t *nodep;
+	/* Capture the port name into a local buffer while old_topology_lock is
+	 * still held below, rather than saving/using the Port_t* itself after the
+	 * lock is dropped. sm_GetLogPortName()/StlGetPortName() may return a
+	 * pointer directly into portp->portData->portInfo.PortName.NameString;
+	 * once old_topology_lock is released, a concurrent topology rebuild can
+	 * free/replace that Port_t, making both the pointer and any later use of
+	 * portp itself unsafe. Copying the string out now avoids referencing
+	 * old_topology state after unlock. */
+	char portNameBuf[STL_LOG_PORT_NAME_ARRAY_SIZE] = "Unknown";
+
+	vs_rdlock(&old_topology_lock);
+	nodep = sm_find_guid(&old_topology, poportp->ponodep->info.guid);
+	if (nodep) {
+		portp = sm_get_port(nodep, poportp->portNum);
+		if (portp)
+			snprintf(portNameBuf, sizeof(portNameBuf), "%s", sm_GetLogPortName(portp));
+	}
+	vs_unlock(&old_topology_lock);
 
 	//Remove events from list that occurred outside of sliding window period
 	_sm_flap_age_out_events(list, window_start);
@@ -113,8 +134,8 @@ sm_flap_state_handler(Popo_t *popop, PopoPort_t *poportp)
 			//remove from monitor
 			poportp->quarantine.monitored = 0;
 			QListRemoveItem(&popop->quarantine.monitored, &poportp->quarantine.monitorEntry);
-			IB_LOG_WARN_FMT(__func__, "Port Quarantined for flapping! Guid: " FMT_U64 " PortIndex: %d", 
-				poportp->ponodep->info.guid, poportp->portNum);
+			IB_LOG_WARN_FMT(__func__, "Port Quarantined for flapping! Guid: " FMT_U64 " PortIndex: %d"FMT_PN,
+				poportp->ponodep->info.guid, poportp->portNum, portNameBuf);
 
 		} else if (event_count <= low_thresh) {
 
@@ -143,8 +164,8 @@ sm_flap_state_handler(Popo_t *popop, PopoPort_t *poportp)
 				poportp->quarantine.monitored = 1;
 				vs_time_get(&poportp->quarantine.longTermData.monitoredTime);
 				QListInsertTail(&popop->quarantine.monitored, &poportp->quarantine.monitorEntry);
-				IB_LOG_WARN_FMT(__func__, "Port Unquarantined for flapping. Guid: " FMT_U64 " PortIndex: %d", 
-					poportp->ponodep->info.guid, poportp->portNum);
+				IB_LOG_WARN_FMT(__func__, "Port Unquarantined for flapping. Guid: " FMT_U64 " PortIndex: %d"FMT_PN,
+					poportp->ponodep->info.guid, poportp->portNum, portNameBuf);
 			}
 		}
 	}
@@ -332,6 +353,7 @@ cleanup:
 boolean
 sm_flap_report_port_change_trap(Popo_t *popop, Node_t *nodep)
 {
+	SmpAddr_t addr;
 
 	if(!nodep)
 		return TRUE;
@@ -343,7 +365,8 @@ sm_flap_report_port_change_trap(Popo_t *popop, Node_t *nodep)
 	if(!portp)
 		return TRUE;
 
-	SmpAddr_t addr = SMP_ADDR_CREATE_LR(sm_lid, portp->portData->lid);
+	smp_addr_set_stl_lr(&old_topology, sm_lid, portp->portData->lid, portp, &addr);
+
 	uint32_t amod = (nodep->nodeInfo.NumPorts + 1) << 24;
 	flapping_context_t *ctx;
 	vs_pool_alloc(&sm_pool, sizeof(flapping_context_t), (void**) &ctx);

@@ -1,6 +1,7 @@
 /* BEGIN_ICS_COPYRIGHT2 ****************************************
 
 Copyright (c) 2015-2020, Intel Corporation
+Copyright (c) 2021-2026, Cornelis Networks
 
 Redistribution and use in source and binary forms, with or without
 modification, are permitted provided that the following conditions are met:
@@ -10,7 +11,7 @@ modification, are permitted provided that the following conditions are met:
     * Redistributions in binary form must reproduce the above copyright
       notice, this list of conditions and the following disclaimer in the
       documentation and/or other materials provided with the distribution.
-    * Neither the name of Intel Corporation nor the names of its contributors
+    * Neither the name of Cornelis Networks nor the names of its contributors
       may be used to endorse or promote products derived from this software
       without specific prior written permission.
 
@@ -577,7 +578,7 @@ if3_mngr_mad_init (Mai_t * madp, ManagerInfo_t * fp)
 	madp->base.bversion = MAD_BVERSION;
     if (madp->base.mclass == MAD_CV_SUBN_ADM) {
         madp->base.cversion = SA_MAD_CVERSION;
-        IB_LOG_INFO("setting CVERSION for SA queries to 1.1 compliant seting ",
+        IB_LOG_INFO("setting CVERSION for SA queries to 1.1 compliant setting ",
                            madp->base.cversion); 
     } else
         madp->base.cversion = MAD_CVERSION;
@@ -586,7 +587,7 @@ if3_mngr_mad_init (Mai_t * madp, ManagerInfo_t * fp)
 	 * Setup the outgoing MAD.
 	 *   
 	 * The QP is the determining factor here. If we opened QP0 then we must 
-	 * talk using SMPs. Othewise we use a regular MAD.
+	 * talk using SMPs. Otherwise we use a regular MAD.
 	 * we are using A GSI QP.
 	 */
 
@@ -636,7 +637,7 @@ if3_mngr_stl_mad_init (Mai_t * madp, ManagerInfo_t * fp)
 	 * Setup the outgoing MAD.
 	 *   
 	 * The QP is the determining factor here. If we opened QP0 then we must 
-	 * talk using SMPs. Othewise we use a regular MAD.
+	 * talk using SMPs. Otherwise we use a regular MAD.
 	 * we are using A GSI QP.
 	 */
 
@@ -1154,7 +1155,7 @@ if3_cntrl_cmd_send (IBhandle_t fd, uint8_t cmd)
 	}
 
 	/*
-	 * create a filter to catch errors specifically looking for a timeout contition
+	 * create a filter to catch errors specifically looking for a timeout condition
 	 */
 	fp = &f1;
 	memset ((void *) (&f1), 0, sizeof (f1));
@@ -1435,7 +1436,7 @@ if3_close_mngr_rmpp_cnx (IBhandle_t mhdl)
 
     /*
      * STL Manager is in the process of shutting down and terminating its connection 
-     * to it's peer, so do a completed closure of the RMPP connection. 
+     * to its peer, so do a completed closure of the RMPP connection. 
      */
     (void)rmpp_mngr_close_cnx(mi, TRUE);
 
@@ -1467,7 +1468,7 @@ if3_dbsync_cmd_to_mngr (IBhandle_t mhdl, uint16_t cmd, uint32_t mod,
         goto done;
     }
     
-    // initialize the commom mad header fields of the SA MAD
+    // initialize the common mad header fields of the SA MAD
     memset((void *)(&mad), 0, sizeof(mad)); 
     
     MAD_SET_METHOD_TYPE(&mad, RMPP_CMD_GETTABLE); 
@@ -1548,7 +1549,7 @@ if3_mngr_open_cnx_fe (uint32_t dev, uint32_t port, uint16_t mclass, IBhandle_t *
 	}
 
 	/*
-	 * Now create the filters that would allow us to recieve FE commands
+	 * Now create the filters that would allow us to receive FE commands
 	 * on the handle
 	 */
 
@@ -1723,7 +1724,7 @@ if3_mngr_do_recv_fe_data (IBhandle_t fhdl, Mai_t * fimad, uint8_t * inbuff, uint
 			}
 
 			if (mi->dlid != fmad->addrInfo.slid) {
-                // the dlid will contantly change if multiple FEs are running
+                // the dlid will constantly change if multiple FEs are running
                 // this field is really worthless for PM/BM as currently implemented
 				mi->dlid = fmad->addrInfo.slid;
 			}
@@ -1751,7 +1752,7 @@ if3_mngr_do_recv_fe_data (IBhandle_t fhdl, Mai_t * fimad, uint8_t * inbuff, uint
 
 			if (mi->dlid == fmad->addrInfo.slid) {
 				/*
-				 * set to this to ensusre all outstanding sync messages fail.
+				 * set to this to ensure all outstanding sync messages fail.
 				 */
 				mi->dlid = STL_LID_PERMISSIVE;
             } 
@@ -1966,7 +1967,7 @@ if3_mngr_send_mad(IBhandle_t fd, SA_MAD *psa, uint32_t dataLength, uint8_t *buff
     //
     // the manager could live on my machine. I need to make sure that *
     // the filter looks at the method too. Otherwise as the *FI loops
-    // the mad in the port we will recieve our own message * and beleive
+    // the mad in the port we will receive our own message * and believe
     // it is the response from the manager
     fp = &f; 
     memset((void *)&f, 0, sizeof(f)); 
@@ -2197,7 +2198,7 @@ if3_mngr_send_passthru_mad (IBhandle_t fd, SA_MAD *psa, uint32_t dataLength,
     //
     // the manager could live on my machine. I need to make sure that *
     // the filter looks at the method too. Otherwise as the *FI loops
-    // the mad in the port we will recieve our own message * and beleive
+    // the mad in the port we will receive our own message * and believe
     // it is the response from the manager
     fp = &f; 
     memset((void *)&f, 0, sizeof(f)); 
@@ -2421,7 +2422,7 @@ if3_dbsync_send_mad(IBhandle_t fd, SA_MAD *psa, uint32_t dataLength, uint8_t *bu
     //
     // the manager could live on my machine. I need to make sure that
     // the filter looks at the method too. Otherwise as the FI loops
-    // the mad in the port we will recieve our own message and beleive
+    // the mad in the port we will receive our own message and believe
     // it is the response from the manager
     fp = &f; 
     memset((void *)&f, 0, sizeof(f)); 
@@ -2660,7 +2661,7 @@ if3_dbsync_send_multi_mad (IBhandle_t fd, SA_MAD *psa,
     //
     // the manager could live on my machine. I need to make sure that
     // the filter looks at the method too. Otherwise as the FI loops
-    // the mad in the port we will recieve our own message and beleive
+    // the mad in the port we will receive our own message and believe
     // it is the response from the manager
     fp = &f; 
     memset((void *)&f, 0, sizeof(f)); 
@@ -3055,7 +3056,7 @@ if3_mngr_register_sa (IBhandle_t fd, uint8_t * servName, uint64_t servID, uint32
 			if (rc == VSTATUS_TOO_LARGE) {
 
 				/*
-				 * There wer too many entries to handle .. so we
+				 * There were too many entries to handle .. so we
 				 * know * SA does have the records
 				 */
 
@@ -3077,7 +3078,7 @@ if3_mngr_register_sa (IBhandle_t fd, uint8_t * servName, uint64_t servID, uint32
 		 */
 
 		/*
-		 * First query the then delete
+		 * First query, then delete
 		 */
 
 		if (option == IF3_REGFORCE_FABRIC)
@@ -3113,7 +3114,7 @@ if3_mngr_register_sa (IBhandle_t fd, uint8_t * servName, uint64_t servID, uint32
 	}
 
 	/*
-	 * If we get here then we can proceed witht the registration * 
+	 * If we get here then we can proceed with the registration * 
 	 */
 
 	rc = if3_mngr_reg_service (fd, servName, servID);

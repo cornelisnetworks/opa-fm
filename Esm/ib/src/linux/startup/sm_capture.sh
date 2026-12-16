@@ -1,7 +1,8 @@
-#!/bin/sh
+#!/bin/bash
 # BEGIN_ICS_COPYRIGHT8 ****************************************
 #
 # Copyright (c) 2015-2020, Intel Corporation
+# Copyright (c) 2021-2026, Cornelis Networks
 #
 # Redistribution and use in source and binary forms, with or without
 # modification, are permitted provided that the following conditions are met:
@@ -11,7 +12,7 @@
 #     * Redistributions in binary form must reproduce the above copyright
 #       notice, this list of conditions and the following disclaimer in the
 #       documentation and/or other materials provided with the distribution.
-#     * Neither the name of Intel Corporation nor the names of its contributors
+#     * Neither the name of Cornelis Networks nor the names of its contributors
 #       may be used to endorse or promote products derived from this software
 #       without specific prior written permission.
 #
@@ -58,7 +59,7 @@ die () {
 INSTANCES=
 while [ $# -ne 0 ]
 do
-	if echo "$1" | egrep '^[0-9]+$' > /dev/null
+	if echo "$1" | grep -E '^[0-9]+$' > /dev/null
 	then
 		INSTANCES="$INSTANCES $1"
 	else
@@ -118,8 +119,14 @@ if [ $(command -v systemctl) ]; then
 	systemctl show opafm > $dumpLocation/systemd_show
 fi
 
-echo "Getting FM rpm version..."
-rpm -qa|egrep 'opa-fm' > $dumpLocation/version
+echo "Getting FM version..."
+rpm -qa|grep -E 'opa-fm' > $dumpLocation/version 2>/dev/null
+if [ $? -ne 0 ]; then
+	dpkg-query -W -f='${Package}_${Version}_${Architecture}\n' 'opa-fm' > $dumpLocation/version 2>/dev/null
+	if [ $? -ne 0 ]; then
+		echo "opa-fm version unknown" > $dumpLocation/version
+	fi
+fi
 
 echo "Copying FM configuration..."
 cp $CONFIG_FILE $dumpLocation

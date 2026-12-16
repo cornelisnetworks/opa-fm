@@ -1,6 +1,7 @@
 /* BEGIN_ICS_COPYRIGHT1 ****************************************
 
 Copyright (c) 2015-2020, Intel Corporation
+Copyright (c) 2021-2026, Cornelis Networks
 
 Redistribution and use in source and binary forms, with or without
 modification, are permitted provided that the following conditions are met:
@@ -10,7 +11,7 @@ modification, are permitted provided that the following conditions are met:
     * Redistributions in binary form must reproduce the above copyright
       notice, this list of conditions and the following disclaimer in the
       documentation and/or other materials provided with the distribution.
-    * Neither the name of Intel Corporation nor the names of its contributors
+    * Neither the name of Cornelis Networks nor the names of its contributors
       may be used to endorse or promote products derived from this software
       without specific prior written permission.
 
@@ -54,7 +55,7 @@ OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 
 #define FM_NUM_COMPONENTS 3
 
-#define FM_MAX_INSTANCES 4
+#define FM_MAX_INSTANCES	MAX_INSTANCES
 
 #define FM_XML_CONFIG "/etc/opa-fm/opafm.xml"
 
@@ -232,7 +233,7 @@ int checkRestarts(const unsigned int instance, const unsigned int component){
  *
  * @param signo Caught signal
  * @param siginfo Signal information, ignored.
- * @param context Stack frame where signal occured, ignored.
+ * @param context Stack frame where signal occurred, ignored.
  */
 void sig_handler(int signo, siginfo_t *siginfo, void *context) {
 	char *val = NULL;
@@ -279,7 +280,7 @@ void *kill_thread(void *arg){
  * @param buf Pointer to the string extracted from the named
  *  		  pipe
  *
- * @return int Returns 1 if the daemon recieved a command to
+ * @return int Returns 1 if the daemon received a command to
  *  	   stop.
  */
 int parseInput(char *buf){
@@ -327,7 +328,7 @@ int parseInput(char *buf){
 			if (pkill(instance, component) == 0){
 				spawn(instance, component);
 			} else {
-				//Failed to kill child. Might be a zombie.
+				// Failed to kill child. It might be a zombie.
 				doStop = 3;
 				return 0;
 			}
@@ -602,7 +603,8 @@ int pkill(const unsigned int instance, const int component){
 }
 
 /**
- * Checks config and starts/stop instances according to config.
+ * Checks the configuration and starts/stops instances accordingly.
+
  *
  */
 void updateInstances(void) {
@@ -628,7 +630,7 @@ void updateInstances(void) {
 }
 
 /**
- * Load up xml parser and extract values
+ * Load the XML parser and extract values.
  *
  *
  * @return int 0 on success.
@@ -664,12 +666,20 @@ int loadConfig(void){
 	}
 
 	if (!num_enabled) {
-		fprintf(stderr, "None of the 4 instances are enabled! Please make sure at least one instance is enabled in your XML config file.\n");
+		fprintf(stderr, "None of the %d instances are enabled! Please make sure at least one instance is enabled in your XML config file.\n",
+			FM_MAX_INSTANCES);
 		return 1;
 	}
 
-	if (xml_config->fm_instance[FM_MAX_INSTANCES]) {
-		fprintf(stderr, "Found more than 4 instances in XML config, ignoring additional instances.\n");
+	/* xml_config->num_instances reflects the TOTAL number of <Fm> instances found
+	 * by the parser (regardless of enabled/disabled state), so this correctly
+	 * detects configs with more instances than this daemon processes. Using
+	 * num_enabled here would miss configs where instances beyond FM_MAX_INSTANCES
+	 * are disabled while some earlier ones are also disabled, and checking
+	 * fm_instance[FM_MAX_INSTANCES] directly would be an out-of-bounds read now
+	 * that FM_MAX_INSTANCES == MAX_INSTANCES (the array's actual size). */
+	if (xml_config->num_instances > FM_MAX_INSTANCES) {
+		fprintf(stderr, "Found more than %d instances in XML config, ignoring additional instances.\n", FM_MAX_INSTANCES);
 	}
 
 	struct { // Struct created to make the if tree below more readable.
@@ -696,7 +706,7 @@ int loadConfig(void){
 				selected_device[i].guid = guid;
 			}
 			if (!selected_device[i].guid || !selected_device[i].port) {
-				fprintf(stderr, "Invalid config detected! Couldn't find device for instance %d!.\n", i);
+				fprintf(stderr, "Invalid config detected! Couldn't find device for instance %d!\n", i);
 				releaseXmlConfig(xml_config, /* full */ 1);
 				return 1;
 			}
@@ -757,7 +767,7 @@ int daemon_main(){
 	sigaction(SIGHUP, &act, NULL);
 	if((res = loadConfig()) != 0){
 		if (res == 1) return res;
-		fprintf(stderr, "Failed to load conf, continuing with defaults.\n");
+		fprintf(stderr, "Failed to load configuration; continuing with defaults.\n");
 	}
 	updateInstances();
 
@@ -896,10 +906,9 @@ int main(int argc, char* argv[]) {
 			// don't fork if debug
 			return daemon_main();
 		}	
-		// Here we fork the daemon and if successful...
 		switch(fork()){
 		case 0:
-			// daemon inits it's main loop
+			// daemon initializes its main loop
 			return daemon_main();
 		case -1:
 			fprintf(stderr, "Failed to fork.\n");
@@ -911,7 +920,8 @@ int main(int argc, char* argv[]) {
 		char prog[] = "/usr/lib/opa-fm/bin/opafmctrl";
 		if(inst[0] != 0){
 			if(comp != NULL)
-				execle(prog, prog, cmd, "-i", inst, comp, NULL, nullEnv);	// Call opafmctl with instance number and component,
+				execle(prog, prog, cmd, "-i", inst, comp, NULL, nullEnv);					// Call opafmctrl with instance number and component,
+
 			else
 				execle(prog, prog, cmd, "-i", inst, NULL, nullEnv);			// only with instance number,
 		} else {

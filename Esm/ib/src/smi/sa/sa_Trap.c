@@ -1,6 +1,7 @@
 /* BEGIN_ICS_COPYRIGHT5 ****************************************
 
 Copyright (c) 2015-2020, Intel Corporation
+Copyright (c) 2021-2026, Cornelis Networks
 
 Redistribution and use in source and binary forms, with or without
 modification, are permitted provided that the following conditions are met:
@@ -10,7 +11,7 @@ modification, are permitted provided that the following conditions are met:
     * Redistributions in binary form must reproduce the above copyright
       notice, this list of conditions and the following disclaimer in the
       documentation and/or other materials provided with the distribution.
-    * Neither the name of Intel Corporation nor the names of its contributors
+    * Neither the name of Cornelis Networks nor the names of its contributors
       may be used to endorse or promote products derived from this software
       without specific prior written permission.
 
@@ -131,7 +132,7 @@ void sm_discovery_needed(const char* reason, STL_LID lid)
 //
 // helper function facilitating the queueing of trap forward request for reliable 
 // transmission by the sm_async thread.  Callers are required to call this function 
-// with a formated notice.
+// with a formatted notice.
 //
 Status_t sm_sa_forward_trap (STL_NOTICE * noticep) {
     Status_t    status=VSTATUS_OK;
@@ -315,12 +316,14 @@ sa_updateTrapCountForPort(STL_LID lid, uint32_t portIndex, int disable)
 		if ((60ull * ext_portp->portData->trapWindowCount * VTIMER_1S) / timedelta >= sm_trapThreshold) {
 			// exceeded threshold; disable the port
 			if (nodep->nodeInfo.NodeType == NI_TYPE_SWITCH) {
-				// node is a swtich; disable the external port
+				// node is a switch; disable the external port
 				swnodep = nodep;
 				swportp = ext_portp;
+				/* single Port_t* (swportp): use STL_PORT_PRINTARGS so index and
+				 * name can never drift out of sync with each other. */
 				IB_LOG_INFINI_INFO_FMT( "sa_updateTrapCountForPort", 
-				       "Trap threshold exceeded; disabling port: Node='%s', GUID="FMT_U64", PortIndex=%d",
-				       sm_nodeDescString(swnodep), swnodep->nodeInfo.NodeGUID, swportp->index);
+				       "Trap threshold exceeded; disabling port: Node='%s', GUID="FMT_U64", PortIndex=%d"FMT_PN,
+				       sm_nodeDescString(swnodep), swnodep->nodeInfo.NodeGUID, STL_PORT_PRINTARGS(swportp));
 				if (ext_portp->portData->suppressTrapLog && ext_portp->portData->logSuppressedTrapCount)
 					IB_LOG_INFINI_INFO_FMT( "sa_Trap", "Received %d other traps from above port since last reported",
 									 ext_portp->portData->logSuppressedTrapCount);
@@ -340,11 +343,14 @@ sa_updateTrapCountForPort(STL_LID lid, uint32_t portIndex, int disable)
 					IB_EXIT("sa_updateTrapCountForPort", 0);
 					return;
 				}
+				/* two single Port_t* args (ext_portp, swportp): use
+				 * STL_PORT_PRINTARGS for each so each index/name pair can
+				 * never drift out of sync with each other. */
 				IB_LOG_INFINI_INFO_FMT( "sa_updateTrapCountForPort", 
-				       "Trap threshold exceeded for: Node='%s', GUID="FMT_U64", PortIndex=%d;"
-				       "Disabling neighboring switch port: Node='%s', GUID="FMT_U64", PortIndex=%d",
-				       sm_nodeDescString(nodep), nodep->nodeInfo.NodeGUID, ext_portp->index,
-				       sm_nodeDescString(swnodep), swnodep->nodeInfo.NodeGUID, swportp->index);
+				       "Trap threshold exceeded for: Node='%s', GUID="FMT_U64", PortIndex=%d"FMT_PN";"
+				       "Disabling neighboring switch port: Node='%s', GUID="FMT_U64", PortIndex=%d"FMT_PN,
+				       sm_nodeDescString(nodep), nodep->nodeInfo.NodeGUID, STL_PORT_PRINTARGS(ext_portp),
+				       sm_nodeDescString(swnodep), swnodep->nodeInfo.NodeGUID, STL_PORT_PRINTARGS(swportp));
 				if (ext_portp->portData->suppressTrapLog && ext_portp->portData->logSuppressedTrapCount)
 					IB_LOG_INFINI_INFO_FMT( "sa_Trap", "Received %d other traps from above port since last reported",
 									 ext_portp->portData->logSuppressedTrapCount);
@@ -396,7 +402,7 @@ int sa_TrapNeedsLogging(Port_t *portp, uint8_t *trap_count)
 		 * start with the trap count afresh
 		 */
 		portp->portData->logSuppressedTrapCount = 0;
-		/* Increase the threshold for trap summary logging everytime we hit the
+		/* Increase the threshold for trap summary logging every time we hit the
 		 * threshold to reduce frequency of logging if a port causes a lot of
 		 * traps. Cap off threshold at SM_TRAP_LOG_SUMMARY_THRESHOLD_MAX.
 		 */
@@ -418,6 +424,79 @@ void _copy_CapMaskTrap(Port_t **portp, STL_TRAP_CHANGE_CAPABILITY_DATA *ccTrapRe
 
 
 /*
+ * Trusted-source check for the Annex A18 traps that start a sweep (1144 and
+ * 1146).  The trap payload's IssuerLID is only a claim; it is accepted only
+ * when it names a virtualization-enabled physical CA port that the SM already
+ * knows AND the packet itself arrived from that same port (the packet SLID
+ * resolves to the same Port_t).  A source that is not a known physical port,
+ * for example a VPort LID or an unassigned LID, therefore cannot make the SM
+ * sweep by claiming to be a virtualization-capable port.  Fails closed before
+ * the first sweep: no port is known yet and a sweep is already pending.
+ *
+ * On success *log tells the caller whether this trap should be logged (the
+ * per-port trap-log suppression used for the key-violation traps is applied)
+ * and *suppressed carries the number of traps suppressed since the last log.
+ * Takes old_topology_lock itself; call it without holding the lock.
+ */
+static boolean
+sa_VPortTrapSourceValid(Mai_t *maip, STL_LID issuerLid, uint8_t *log,
+	uint8_t *suppressed)
+{
+	Node_t *issuerNodep = NULL, *srcNodep = NULL;
+	Port_t *issuerPortp, *srcPortp;
+	boolean ok = FALSE;
+
+	*log = 0;
+	*suppressed = 0;
+
+	(void)vs_wrlock(&old_topology_lock);
+	if (topology_passcount > 0) {
+		issuerPortp = sm_find_node_and_port_lid(&old_topology, issuerLid, &issuerNodep);
+		srcPortp = sm_find_node_and_port_lid(&old_topology, maip->addrInfo.slid, &srcNodep);
+		if (issuerNodep && sm_valid_port(issuerPortp) &&
+			issuerPortp == srcPortp &&
+			issuerNodep->nodeInfo.NodeType == NI_TYPE_CA &&
+			issuerPortp->portData &&
+			issuerPortp->portData->virtualizationEnabled) {
+			ok = TRUE;
+			*log = (uint8_t)sa_TrapNeedsLogging(issuerPortp, suppressed);
+			/* Never pass 1: a noisy VPort must not auto-disable the shared port. */
+			(void)sa_updateTrapCountForPort(issuerLid, issuerPortp->index, 0);
+		}
+	}
+	(void)vs_rwunlock(&old_topology_lock);
+
+	return ok;
+}
+
+/*
+ * Rejected virtualization traps are logged at most once per interval with the
+ * count dropped since, so a spoofed or misconfigured sender cannot flood the
+ * log.  sa_Trap() runs only on the SM async thread, so no lock is needed.
+ */
+#define SA_VPORT_TRAP_REJECT_LOG_INTERVAL_SEC 30
+static void
+sa_VPortTrapRejected(const char *name, Mai_t *maip, STL_LID issuerLid,
+	uint64_t tid)
+{
+	static uint64_t lastLog = 0;
+	static uint32_t dropped = 0;
+	uint64_t now;
+
+	++dropped;
+	(void)vs_time_get(&now);
+	if (lastLog && (now - lastLog) < SA_VPORT_TRAP_REJECT_LOG_INTERVAL_SEC * VTIMER_1S)
+		return;
+	IB_LOG_WARN_FMT("sa_Trap",
+		"Ignoring %s trap: IssuerLID 0x%.8X (packet SLID 0x%.8X) is not a known "
+		"virtualization-enabled physical port or the packet did not come from it, "
+		"TID="FMT_U64"; %u such trap(s) dropped since the last report",
+		name, issuerLid, maip->addrInfo.slid, tid, dropped);
+	lastLog = now;
+	dropped = 0;
+}
+
+/*
  * Used for forwarding traps that came from the outside.
  * In this case the caller pass the incoming mai packet
  */
@@ -429,8 +508,8 @@ sa_Trap(Mai_t *maip) {
 	SubscriberKeyp  subsKeyp = NULL;
 	CS_HashTableItr_t itr;
     uint64_t    tid=0;
-	Port_t *portp, *extPortp, *neighborPortp, *neighborExtPortp;
-	Node_t *nodep, *neighborNodep;
+	Port_t *portp = NULL, *extPortp, *neighborPortp, *neighborExtPortp;
+	Node_t *nodep = NULL, *neighborNodep;
 	//Status_t    status;
 	SmCsmNodeId_t csmNodeId, csmNeighborId;
 	uint8_t	trap_count=0;
@@ -497,6 +576,19 @@ sa_Trap(Mai_t *maip) {
 			break;
 		case STL_TRAP_COST_MATRIX_CHANGE:
 			INCREMENT_COUNTER(smCounterTrapCostMatrixChange);
+			break;
+		/* IBTA Volume 1, Release 1.4, Annex A18.4.2.1 - Virtualization Traps */
+		case STL_TRAP_VPORT_LOCAL_CHANGE:
+			INCREMENT_COUNTER(smCounterTrapVPortLocalChg);
+			break;
+		case STL_TRAP_VPORT_STATE_CHANGE:
+			INCREMENT_COUNTER(smCounterTrapVPortStateChg);
+			break;
+		case STL_TRAP_VPORT_P_KEY_VIOLATION:
+			INCREMENT_COUNTER(smCounterTrapVPortBadPKey);
+			break;
+		case STL_TRAP_VPORT_Q_KEY_VIOLATION:
+			INCREMENT_COUNTER(smCounterTrapVPortBadQKey);
 			break;
 	}
 
@@ -567,6 +659,9 @@ sa_Trap(Mai_t *maip) {
 		} else {
 			sm_discovery_needed("Port State Change Trap", notice.IssuerLID);
 		}
+
+		if (nodep && portp)
+			nodep->stateChangeTrap = 1;
 		vs_unlock(&old_topology_lock);
 
 	} else if (notice.Attributes.Generic.TrapNumber == MAD_SMT_CAPABILITYMASK_CHANGE) {
@@ -682,11 +777,20 @@ sa_Trap(Mai_t *maip) {
 		(void)vs_wrlock(&old_topology_lock);
 		portp = sm_find_node_and_port_lid(&old_topology, notice.IssuerLID, &nodep);
 		if (nodep && sm_valid_port(portp)) {
+			extPortp = sm_get_port(nodep, notice.Data[4]);
             if(sa_TrapNeedsLogging(portp, &trap_count)) {
                 /* Updating only trap logging suppression related counts and not disabling ports */
                 (void)sa_updateTrapCountForPort(notice.IssuerLID, portp->index, 0);
 
-                smCsmFormatNodeId(&csmNodeId, (uint8_t*)sm_nodeDescString(nodep), notice.Data[4],
+                /* NOTE: index (notice.Data[4]) and name (sm_GetLogPortName(extPortp)) are
+                 * intentionally looked up separately here instead of via
+                 * FMT_STL_PORT/STL_PORT_PRINTARGS(extPortp): extPortp may be NULL if
+                 * notice.Data[4] (attacker/remote-controlled trap payload) does not
+                 * resolve to a valid port on nodep, in which case sm_GetLogPortName()
+                 * safely returns "Unknown" while we still report the raw index that
+                 * was received. Both values derive from the same notice.Data[4], so
+                 * they remain in sync whenever extPortp is non-NULL. */
+                smCsmFormatNodeId(&csmNodeId, (uint8_t*)sm_nodeDescString(nodep), notice.Data[4], sm_GetLogPortName(extPortp),
                                   portp->portData->guid);
                 smCsmLogMessage(CSM_SEV_NOTICE, CSM_COND_LINK_ERROR, &csmNodeId, NULL,
                                 "Received a LINKDOWNGRADE trap from LID=0x%.8X TID="FMT_U64,
@@ -697,12 +801,141 @@ sa_Trap(Mai_t *maip) {
             }
         }
 		(void)vs_rwunlock(&old_topology_lock);
+	/*
+	 * IBTA Volume 1, Release 1.4, Annex A18.4.2.1: Virtualization Traps.
+	 * These MUST be handled here, before the ">= MAD_SMT_BAD_MKEY" branch
+	 * below: 1144/1146/1257/1258 are all >= 256 and would otherwise fall
+	 * into that branch and be mislogged as "BAD MKEY/PKEY/QKEY".
+	 */
+	} else if (notice.Attributes.Generic.TrapNumber == STL_TRAP_VPORT_STATE_CHANGE) {
+		/*
+		 * Trap 1146 (Urgent, coalesced) carries no VPort-identifying data
+		 * details (A18.4.2.1.2) -- the only correct reaction is a full
+		 * resweep, which already re-Gets VPortState/VPortInfo/VNodeInfo/
+		 * VNodeDescription for every VPort on every node
+		 * (_get_discovery_vport_attributes(), sm_discovery.c). The sticky
+		 * VirtualizationInfo.PortStateChange bit that caused this trap is
+		 * cleared with a real SubnSet(VirtualizationInfo) issued from the
+		 * discovery sweep itself (sm_discovery.c, alongside the existing
+		 * VirtualizationEnable Set) -- not here, since sa_Trap() runs on
+		 * the async thread and must not issue SMPs that would race
+		 * discovery.
+		 */
+		uint8_t vlog = 0, vsuppressed = 0;
+
+		if (!sa_VPortTrapSourceValid(maip, notice.IssuerLID, &vlog, &vsuppressed)) {
+			sa_VPortTrapRejected("VPORT STATE CHANGE", maip, notice.IssuerLID, tid);
+		} else {
+			if (vlog) {
+				sm_get_lid_info(desc, notice.IssuerLID);
+				IB_LOG_INFINI_INFO_FMT("sa_Trap",
+					"Received a VPORT STATE CHANGE trap from %s, TID="FMT_U64, desc, tid);
+				if (vsuppressed)
+					IB_LOG_INFINI_INFO_FMT("sa_Trap",
+						"Received %d other traps from above port since last reported",
+						vsuppressed);
+			}
+			/* The sticky smFabricDiscoveryNeeded flag and the trap hold-down
+			 * still coalesce these into one sweep per hold-down interval. */
+			sm_discovery_needed("VPort State Change Trap", notice.IssuerLID);
+		}
+
+	} else if (notice.Attributes.Generic.TrapNumber == STL_TRAP_VPORT_LOCAL_CHANGE) {
+		/*
+		 * Trap 1144 (Informational, coalesced) carries change-detail bits
+		 * for VPort0's local properties (A18.4.2.1.1, Table 633), but no
+		 * VPort index -- coalescing across up to ~1000 VPorts per host
+		 * means the FM cannot tell which VPort changed, so a resweep is
+		 * the only correct reaction (mirrors the OtherLocalChanges branch
+		 * of the physical MAD_SMT_CAPABILITYMASK_CHANGE handler above).
+		 */
+		STL_TRAP_VPORT_LOCAL_CHANGE_DATA vlcTrap;
+		uint8_t vlog = 0, vsuppressed = 0;
+
+		if (!sa_VPortTrapSourceValid(maip, notice.IssuerLID, &vlog, &vsuppressed)) {
+			sa_VPortTrapRejected("VPORT LOCAL CHANGE", maip, notice.IssuerLID, tid);
+		} else {
+			BSWAPCOPY_STL_TRAP_VPORT_LOCAL_CHANGE_DATA(
+				(STL_TRAP_VPORT_LOCAL_CHANGE_DATA *)notice.Data, &vlcTrap);
+			if (vlog) {
+				sm_get_lid_info(desc, notice.IssuerLID);
+				IB_LOG_INFINI_INFO_FMT("sa_Trap",
+					"Received a VPORT LOCAL CHANGE trap from %s (VPort0 LID 0x%.8X), TID="FMT_U64,
+					desc, vlcTrap.Lid, tid);
+				if (vlcTrap.u1.s.CapabilityMaskChange)
+					IB_LOG_INFINI_INFO_FMT("sa_Trap", "VPortLocalChange: VPortInfo:CapabilityMask changed");
+				if (vlcTrap.u1.s.OtherLocalChanges)
+					IB_LOG_INFINI_INFO_FMT("sa_Trap", "VPortLocalChange: OtherLocalChanges");
+				if (vlcTrap.u2.s.HierarchyInfoChange)
+					IB_LOG_INFINI_INFO_FMT("sa_Trap", "VPortLocalChange: HierarchyInfo changed");
+				if (vlcTrap.u2.s.SMPriorityChange)
+					IB_LOG_INFINI_INFO_FMT("sa_Trap", "VPortLocalChange: SMPriority changed");
+				if (vlcTrap.u2.s.SystemImageGUIDChange)
+					IB_LOG_INFINI_INFO_FMT("sa_Trap", "VPortLocalChange: VNodeInfo:SystemImageGUID changed");
+				if (vlcTrap.u2.s.VNodeDescriptionChange)
+					IB_LOG_INFINI_INFO_FMT("sa_Trap", "VPortLocalChange: VNodeDescription changed");
+				if (vsuppressed)
+					IB_LOG_INFINI_INFO_FMT("sa_Trap",
+						"Received %d other traps from above port since last reported",
+						vsuppressed);
+			}
+			sm_discovery_needed("VPort Local Change trap", notice.IssuerLID);
+		}
+
+	} else if (notice.Attributes.Generic.TrapNumber == STL_TRAP_VPORT_P_KEY_VIOLATION ||
+			notice.Attributes.Generic.TrapNumber == STL_TRAP_VPORT_Q_KEY_VIOLATION) {
+		/*
+		 * Traps 1257/1258 (Security, NOT coalesced, A18.4.2.1.3/.4) are
+		 * pure security-event logging: they don't affect topology or
+		 * configuration, so no resweep is triggered. Unlike the physical
+		 * BAD_PKEY/BAD_QKEY branch below, these always carry a VPortIndex
+		 * (Table 634) identifying the offending VPort.
+		 */
+		STL_TRAP_VPORT_BAD_KEY_DATA vkeyTrap;
+		const char *name = (notice.Attributes.Generic.TrapNumber == STL_TRAP_VPORT_P_KEY_VIOLATION) ?
+			"VPORT BAD PKEY" : "VPORT BAD QKEY";
+		uint8_t log = 0;
+
+		BSWAPCOPY_STL_TRAP_VPORT_BAD_KEY_DATA(
+			(STL_TRAP_VPORT_BAD_KEY_DATA *)notice.Data, &vkeyTrap);
+
+		(void)vs_wrlock(&old_topology_lock);
+		portp = sm_find_node_and_port_lid(&old_topology, notice.IssuerLID, &nodep);
+		if (nodep && sm_valid_port(portp)) {
+			smCsmFormatNodeId(&csmNodeId, (uint8_t*)sm_nodeDescString(nodep), portp->index,
+				sm_GetLogPortName(portp), portp->portData->guid);
+
+			log = sa_TrapNeedsLogging(portp, &trap_count);
+			/* Never pass 1 here: a misbehaving VPort/VM must not be able
+			 * to auto-disable the shared physical port it rides on. */
+			(void)sa_updateTrapCountForPort(notice.IssuerLID, portp->index, 0);
+
+			if (log) {
+				smCsmLogMessage(CSM_SEV_NOTICE, CSM_COND_SECURITY_ERROR, &csmNodeId, NULL,
+					"Received a %s trap from LID 0x%.8X, VPortIndex %u, KEY= 0x%x (from LID= 0x%.8x to LID= 0x%.8x) on SL %d (QP1= %d,QP2 =%d) TID="FMT_U64,
+					name, notice.IssuerLID, vkeyTrap.VPortIndex, vkeyTrap.Key,
+					vkeyTrap.Lid1, vkeyTrap.Lid2, vkeyTrap.u.s.SL,
+					vkeyTrap.qp1.s.qp, vkeyTrap.qp2.s.qp, tid);
+				if (trap_count)
+					IB_LOG_INFINI_INFO_FMT("sa_Trap", "Received %d other traps from above port since last reported",
+						(trap_count));
+			}
+		} else {
+			smCsmLogMessage(CSM_SEV_NOTICE, CSM_COND_SECURITY_ERROR, NULL, NULL,
+				"Received a %s trap from LID 0x%.8X, VPortIndex %u, KEY= 0x%x (from LID= 0x%.8x to LID= 0x%.8x) on SL %d (QP1= %d,QP2 =%d) TID="FMT_U64,
+				name, notice.IssuerLID, vkeyTrap.VPortIndex, vkeyTrap.Key,
+				vkeyTrap.Lid1, vkeyTrap.Lid2, vkeyTrap.u.s.SL,
+				vkeyTrap.qp1.s.qp, vkeyTrap.qp2.s.qp, tid);
+		}
+		(void)vs_rwunlock(&old_topology_lock);
+
 	} else if (notice.Attributes.Generic.TrapNumber >= MAD_SMT_BAD_MKEY) {
 		uint8_t log = 0;
 		(void)vs_wrlock(&old_topology_lock);
 		portp = sm_find_node_and_port_lid(&old_topology, notice.IssuerLID, &nodep);
 		if (nodep && sm_valid_port(portp)) {
-			smCsmFormatNodeId(&csmNodeId, (uint8_t*)sm_nodeDescString(nodep), portp->index, portp->portData->guid);
+			smCsmFormatNodeId(&csmNodeId, (uint8_t*)sm_nodeDescString(nodep), portp->index, sm_GetLogPortName(portp),
+				portp->portData->guid);
 			if (nodep->nodeInfo.NodeType == NI_TYPE_CA) {
 				/* Updating and checking counts only for FIs as for switches the LID and portp will
 				 * correspond to switch port 0 and not the port that is raising the trap.
@@ -771,9 +1004,10 @@ sa_Trap(Mai_t *maip) {
 				                               &neighborPortp, &neighborExtPortp) == VSTATUS_OK) {
 
 				if (sa_TrapNeedsLogging(extPortp, &trap_count)) {
-					smCsmFormatNodeId(&csmNodeId, (uint8_t*)sm_nodeDescString(nodep), extPortp->index, portp->portData->guid);
+					smCsmFormatNodeId(&csmNodeId, (uint8_t*)sm_nodeDescString(nodep), extPortp->index, sm_GetLogPortName(extPortp),
+						portp->portData->guid);
 					smCsmFormatNodeId(&csmNeighborId, (uint8_t*)sm_nodeDescString(neighborNodep), neighborExtPortp->index,
-					                  neighborPortp->portData->guid);
+					                  sm_GetLogPortName(neighborExtPortp), neighborPortp->portData->guid);
 					smCsmLogMessage(CSM_SEV_NOTICE, CSM_COND_LINK_ERROR, &csmNodeId, &csmNeighborId, 
 					                "Received a %s trap from LID=0x%.8X TID="FMT_U64, name, notice.IssuerLID, tid);
 					if (trap_count) 
@@ -785,8 +1019,14 @@ sa_Trap(Mai_t *maip) {
 				if (nodep && sm_valid_port(portp)) {
 					extPortp = sm_get_port(nodep, notice.Data[4]);
 					if (sa_TrapNeedsLogging(extPortp, &trap_count)) {
+						/* NOTE: index (notice.Data[4]) and name (sm_GetLogPortName(extPortp))
+						 * are intentionally looked up separately here: extPortp may be NULL
+						 * if notice.Data[4] (remote/attacker-controlled trap payload) does
+						 * not resolve to a valid port on nodep, in which case
+						 * sm_GetLogPortName() safely returns "Unknown" while we still
+						 * report the raw index that was received. */
 						smCsmFormatNodeId(&csmNodeId, (uint8_t*)sm_nodeDescString(nodep), notice.Data[4],
-					    	              portp->portData->guid);
+					    	              sm_GetLogPortName(extPortp), portp->portData->guid);
 						smCsmLogMessage(CSM_SEV_NOTICE, CSM_COND_LINK_ERROR, &csmNodeId, NULL,
 					                	"Received a %s trap from LID=0x%.8X TID="FMT_U64,
 						                name, notice.IssuerLID, tid);
@@ -879,7 +1119,7 @@ static Status_t sa_Trap_Forward(SubscriberKeyp subsKeyp, STL_NOTICE * noticep) {
     // Convert the Notice to network byte order
     // 
 	// Note, we don't copy the GIDs till after we bswap the rest of the notice.
-    // This is becasue GIDs are stored in network byte order.
+    // This is because GIDs are stored in network byte order.
 	if (subsKeyp->ibMode) {
         IB_GID issuerGID;
         IB_NOTICE *np = (IB_NOTICE *)(sa_hdr+1);

@@ -1,6 +1,7 @@
 /* BEGIN_ICS_COPYRIGHT3 ****************************************
 
 Copyright (c) 2015-2020, Intel Corporation
+Copyright (c) 2021-2026, Cornelis Networks
 
 Redistribution and use in source and binary forms, with or without
 modification, are permitted provided that the following conditions are met:
@@ -10,7 +11,7 @@ modification, are permitted provided that the following conditions are met:
     * Redistributions in binary form must reproduce the above copyright
       notice, this list of conditions and the following disclaimer in the
       documentation and/or other materials provided with the distribution.
-    * Neither the name of Intel Corporation nor the names of its contributors
+    * Neither the name of Cornelis Networks nor the names of its contributors
       may be used to endorse or promote products derived from this software
       without specific prior written permission.
 
@@ -143,6 +144,7 @@ GetBytesFromMtu(uint8 mtu)
 	switch (mtu)
 	{
 		default:
+		case STL_MTU_0:
 			return 0;
 		case IB_MTU_256:
 			return 256;
@@ -166,6 +168,8 @@ GetBytesFromMtu(uint8 mtu)
 static __inline uint8
 GetMtuFromBytes(uint16 bytes)
 {
+	if (! bytes)
+		return STL_MTU_0;
 	if (bytes <= 256)
 		return IB_MTU_256;
 	else if (bytes <= 512)
@@ -305,6 +309,8 @@ IbStaticRateToMbps(IB_STATIC_RATE rate)
 			return 168750;
 		case IB_STATIC_RATE_300G:
 			return 309375;
+		case IB_STATIC_RATE_400G:
+			return 412500;
 	}
 }
 
@@ -1279,9 +1285,9 @@ WildcardCompareU64(uint64 v1, uint64 v2)
  * A MC Gid with the lower 56 bits all 0, will match any MC gid
  * A SubnetPrefix of 0 will match any top 64 bits of a non-MC gid
  * A InterfaceID of 0 will match any low 64 bits of a non-MC gid
- * Coallating order:
+ * Collating order:
  *  non-MC Subnet Prefix (0 is wildcard and comes first)
- *  non-MC Interface ID (0 is wilcard and comes first)
+ *  non-MC Interface ID (0 is wildcard and comes first)
  * 	MC wildcard
  * 	MC by value of low 56 bits (0 is wildcard and comes first)
  */

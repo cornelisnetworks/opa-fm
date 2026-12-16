@@ -1,6 +1,7 @@
 /* BEGIN_ICS_COPYRIGHT7 ****************************************
 
 Copyright (c) 2015-2020, Intel Corporation
+Copyright (c) 2021-2026, Cornelis Networks
 
 Redistribution and use in source and binary forms, with or without
 modification, are permitted provided that the following conditions are met:
@@ -10,7 +11,7 @@ modification, are permitted provided that the following conditions are met:
     * Redistributions in binary form must reproduce the above copyright
       notice, this list of conditions and the following disclaimer in the
       documentation and/or other materials provided with the distribution.
-    * Neither the name of Intel Corporation nor the names of its contributors
+    * Neither the name of Cornelis Networks nor the names of its contributors
       may be used to endorse or promote products derived from this software
       without specific prior written permission.
 
@@ -166,7 +167,7 @@ state_event_mad(Mai_t *maip) {
     Port_t      *portp=NULL;
     char        nodescription[64]={0};
     int         identified=0;
-	boolean		uptodate = 0;
+	boolean		upToDate = 0;
 	SmRecp      smrecp = NULL;
 
 	IB_ENTER(__func__, maip, 0, 0, 0);
@@ -215,7 +216,7 @@ state_event_mad(Mai_t *maip) {
             /* see if it's time to do a full sync of this SM */
             dbsyncCheckStat = sm_dbsync_fullSyncCheck(portguid);
             /* get it's current dbsync state */
-			uptodate = sm_dbsync_isUpToDate(portguid, NULL);
+			upToDate = sm_dbsync_isUpToDate(portguid, NULL);
         }
     }
 
@@ -297,7 +298,7 @@ state_event_mad(Mai_t *maip) {
 
             if ((sm_smInfo.u.s.Priority < theirSmInfo.u.s.Priority) ||
                 (sm_smInfo.u.s.Priority == theirSmInfo.u.s.Priority && sm_smInfo.PortGUID > theirSmInfo.PortGUID)) {
-                if (uptodate) {
+                if (upToDate) {
 					(void)vs_lock(&handover_sent_lock);
 					/* clear flags if a handover has been sent*/		
 					if (handover_sent) {
@@ -727,7 +728,8 @@ sm_check_Master() {
 	STL_SM_INFO	theirSmInfo;
 	STL_PORT_INFO	portInfo;
 	uint8_t		path[64];
-	SmpAddr_t addr;
+	SmpAddr_t	addr;
+	Port_t 		*dstportp;
 
     static  uint32_t fsmCheckMasterFailed=0; // count of fails to check master
     static  uint32_t fsmMultMaxFail = 1; // multiplier for sm_config.master_ping_max_fail
@@ -737,7 +739,7 @@ sm_check_Master() {
     (void)memset((void *)path, 0, 64);
 	SMP_ADDR_SET_DR(&addr,path);
 
-    if ((status = SM_Get_PortInfo(fd_sminfo, 1<<24, &addr, &portInfo)) != VSTATUS_OK) {
+    if ((status = SM_Get_PortInfo(fd_sminfo, (1<<24 | sm_config.port), &addr, &portInfo)) != VSTATUS_OK) {
         IB_LOG_ERRORRC("failed to get master SM Lid from my PortInfo, rc:", status);
         // having a local problem
         // reset count, must be healthy before we can consider becoming master
@@ -782,18 +784,22 @@ sm_check_Master() {
         goto stay_standby; // not yet at threshold
     }
 
-    SMP_ADDR_SET_LR(&addr,portInfo.LID, portInfo.MasterSMLID);
-    if ((status = SM_Get_SMInfo(fd_sminfo, 0, &addr, &theirSmInfo)) != VSTATUS_OK) {
-        if (++fsmCheckMasterFailed >= fsmMultMaxFail * sm_config.master_ping_max_fail) {
-            IB_LOG_WARNX("Switching to DISCOVERY state; Failed to get SmInfo from master SM at LID:", portInfo.MasterSMLID);
-            goto discovering;
-        } else {
-            IB_LOG_INFINI_INFO_FMT(__func__,
-                   "failed to get SmInfo from master SM at LID[0x%X], retry count=%d",
-                   portInfo.MasterSMLID, fsmCheckMasterFailed);
-            goto stay_standby; // not yet at threshold
-        }
-    }
+	// Standby SM only has access to the LID of the Master SM.
+	smp_addr_set_stl_lr(sm_topop, portInfo.LID, portInfo.MasterSMLID, NULL, &addr);
+
+	status = SM_Get_SMInfo(fd_sminfo, 0, &addr, &theirSmInfo);
+
+	if (status != VSTATUS_OK) {
+		if (++fsmCheckMasterFailed >= fsmMultMaxFail * sm_config.master_ping_max_fail) {
+			IB_LOG_WARNX("Switching to DISCOVERY state; Failed to get SmInfo from master SM at LID:", portInfo.MasterSMLID);
+			goto discovering;
+		} else {
+			IB_LOG_INFINI_INFO_FMT(__func__,
+				   "failed to get SmInfo from master SM at LID[0x%X], retry count=%d",
+				   portInfo.MasterSMLID, fsmCheckMasterFailed);
+			goto stay_standby; // not yet at threshold
+		}
+	}
 
     sm_saw_another_sm = TRUE;
 

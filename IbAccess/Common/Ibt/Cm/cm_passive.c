@@ -1,6 +1,7 @@
 /* BEGIN_ICS_COPYRIGHT4 ****************************************
 
 Copyright (c) 2015, Intel Corporation
+Copyright (c) 2021-2026, Cornelis Networks
 
 Redistribution and use in source and binary forms, with or without
 modification, are permitted provided that the following conditions are met:
@@ -10,7 +11,7 @@ modification, are permitted provided that the following conditions are met:
     * Redistributions in binary form must reproduce the above copyright
       notice, this list of conditions and the following disclaimer in the
      documentation and/or other materials provided with the distribution.
-    * Neither the name of Intel Corporation nor the names of its contributors
+    * Neither the name of Cornelis Networks nor the names of its contributors
       may be used to endorse or promote products derived from this software
       without specific prior written permission.
 
@@ -351,7 +352,7 @@ GetPendingCEP(
 		BitClear(pCEPEntry->EventFlags, USRE_WAIT);
 		*/
 
-		// Make sure we havent timed-out or receive a reject
+		// Make sure we haven't timed-out or receive a reject
 		switch (pCEPEntry->State)
 		{
 		case CMS_REQ_RCVD:
@@ -460,7 +461,7 @@ ProcessRequestP(
 		Info->ReplyInfo.Info.Reply.EndToEndFlowControl = TRUE;
 		Info->ReplyInfo.Info.Reply.RnRRetryCount =
 									pCEPEntry->LocalRnrRetryCount; // 1st guess
-		// caller must set approprite RnrRetryCount, this is just
+		// caller must set appropriate RnrRetryCount, this is just
 		// a wild guess, caller can set higher or lower
 	}
 
@@ -579,7 +580,7 @@ AcceptP_Async(
 			goto unlock;
 		}
 	} else {
-		// Save the relevent user reply info to this object
+		// Save the relevant user reply info to this object
 		pCEPEntry->LocalEndPoint.QPN = pSendConnInfo->Info.Reply.QPN;
 		pCEPEntry->LocalEndPoint.EECN = pSendConnInfo->Info.Reply.EECN;
 		if (! CM_MapTryInsert(&gCM->LocalEndPointMap, (uintn)pCEPEntry,

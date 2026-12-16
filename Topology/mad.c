@@ -1,6 +1,7 @@
 /* BEGIN_ICS_COPYRIGHT7 ****************************************
 
 Copyright (c) 2015-2020, Intel Corporation
+Copyright (c) 2021-2026, Cornelis Networks
 
 Redistribution and use in source and binary forms, with or without
 modification, are permitted provided that the following conditions are met:
@@ -10,7 +11,7 @@ modification, are permitted provided that the following conditions are met:
     * Redistributions in binary form must reproduce the above copyright
       notice, this list of conditions and the following disclaimer in the
       documentation and/or other materials provided with the distribution.
-    * Neither the name of Intel Corporation nor the names of its contributors
+    * Neither the name of Cornelis Networks nor the names of its contributors
       may be used to endorse or promote products derived from this software
       without specific prior written permission.
 
@@ -424,7 +425,19 @@ static FSTATUS stl_sma_send_recv_mad(struct omgt_port *port,
 
 	if (smp.common.u.DR.s.Status != MAD_STATUS_SUCCESS) {
 		DBGPRINT("SMA response with bad status: 0x%x\n", smp.common.u.DR.s.Status);
-		fstatus = FERROR;
+		switch (attr) {
+		case STL_MCLASS_ATTRIB_ID_HFI_CONGESTION_CONTROL_EXCHANGE:
+			// Attribute not supported by the port.
+			if (smp.common.u.DR.s.Status == MAD_STATUS_UNSUPPORTED_METHOD_ATTRIB)
+				fstatus = FUNAVAILABLE;
+			break;
+
+		default:
+			// Attribute supported by the port.  The failure occurred for
+			// some other reason.
+			fstatus = FERROR;
+			break;
+		}
 	} else {
 		memcpy(buffer, stl_get_smp_data(&smp), bufferLength);
 	}
@@ -461,6 +474,32 @@ FSTATUS SmaGetNodeDesc(struct omgt_port *port,
 	if (fstatus == FSUCCESS) {
 		BSWAP_STL_NODE_DESCRIPTION((STL_NODE_DESCRIPTION*)buffer);
 		memcpy(pNodeDesc, buffer, bufferLength);
+	}
+	return fstatus;
+}
+
+FSTATUS SmaGetPortTelemExch(struct omgt_port *port,
+					   STL_LID dlid, 
+					   STL_LID slid,
+					   uint8_t* path,
+					   uint8_t portNum, 
+					   uint8_t smConfigStarted,
+					   STL_SWITCH_TELEMETRY_EXCHANGE *pTelemE)
+{
+	FSTATUS fstatus;
+	uint32 amod = 0x1 << 24;
+	uint32_t bufferLength = sizeof(STL_SWITCH_TELEMETRY_EXCHANGE);
+	uint8_t buffer[bufferLength];
+	memset(buffer, 0, bufferLength);
+	STL_SWITCH_TELEMETRY_EXCHANGE* buf = (STL_SWITCH_TELEMETRY_EXCHANGE*)buffer;
+	StlAddPortToPortMask(buf->PortSelectMask, portNum);
+	BSWAP_STL_SWITCH_TELEMETRY_EXCHANGE(buf, 1);
+
+	fstatus = stl_sma_send_recv_mad(port, dlid, slid, path, MMTHD_GET, STL_MCLASS_ATTRIB_ID_SWITCH_TELEMETRY_EXCHANGE, amod, buffer, bufferLength);
+
+	if (fstatus == FSUCCESS) {
+		BSWAP_STL_SWITCH_TELEMETRY_EXCHANGE((STL_SWITCH_TELEMETRY_EXCHANGE*)buffer, 1);
+		memcpy(pTelemE, buffer, bufferLength);
 	}
 	return fstatus;
 }
@@ -694,6 +733,55 @@ FSTATUS SmaGetVLArbTable(struct omgt_port *port,
 	return fstatus;
 }
 
+/**
+ * Get the BWArb Table from the requested LID/path Retry as 
+ * needed if unable to send or don't get a response 
+ *
+ * @param port The omgt_port to communicate with the fabric
+ * @param dlid Destination LID to send packet to
+ * @param slid Source LID of mixed LRDR packet. Path describes hops after reaching this LID
+ * @param path Directed route path to destination
+ * @param portNum Port number for desired port information
+ * @param part Which part of the BWArb table to retrieve
+ * @param internal Get internal tables on switches
+ * @param pBWArb Pointer to allocated space to store the 
+ *  				  returned BWArb Table information
+ * @return FSTATUS return code
+ */
+FSTATUS SmaGetBWArb(struct omgt_port *port,
+					STL_LID dlid,
+					STL_LID slid,
+					uint8_t* path, 
+					uint8_t portNum, 
+					uint8_t part, 
+					uint8_t internal,
+					STL_BW_ARB_TABLE *pBWArb)
+{
+	FSTATUS fstatus;
+	uint32 attrmod = (1<<24) | (part<<16) | ((internal?1:0)<<9);
+	char attributeName[64];
+	STL_PORTMASK portMask[4] = {0};
+	uint32_t bufferLength = sizeof(STL_BW_ARB);
+	uint8_t buffer[bufferLength];
+	memset(buffer, 0, bufferLength);
+
+	snprintf(attributeName, sizeof(attributeName), "Get(BWArb %u %u)", part, portNum);
+	debugLogSmaRequest(attributeName, path, dlid, slid);
+
+	if (!internal) {
+		StlAddPortToPortMask(portMask, portNum);
+		BSWAP_STL_PORT_SELECTMASK(portMask);
+		memcpy(buffer, portMask, STL_PORT_SELECTMASK_SIZE);
+	}
+
+	fstatus = stl_sma_send_recv_mad(port, dlid, slid, path, MMTHD_GET, STL_MCLASS_ATTRIB_ID_BW_ARBITRATION, attrmod, buffer, bufferLength);
+
+	if (fstatus == FSUCCESS) {
+		BSWAP_STL_BW_ARB((STL_BW_ARB *)buffer, part);
+		memcpy(pBWArb, buffer+STL_PORT_SELECTMASK_SIZE, sizeof(STL_BW_ARB_TABLE));
+	}
+	return fstatus;
+}
 
 /**
  * Get the SLSC Mapping Table from the requested LID/path
@@ -839,6 +927,46 @@ FSTATUS SmaGetSCVLMappingTable(struct omgt_port *port,
 	if (fstatus == FSUCCESS) {
 		BSWAP_STL_SCVLMAP((STL_SCVLMAP*)buffer);
 		memcpy(pSCVLMap, buffer, bufferLength);
+	}
+	return fstatus;  
+}
+
+/**
+ * Get the SitSCVLt Mapping Table from the requested LID/path
+ * Retry as needed if unable to send or don't get a response
+ *
+ * @param port The omgt_port to communicate with the fabric
+ * @param dlid Destination LID to send packet to
+ * @param slid Source LID of mixed LRDR packet. Path describes hops after reaching this LID
+ * @param path Directed route path to destination
+ * @param portNum Port number for desired port information
+ * @param pSitSCVLtMap Pointer to allocated space to store the returned SCVL Mapping Table
+ * @param attr SMP Attribute value - used to select between different SCVL Mapping Tables
+ * @return FSTATUS return code
+ */
+FSTATUS SmaGetSitSCVLtMappingTable(struct omgt_port *port,
+							   STL_LID dlid, 
+							   STL_LID slid,
+							   uint8_t* path,
+							   uint8_t port_num,
+							   STL_SIT_SCVLTMAP *pSitSCVLtMap,
+							   uint16_t attr)
+{
+	FSTATUS fstatus;
+	uint32 attrmod = (1<<24) | port_num;
+	char attributeName[64];
+	uint32_t bufferLength = sizeof(STL_SIT_SCVLTMAP);
+	uint8_t buffer[bufferLength];
+	memset(buffer, 0, bufferLength);
+
+	snprintf(attributeName, sizeof(attributeName), "Get(SitSCVLtMap %u)", port_num);
+	debugLogSmaRequest(attributeName, path, dlid, slid);
+
+	fstatus = stl_sma_send_recv_mad(port, dlid, slid, path, MMTHD_GET, attr, attrmod, buffer, bufferLength);
+
+	if (fstatus == FSUCCESS) {
+		BSWAP_STL_SIT_SCVLTMAP((STL_SIT_SCVLTMAP*)buffer);
+		memcpy(pSitSCVLtMap, buffer, bufferLength);
 	}
 	return fstatus;  
 }
@@ -1057,6 +1185,229 @@ FSTATUS SmaGetPortGroupFDBTable(struct omgt_port *port,
 }
 
 
+/**
+ * Get the Hierarchical Forwarding Table from the requested LID/path
+ * Retry as needed if unable to send or don't get a response
+ *
+ * @param port The omgt_port to communicate with the fabric
+ * @param dlid Destination LID to send packet to
+ * @param slid Source LID of mixed LRDR packet. Path describes hops after reaching this LID
+ * @param path Directed route path to destination
+ * @param portNum Specific port to get information
+ * @param table Hierarchical FDB table number
+ * @param block Starting block value
+ * @param numBlocks Number of blocks in table
+ * @param pFDB Pointer to allocated space to store the returned Hierarchical Forwarding Table
+ * @return FSTATUS return code
+*/
+FSTATUS SmaGetHierarchicalFDBTable(struct omgt_port *port,
+				STL_LID dlid,
+				STL_LID slid,
+				uint8_t* path,
+				uint8_t portNum,
+				uint8_t table,
+				uint16_t block,
+				uint16_t numBlocks,
+				STL_HIERARCHICAL_FORWARDING_TABLE *pFDB)
+{
+	FSTATUS fstatus;
+	char attributeName[64];
+	STL_PORTMASK portMask[4] = {0};
+	numBlocks = MIN(STL_NUM_HFT_BLOCKS_PER_DRSMP, numBlocks);
+	uint32_t attrmod = (numBlocks << 24) | (table << 20) | block;
+	uint32_t bufferLength = STL_PORT_SELECTMASK_SIZE*2+(sizeof(STL_HFT_BLK)*numBlocks);
+	uint8_t buffer[bufferLength];
+	memset(buffer, 0, bufferLength);
+
+	snprintf(attributeName, sizeof(attributeName), "Get(HierFDB %u %u %u %u)", portNum, table, block, numBlocks);
+	debugLogSmaRequest(attributeName, path, dlid, slid);
+
+	StlAddPortToPortMask(portMask, portNum);
+	BSWAP_STL_PORT_SELECTMASK(portMask);
+	memcpy(buffer, portMask, STL_PORT_SELECTMASK_SIZE);
+
+	fstatus = stl_sma_send_recv_mad(port, dlid, slid, path, MMTHD_GET, STL_MCLASS_ATTRIB_ID_HIERARCHICAL_FWD_TABLE,
+						attrmod, buffer, bufferLength);
+	if (fstatus == FSUCCESS){
+		BSWAP_STL_HIERARCHICAL_FORWARDING_TABLE((STL_HIERARCHICAL_FORWARDING_TABLE *)buffer, numBlocks);
+		memcpy(pFDB, buffer, bufferLength);
+	}
+	return fstatus;
+}
+
+/**
+ * Get the Hierarchical Table Control from the requested LID/path
+ * Retry as needed if unable to send or don't get a response
+ *
+ * @param port The omgt_port to communicate with the fabric
+ * @param dlid Destination LID to send packet to
+ * @param slid Source LID of mixed LRDR packet. Path describes hops after reaching this LID
+ * @param path Directed route path to destination
+ * @param portNum Specific port to get information
+ * @param table Hierarchical FDB table number
+ * @param pHft Pointer to allocated space to store the returned Hierarchical Table Control
+ * @return FSTATUS return code
+*/
+FSTATUS SmaGetHierarchicalTableControl(struct omgt_port *port,
+				STL_LID dlid,
+				STL_LID slid,
+				uint8_t* path,
+				uint8_t portNum,
+				uint8_t table,
+				STL_HIERARCHICAL_TABLE_CONTROL *pHft)
+{
+	FSTATUS fstatus;
+	char attributeName[64];
+	STL_PORTMASK portMask[4] = {0};
+	uint32_t attrmod = (1 << 24) | (table << 20);
+	uint32_t bufferLength = sizeof(STL_HIERARCHICAL_TABLE_CONTROL);
+	uint8_t buffer[bufferLength];
+	memset(buffer, 0, bufferLength);
+
+	snprintf(attributeName, sizeof(attributeName), "Get(HierTableControl %u %u)", portNum, table);
+	debugLogSmaRequest(attributeName, path, dlid, slid);
+
+	memset(portMask, 0, STL_PORT_SELECTMASK_SIZE);
+	StlAddPortToPortMask(portMask, portNum);
+	BSWAP_STL_PORT_SELECTMASK(portMask);
+	memcpy(buffer, portMask, STL_PORT_SELECTMASK_SIZE);
+
+	fstatus = stl_sma_send_recv_mad(port, dlid, slid, path, MMTHD_GET, STL_MCLASS_ATTRIB_ID_HIER_TBL_CONTROL,
+						attrmod, buffer, bufferLength);
+
+	if (fstatus == FSUCCESS) {
+		BSWAP_STL_HIERARCHICAL_TABLE_CONTROL((STL_HIERARCHICAL_TABLE_CONTROL*)buffer);
+		memcpy(pHft, buffer, bufferLength);
+	}
+	return fstatus;
+}
+
+/**
+ * Get the Hierarchical Control from the requested LID/path
+ * Retry as needed if unable to send or don't get a response
+ *
+ * @param port The omgt_port to communicate with the fabric
+ * @param dlid Destination LID to send packet to
+ * @param slid Source LID of mixed LRDR packet. Path describes hops after reaching this LID
+ * @param path Directed route path to destination
+ * @param pHft Pointer to allocated space to store the returned Hierarchical Control
+ * @return FSTATUS return code
+ */
+FSTATUS SmaGetHierarchicalControl(struct omgt_port *port,
+				STL_LID dlid,
+				STL_LID slid,
+				uint8_t* path,
+				STL_HIERARCHICAL_CONTROL *pHft)
+{
+	FSTATUS fstatus;
+	char attributeName[64];
+	uint32_t attrmod = 0;
+	uint32_t bufferLength = sizeof(STL_HIERARCHICAL_CONTROL);
+	uint8_t buffer[bufferLength];
+	memset(buffer, 0, bufferLength);
+
+	snprintf(attributeName, sizeof(attributeName), "Get(HierControl)");
+	debugLogSmaRequest(attributeName, path, dlid, slid);
+
+	fstatus = stl_sma_send_recv_mad(port, dlid, slid, path, MMTHD_GET, STL_MCLASS_ATTRIB_ID_HIER_CONTROL,
+						attrmod, buffer, bufferLength);
+
+	if (fstatus == FSUCCESS) {
+		BSWAP_STL_HIERARCHICAL_CONTROL((STL_HIERARCHICAL_CONTROL*)buffer);
+		memcpy(pHft, buffer, bufferLength);
+	}
+	return fstatus;
+}
+
+/**
+ * Get the Hierarchical Table Select from the requested LID/path
+ * Retry as needed if unable to send or don't get a response
+ *
+ * @param port The omgt_port to communicate with the fabric
+ * @param dlid Destination LID to send packet to
+ * @param slid Source LID of mixed LRDR packet. Path describes hops after reaching this LID
+ * @param path Directed route path to destination
+ * @param block Starting block value
+ * @param numEntries Number of blocks in table
+ * @param pHft Pointer to allocated space to store the returned Hierarchical Table Select
+ * @return FSTATUS return code
+ */
+FSTATUS SmaGetHierarchicalTableSelect(struct omgt_port *port,
+				STL_LID dlid,
+				STL_LID slid,
+				uint8_t* path,
+				uint16_t block,
+				uint16_t numEntries,
+				STL_HIERARCHICAL_TABLE_SELECT *pHft)
+{
+	FSTATUS fstatus;
+	char attributeName[64];
+	uint32_t attrmod = (numEntries << 24) | block;
+	uint32_t bufferLength = sizeof(STL_HFT_SELECT)*numEntries;
+	uint8_t buffer[bufferLength];
+	memset(buffer, 0, bufferLength);
+
+	snprintf(attributeName, sizeof(attributeName), "Get(HierTableSelect %u %u)", block, numEntries);
+	debugLogSmaRequest(attributeName, path, dlid, slid);
+
+	fstatus = stl_sma_send_recv_mad(port, dlid, slid, path, MMTHD_GET, STL_MCLASS_ATTRIB_ID_HIER_TBL_SELECT,
+						attrmod, buffer, bufferLength);
+
+	if (fstatus == FSUCCESS) {
+		BSWAP_STL_HIERARCHICAL_TABLE_SELECT((STL_HIERARCHICAL_TABLE_SELECT*)buffer, numEntries);
+		memcpy(pHft, buffer, bufferLength);
+	}
+	return fstatus;
+}
+
+/**
+ * Get the Hierarchical Override from the requested LID/path
+ * Retry as needed if unable to send or don't get a response
+ *
+ * @param port The omgt_port to communicate with the fabric
+ * @param dlid Destination LID to send packet to
+ * @param slid Source LID of mixed LRDR packet. Path describes hops after reaching this LID
+ * @param path Directed route path to destination
+ * @param portNum Specific port to get information
+ * @param entry Starting entry value
+ * @param numEntries Number of entries in table
+ * @param pHft Pointer to allocated space to store the returned Hierarchical Override
+ * @return FSTATUS return code
+ */
+FSTATUS SmaGetHierarchicalOverride(struct omgt_port *port,
+				STL_LID dlid,
+				STL_LID slid,
+				uint8_t* path,
+				uint8_t portNum,
+				uint16_t entry,
+				uint16_t numEntries,
+				STL_HIERARCHICAL_OVERRIDE *pHft)
+{
+	FSTATUS fstatus;
+	char attributeName[64];
+	STL_PORTMASK portMask[4] = {0};
+	uint32_t attrmod = (numEntries << 24) | entry;
+	uint32_t bufferLength = STL_PORT_SELECTMASK_SIZE*2+sizeof(STL_HFT_OVERRIDE)*numEntries;
+	uint8_t buffer[bufferLength];
+	memset(buffer, 0, bufferLength);
+
+	snprintf(attributeName, sizeof(attributeName), "Get(HierOverride %u %u %u)", portNum, entry, numEntries);
+	debugLogSmaRequest(attributeName, path, dlid, slid);
+
+	memset(portMask, 0, STL_PORT_SELECTMASK_SIZE);
+	StlAddPortToPortMask(portMask, portNum);
+	BSWAP_STL_PORT_SELECTMASK(portMask);
+	memcpy(buffer, portMask, STL_PORT_SELECTMASK_SIZE);
+
+	fstatus = stl_sma_send_recv_mad(port, dlid, slid, path, MMTHD_GET, STL_MCLASS_ATTRIB_ID_HIER_OVERRIDE,
+						attrmod, buffer, bufferLength);
+
+	if (fstatus == FSUCCESS) {
+		BSWAP_STL_HIERARCHICAL_OVERRIDE((STL_HIERARCHICAL_OVERRIDE*)buffer, numEntries);
+		memcpy(pHft, buffer, bufferLength);
+	}
+	return fstatus;
+}
 
 /**
  * Set the SwitchInfo of the requested LID/path
@@ -1220,6 +1571,56 @@ FSTATUS SmaSetVLArbTable(struct omgt_port *port,
 	return fstatus;
 }
 
+/**
+ * Set the BWArb Table of the requested LID/path Retry as needed
+ * if unable to send or don't get a response 
+ *
+ * @param port The omgt_port to communicate with the fabric
+ * @param dlid Destination LID to send packet to
+ * @param slid Source LID of mixed LRDR packet. Path describes hops after reaching this LID
+ * @param path Directed route path to destination
+ * @param numPorts Number of ports for desired port information
+ * @param part Which part of the BWArb table to write to
+ * @param internal Set subswitch internal BWArb table?
+ * @param allPorts Set all ports with block 0.
+ * @param pBWArb Pointer to BWArb table to set. Will be 
+ *  				 overwritten with response
+ * @return FSTATUS return code
+ */
+FSTATUS SmaSetBWArb(struct omgt_port *port,
+					STL_LID dlid,
+					STL_LID slid,
+					uint8_t* path, 
+					uint8_t numPorts, 
+					uint8_t part,
+					uint8_t internal,
+					uint8_t allPorts,
+					STL_BW_ARB *arb)
+{
+	FSTATUS fstatus;
+	uint32 attrmod = (numPorts<<24) | (part<<16) | ((internal&0x1)<<9) |
+		((allPorts&0x1)<<8);
+	char attributeName[64];
+	uint32_t bufferLength = sizeof(STL_BW_ARB);
+	uint8_t buffer[bufferLength];
+	memset(buffer, 0, bufferLength);
+
+	assert(numPorts == 1); // Multiple blocks not supported yet
+
+	snprintf(attributeName, sizeof(attributeName), "Set(BWArb %u %u)", part, numPorts);
+	debugLogSmaRequest(attributeName, path, dlid, slid);
+
+	memcpy(buffer, arb, bufferLength);
+	BSWAP_STL_BW_ARB((STL_BW_ARB *)buffer, part);
+
+	fstatus = stl_sma_send_recv_mad(port, dlid, slid, path, MMTHD_SET, STL_MCLASS_ATTRIB_ID_BW_ARBITRATION, attrmod, buffer, bufferLength);
+
+	if (fstatus == FSUCCESS) {
+		BSWAP_STL_BW_ARB((STL_BW_ARB *)buffer, part);
+		memcpy(arb, buffer, bufferLength);
+	}
+	return fstatus;
+}
 
 /**
  * Set the SLSC Mapping Table of the requested LID/path
@@ -1392,6 +1793,59 @@ FSTATUS SmaSetSCVLMappingTable(struct omgt_port *port,
 }
 
 /**
+ * Set the SITSCVLt Mapping Table of the requested LID/path
+ * Retry as needed if unable to send or don't get a response
+ *
+ * @param port The omgt_port to communicate with the fabric
+ * @param dlid Destination LID to send packet to
+ * @param slid Source LID of mixed LRDR packet. Path describes hops after reaching this LID
+ * @param path Directed route path to destination
+ * @param asyncUpdate Asynchronous update
+ * @param allPorts All ports starting at portNum
+ * @param portNum Port number for desired port information
+ * @param pSitSCVLtMap Pointer to SitSCVLt Mapping Table to set. Will be overwritten with response
+ * @param attr SMP Attribute value - used to select between different SCVL Mapping Tables
+ * @return FSTATUS return code
+ */
+FSTATUS SmaSetSitSCVLtMappingTable(struct omgt_port *port,
+							   STL_LID dlid, 
+							   STL_LID slid,
+							   uint8_t* path,
+							   boolean asyncUpdate,
+							   boolean allPorts,
+							   uint8_t portNum,
+							   STL_SIT_SCVLTMAP *pSitSCVLtMap,
+							   uint16_t attr)
+{
+	FSTATUS fstatus;
+	uint32 attrmod = (1<<24) | portNum;
+	char attributeName[64];
+	uint32_t bufferLength = sizeof(STL_SIT_SCVLTMAP);
+	uint8_t buffer[bufferLength];
+	memset(buffer, 0, bufferLength);
+
+	if (allPorts)
+		attrmod |= 1 << 8;
+
+	if (asyncUpdate)
+		attrmod |= 1 << 12;
+
+	snprintf(attributeName, sizeof(attributeName), "Set(SitSCVLtMap %u)", portNum);
+	debugLogSmaRequest(attributeName, path, dlid, slid);
+
+	memcpy(buffer, pSitSCVLtMap, bufferLength);
+	BSWAP_STL_SIT_SCVLTMAP((STL_SIT_SCVLTMAP*)buffer);
+
+	fstatus = stl_sma_send_recv_mad(port, dlid, slid, path, MMTHD_SET, attr, attrmod, buffer, bufferLength);
+
+	if (fstatus == FSUCCESS) {
+		BSWAP_STL_SIT_SCVLTMAP((STL_SIT_SCVLTMAP*)buffer);
+		memcpy(pSitSCVLtMap, buffer, bufferLength);
+	}
+	return fstatus;  
+}
+
+/**
  * Set the Buffer Control Table from the requested LID/path
  * Retry as needed if unable to send or don't get a response
  * pBCT must be large enough to hold all BufferControlTables
@@ -1546,6 +2000,223 @@ FSTATUS SmaSetMulticastFDBTable(struct omgt_port *port,
 }
 
 /**
+ * Set the Hierarchical Forwarding Table from the requested LID/path
+ * Retry as needed if unable to send or don't get a response
+ *
+ * @param port The omgt_port to communicate with the fabric
+ * @param dlid Destination LID to send packet to
+ * @param slid Source LID of mixed LRDR packet. Path describes hops after reaching this LID
+ * @param path Directed route path to destination
+ * @param table Hierarchical FDB table number
+ * @param block Starting block value
+ * @param numBlocks Number of blocks in table
+ * @param pFDB Pointer to Hierarchical Forwarding Table to set. Will be overwritten with response
+ * @return FSTATUS return code
+*/
+FSTATUS SmaSetHierarchicalFDBTable(struct omgt_port *port,
+				STL_LID dlid,
+				STL_LID slid,
+				uint8_t* path,
+				uint8_t table,
+				uint8_t entrySize,
+				uint16_t block,
+				uint16_t numBlocks,
+				STL_HIERARCHICAL_FORWARDING_TABLE *pFDB)
+{
+	FSTATUS fstatus;
+	char attributeName[64];
+	numBlocks = MIN(STL_NUM_HFT_BLOCKS_PER_DRSMP, numBlocks);
+	uint32_t attrmod = (numBlocks << 24) | (table << 20) | block;
+	uint32_t bufferLength = STL_PORT_SELECTMASK_SIZE*2+(sizeof(STL_HFT_BLK)*numBlocks);
+	uint8_t buffer[bufferLength];
+	memset(buffer, 0, bufferLength);
+
+	snprintf(attributeName, sizeof(attributeName), "Set(HierFDB %u %u %u)", table, block, numBlocks);
+	debugLogSmaRequest(attributeName, path, dlid, slid);
+
+	memcpy(buffer, pFDB, bufferLength);
+	BSWAP_STL_HIERARCHICAL_FORWARDING_TABLE((STL_HIERARCHICAL_FORWARDING_TABLE *)buffer, numBlocks);
+
+	fstatus = stl_sma_send_recv_mad(port, dlid, slid, path, MMTHD_SET, STL_MCLASS_ATTRIB_ID_HIERARCHICAL_FWD_TABLE,
+						attrmod, buffer, bufferLength);
+	if (fstatus == FSUCCESS){
+		BSWAP_STL_HIERARCHICAL_FORWARDING_TABLE((STL_HIERARCHICAL_FORWARDING_TABLE *)buffer, numBlocks);
+		memcpy(pFDB, buffer, bufferLength);
+	}
+	return fstatus;
+}
+
+/**
+ * Set the Hierarchical Table Control from the requested LID/path
+ * Retry as needed if unable to send or don't get a response
+ *
+ * @param port The omgt_port to communicate with the fabric
+ * @param dlid Destination LID to send packet to
+ * @param slid Source LID of mixed LRDR packet. Path describes hops after reaching this LID
+ * @param path Directed route path to destination
+ * @param table Hierarchical FDB table number
+ * @param pHft Pointer to Hierarchical Table Control to set. Will be overwritten with response
+ * @return FSTATUS return code
+*/
+FSTATUS SmaSetHierarchicalTableControl(struct omgt_port *port,
+				STL_LID dlid,
+				STL_LID slid,
+				uint8_t* path,
+				uint8_t table,
+				STL_HIERARCHICAL_TABLE_CONTROL *pHft)
+{
+	FSTATUS fstatus;
+	char attributeName[64];
+	uint32_t attrmod = (1 << 24) | (table << 20);
+	uint32_t bufferLength = sizeof(STL_HIERARCHICAL_TABLE_CONTROL);
+	uint8_t buffer[bufferLength];
+	memset(buffer, 0, bufferLength);
+
+	snprintf(attributeName, sizeof(attributeName), "Set(HierTableControl %u)", table);
+	debugLogSmaRequest(attributeName, path, dlid, slid);
+
+	memcpy(buffer, pHft, bufferLength);
+	BSWAP_STL_HIERARCHICAL_TABLE_CONTROL((STL_HIERARCHICAL_TABLE_CONTROL *)buffer);
+
+	fstatus = stl_sma_send_recv_mad(port, dlid, slid, path, MMTHD_SET, STL_MCLASS_ATTRIB_ID_HIER_TBL_CONTROL,
+						attrmod, buffer, bufferLength);
+
+	if (fstatus == FSUCCESS) {
+		BSWAP_STL_HIERARCHICAL_TABLE_CONTROL((STL_HIERARCHICAL_TABLE_CONTROL*)buffer);
+		memcpy(pHft, buffer, bufferLength);
+	}
+	return fstatus;
+}
+
+/**
+ * Set the Hierarchical Control from the requested LID/path
+ * Retry as needed if unable to send or don't get a response
+ *
+ * @param port The omgt_port to communicate with the fabric
+ * @param dlid Destination LID to send packet to
+ * @param slid Source LID of mixed LRDR packet. Path describes hops after reaching this LID
+ * @param path Directed route path to destination
+ * @param pHft Pointer to Hierarchical Control to set. Will be overwritten with response
+ * @return FSTATUS return code
+ */
+FSTATUS SmaSetHierarchicalControl(struct omgt_port *port,
+				STL_LID dlid,
+				STL_LID slid,
+				uint8_t* path,
+				STL_HIERARCHICAL_CONTROL *pHft)
+{
+	FSTATUS fstatus;
+	char attributeName[64];
+	uint32_t attrmod = 0;
+	uint32_t bufferLength = sizeof(STL_HIERARCHICAL_CONTROL);
+	uint8_t buffer[bufferLength];
+	memset(buffer, 0, bufferLength);
+
+	snprintf(attributeName, sizeof(attributeName), "Set(HierControl)");
+	debugLogSmaRequest(attributeName, path, dlid, slid);
+
+	memcpy(buffer, pHft, bufferLength);
+	BSWAP_STL_HIERARCHICAL_CONTROL((STL_HIERARCHICAL_CONTROL *)buffer);
+
+	fstatus = stl_sma_send_recv_mad(port, dlid, slid, path, MMTHD_SET, STL_MCLASS_ATTRIB_ID_HIER_CONTROL,
+						attrmod, buffer, bufferLength);
+
+	if (fstatus == FSUCCESS) {
+		BSWAP_STL_HIERARCHICAL_CONTROL((STL_HIERARCHICAL_CONTROL*)buffer);
+		memcpy(pHft, buffer, bufferLength);
+	}
+	return fstatus;
+}
+
+/**
+ * Set the Hierarchical Table Select from the requested LID/path
+ * Retry as needed if unable to send or don't get a response
+ *
+ * @param port The omgt_port to communicate with the fabric
+ * @param dlid Destination LID to send packet to
+ * @param slid Source LID of mixed LRDR packet. Path describes hops after reaching this LID
+ * @param path Directed route path to destination
+ * @param block Starting block value
+ * @param numBlocks Number of blocks in table
+ * @param pHft Pointer to Hierarchical Table Select to set. Will be overwritten with response
+ * @return FSTATUS return code
+ */
+FSTATUS SmaSetHierarchicalTableSelect(struct omgt_port *port,
+				STL_LID dlid,
+				STL_LID slid,
+				uint8_t* path,
+				uint16_t block,
+				uint16_t numBlocks,
+				STL_HIERARCHICAL_TABLE_SELECT *pHft)
+{
+	FSTATUS fstatus;
+	char attributeName[64];
+	uint32_t attrmod = (numBlocks << 24) | block;
+	uint32_t bufferLength = sizeof(STL_HFT_SELECT)*numBlocks;
+	uint8_t buffer[bufferLength];
+	memset(buffer, 0, bufferLength);
+
+	snprintf(attributeName, sizeof(attributeName), "Set(HierTableSelect %u %u)", block, numBlocks);
+	debugLogSmaRequest(attributeName, path, dlid, slid);
+
+	memcpy(buffer, pHft, bufferLength);
+	BSWAP_STL_HIERARCHICAL_TABLE_SELECT((STL_HIERARCHICAL_TABLE_SELECT *)buffer, numBlocks);
+
+	fstatus = stl_sma_send_recv_mad(port, dlid, slid, path, MMTHD_SET, STL_MCLASS_ATTRIB_ID_HIER_TBL_SELECT,
+						attrmod, buffer, bufferLength);
+
+	if (fstatus == FSUCCESS) {
+		BSWAP_STL_HIERARCHICAL_TABLE_SELECT((STL_HIERARCHICAL_TABLE_SELECT*)buffer, numBlocks);
+		memcpy(pHft, buffer, bufferLength);
+	}
+	return fstatus;
+}
+
+/**
+ * Set the Hierarchical Override from the requested LID/path
+ * Retry as needed if unable to send or don't get a response
+ *
+ * @param port The omgt_port to communicate with the fabric
+ * @param dlid Destination LID to send packet to
+ * @param slid Source LID of mixed LRDR packet. Path describes hops after reaching this LID
+ * @param path Directed route path to destination
+ * @param entry Starting entry value
+ * @param numEntries Number of entries in table
+ * @param pHft Pointer to Hierarchical Override to set. Will be overwritten with response
+ * @return FSTATUS return code
+ */
+FSTATUS SmaSetHierarchicalOverride(struct omgt_port *port,
+				STL_LID dlid,
+				STL_LID slid,
+				uint8_t* path,
+				uint16_t entry,
+				uint16_t numEntries,
+				STL_HIERARCHICAL_OVERRIDE *pHft)
+{
+	FSTATUS fstatus;
+	char attributeName[64];
+	uint32_t attrmod = (numEntries << 24) | entry;
+	uint32_t bufferLength = STL_PORT_SELECTMASK_SIZE*2+sizeof(STL_HFT_OVERRIDE)*numEntries;
+	uint8_t buffer[bufferLength];
+	memset(buffer, 0, bufferLength);
+
+	snprintf(attributeName, sizeof(attributeName), "Set(HierOverride %u %u)", entry, numEntries);
+	debugLogSmaRequest(attributeName, path, dlid, slid);
+
+	memcpy(buffer, pHft, bufferLength);
+	BSWAP_STL_HIERARCHICAL_OVERRIDE((STL_HIERARCHICAL_OVERRIDE *)buffer, numEntries);
+
+	fstatus = stl_sma_send_recv_mad(port, dlid, slid, path, MMTHD_SET, STL_MCLASS_ATTRIB_ID_HIER_OVERRIDE,
+						attrmod, buffer, bufferLength);
+
+	if (fstatus == FSUCCESS) {
+		BSWAP_STL_HIERARCHICAL_OVERRIDE((STL_HIERARCHICAL_OVERRIDE*)buffer, numEntries);
+		memcpy(pHft, buffer, bufferLength);
+	}
+	return fstatus;
+}
+
+/**
  * Get the SmaGetCongestionInfo from the requested LID/path
  *
  * @param port The omgt_port to communicate with the fabric
@@ -1624,6 +2295,70 @@ FSTATUS SmaGetHFICongestionControlTable(struct omgt_port *port,
 
 	return FSUCCESS;
 }
+
+FSTATUS SmaGetHFICongestionControlExchange(struct omgt_port *port,
+					   STL_LID dlid,
+					   STL_LID slid,
+					   uint8_t* path,
+					   STL_HFI_CONGESTION_CONTROL_EXCHANGE *pHfiCongestionControlExchange)
+{
+	FSTATUS fstatus;
+
+	uint32_t bufferLength = sizeof(STL_HFI_CONGESTION_CONTROL_EXCHANGE);
+	uint8_t buffer[bufferLength];
+	memset(buffer, 0, bufferLength);
+	debugLogSmaRequest("SmaGetHFICongestionControlExchange", path, dlid, slid);
+	// slid has actually no meaning here. Kept that if in future required like other functions. 
+	fstatus = stl_sma_send_recv_mad(port, dlid, slid, path, MMTHD_GET, STL_MCLASS_ATTRIB_ID_HFI_CONGESTION_CONTROL_EXCHANGE, 0, buffer, bufferLength);
+
+	if (fstatus != FSUCCESS)
+		return fstatus;
+
+	BSWAP_STL_HFI_CONGESTION_CONTROL_EXCHANGE((STL_HFI_CONGESTION_CONTROL_EXCHANGE*)buffer);
+	memcpy(pHfiCongestionControlExchange, buffer, bufferLength);
+
+	return FSUCCESS;
+}
+
+/* Get the Switch Congestion Exchange attribute for a single port.
+ * Uses STL_MCLASS_ATTRIB_ID_SWITCH_CONGESTION_EXCHANGE (0x0096).
+ * amod encodes numBlocks=1 in bits [31:24] and the 2-bit coordinate in
+ * bits [17:16] (firmware extracts as (attmod >> 16) & 0x3).
+ */
+FSTATUS SmaGetSwitchCongestionExchange(struct omgt_port *port,
+				       STL_LID dlid,
+				       STL_LID slid,
+				       uint8_t *path,
+				       uint8_t portNum,
+				       STL_SWITCH_CONGESTION_EXCHANGE *pSwCongExch)
+{
+	FSTATUS fstatus;
+	/* amod: numBlocks=1 in bits[31:24], 2-bit coordinate in bits[17:16] */
+	uint32 amod = (1u << 24) | ((uint32)STL_TELEM_DEFAULT_COORD << 16);
+	uint32_t bufferLength = sizeof(STL_SWITCH_CONGESTION_EXCHANGE);
+	uint8_t buffer[bufferLength];
+
+	memset(buffer, 0, bufferLength);
+	STL_SWITCH_CONGESTION_EXCHANGE *buf = (STL_SWITCH_CONGESTION_EXCHANGE *)buffer;
+	/* Select the target port before byte-swapping for the wire */
+	StlAddPortToPortMask(buf->PortSelectMask, portNum);
+	BSWAP_STL_SWITCH_CONGESTION_EXCHANGE(buf, 1);
+
+	debugLogSmaRequest("Get(SwitchCongestionExchange)", path, dlid, slid);
+
+	fstatus = stl_sma_send_recv_mad(port, dlid, slid, path, MMTHD_GET,
+		STL_MCLASS_ATTRIB_ID_SWITCH_CONGESTION_EXCHANGE, amod,
+		buffer, bufferLength);
+
+	if (fstatus == FSUCCESS) {
+		BSWAP_STL_SWITCH_CONGESTION_EXCHANGE(
+			(STL_SWITCH_CONGESTION_EXCHANGE *)buffer, 1);
+		memcpy(pSwCongExch, buffer, bufferLength);
+	}
+	return fstatus;
+}
+
+
 
 #endif	// PRODUCT_OPENIB_FF
 

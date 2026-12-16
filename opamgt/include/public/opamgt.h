@@ -1,6 +1,7 @@
 /* BEGIN_ICS_COPYRIGHT2 ****************************************
 
 Copyright (c) 2015-2017, Intel Corporation
+Copyright (c) 2021-2026, Cornelis Networks
 
 Redistribution and use in source and binary forms, with or without
 modification, are permitted provided that the following conditions are met:
@@ -10,7 +11,7 @@ modification, are permitted provided that the following conditions are met:
     * Redistributions in binary form must reproduce the above copyright
       notice, this list of conditions and the following disclaimer in the
       documentation and/or other materials provided with the distribution.
-    * Neither the name of Intel Corporation nor the names of its contributors
+    * Neither the name of Cornelis Networks nor the names of its contributors
       may be used to endorse or promote products derived from this software
       without specific prior written permission.
 
@@ -127,7 +128,7 @@ struct omgt_ssl_params {
 };
 
 /**
- * @brief OOB conection info
+ * @brief OOB connection info
  *
  * A structure to contain all input parameters to connect to the FE through an
  * out-of-band connection.
@@ -143,7 +144,7 @@ struct omgt_oob_input {
 /**
  * @brief Open an in-band opamgt port using the name of the hfi device.
  *
- * This function will allocate and initilize a connection to the local HFI using
+ * This function will allocate and initialize a connection to the local HFI using
  * the HFI device's name and port number. Additionally, per port object logging
  * can be setup using session_params.
  *
@@ -164,7 +165,7 @@ OMGT_STATUS_T omgt_open_port(struct omgt_port **port, char *hfi_name, uint8_t po
 /**
  * @brief Open an in-band opamgt port by HFI and port number
  *
- * This function will allocate and initilize a connection to the local HFI using
+ * This function will allocate and initialize a connection to the local HFI using
  * the HFI device's number and port's number. Additionally, per port object
  * logging can be setup using session_params.
  *
@@ -186,7 +187,7 @@ OMGT_STATUS_T omgt_open_port_by_num(struct omgt_port **port, int32_t hfi_num, ui
 /**
  * @brief Open an in-band opamgt port by port GUID
  *
- * This function will allocate and initilize a connection to the local HFI using
+ * This function will allocate and initialize a connection to the local HFI using
  * the HFI device's Port GUID. Additionally, per port object logging can be
  * setup using session_params.
  *
@@ -205,12 +206,12 @@ OMGT_STATUS_T omgt_open_port_by_guid(struct omgt_port **port, uint64_t port_guid
 /**
  * @brief Open a out-of-band opamgt port
  *
- * This function will allocate and initilize a connection to the FE through an
+ * This function will allocate and initialize a connection to the FE through an
  * out-of-band interface. Additionally, per port object logging can be setup
  * using session_params.
  *
  * @param port              port object is allocated and returned
- * @param oob_input         OOB conection info
+ * @param oob_input         OOB connection info
  * @param session_params    Optional advanced parameters to open port with (e.g.
  *  						Logging streams).
  *
@@ -437,7 +438,7 @@ OMGT_STATUS_T omgt_port_get_pa_service_state(struct omgt_port *port, int *pa_ser
  * Retrieves the IP version currently in use for the open out-of-band port.
  * @param port           previously initialized port object for an out-of-band
  *  					 connection
- * @param ip_version     version of the ip protocal currently in use. Possible
+ * @param ip_version     version of the ip protocol currently in use. Possible
  *  					 output either 4 or 6
  * @return OMGT_STATUS_T
  * @see omgt_port_get_ipv6_addr
@@ -490,7 +491,7 @@ OMGT_STATUS_T omgt_port_get_ip_addr_text(struct omgt_port *port, char buf[], siz
 /**
  * @brief Gets an array of all HFI names available on system
  *
- * This function preforms the same as umad_get_cas_names(), but is restricted to
+ * This function performs the same as umad_get_cas_names(), but is restricted to
  * OPA ports only. HFIs will be in HFI num order.
  *
  * @param hfis       Pointer to array of size char [max][UMAD_CA_NAME_LEN]

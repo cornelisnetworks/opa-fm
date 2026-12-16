@@ -1,6 +1,7 @@
 /* BEGIN_ICS_COPYRIGHT3 ****************************************
 
 Copyright (c) 2015, Intel Corporation
+Copyright (c) 2021-2026, Cornelis Networks
 
 Redistribution and use in source and binary forms, with or without
 modification, are permitted provided that the following conditions are met:
@@ -10,7 +11,7 @@ modification, are permitted provided that the following conditions are met:
     * Redistributions in binary form must reproduce the above copyright
       notice, this list of conditions and the following disclaimer in the
      documentation and/or other materials provided with the distribution.
-    * Neither the name of Intel Corporation nor the names of its contributors
+    * Neither the name of Cornelis Networks nor the names of its contributors
       may be used to endorse or promote products derived from this software
       without specific prior written permission.
 
@@ -66,7 +67,7 @@ typedef struct _REQUEST_OBJECT
 
 
 /****************************************************************************
- * The REQ_MGR_GET_TYPE enumarated type is used to specify the type of 
+ * The REQ_MGR_GET_TYPE enumerated type is used to specify the type of 
  * request being performed when calling ReqMgrGet().
  *
  ****************************************************************************/
@@ -219,7 +220,7 @@ ReqMgrDestroy(
  *	FSUCCESS	- The request callback has been invoked with elements to 
  *				satisfy the request.  If the request allowed partial 
  *				completions, all elements are guaranteed to have been returned.
- *	FPENDING	- The request could not complete in it's entirety.  If the 
+ *	FPENDING	- The request could not complete in its entirety.  If the 
  *				request allowed partial completion, some elements may have been
  *				already returned.
  *	FINSUFFICIENT_RESOURCES	- There were not enough objects for the request to 
@@ -263,7 +264,7 @@ ReqMgrGet(
  *	FPENDING				- A request was continued, but not completed.
  *
  * Remarks:
- *	At most one requset is resumed.
+ *	At most one request is resumed.
  * 
  ****************************************************************************/
 FSTATUS 

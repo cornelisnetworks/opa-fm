@@ -1,6 +1,7 @@
 /* BEGIN_ICS_COPYRIGHT5 ****************************************
 
 Copyright (c) 2015-2020, Intel Corporation
+Copyright (c) 2021-2026, Cornelis Networks
 
 Redistribution and use in source and binary forms, with or without
 modification, are permitted provided that the following conditions are met:
@@ -10,7 +11,7 @@ modification, are permitted provided that the following conditions are met:
     * Redistributions in binary form must reproduce the above copyright
       notice, this list of conditions and the following disclaimer in the
       documentation and/or other materials provided with the distribution.
-    * Neither the name of Intel Corporation nor the names of its contributors
+    * Neither the name of Cornelis Networks nor the names of its contributors
       may be used to endorse or promote products derived from this software
       without specific prior written permission.
 
@@ -41,7 +42,7 @@ OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 *
 * NAME  DATE            REMARKS
 * ----  ---------       ----------------------------------------------
-* joc   2/22/2000       Initial version for checkin to source control
+* joc   2/22/2000       Initial version for check-in to source control
 * jrw   12/04/2001      Changes from code review    
 *
 ***********************************************************************/
@@ -147,7 +148,7 @@ void fe_shutdown(void)
     
     IB_ENTER(__func__, 0, 0, 0, 0); 
     
-    /* Close Performance Manager Connecttion */
+    /* Close Performance Manager Connection */
     if (fd_pm != INVALID_HANDLE) {
         if3_close_mngr_cnx(fd_pm);
     } else {
@@ -155,7 +156,7 @@ void fe_shutdown(void)
         (void)if3_close_mngr_rmpp_cnx(fd_pm);
     }
     
-    /* Close Device Manager Connecttion */
+    /* Close Device Manager Connection */
     if (fd_dm != INVALID_HANDLE) {
         if3_close_mngr_cnx(fd_dm);
     }   
@@ -309,6 +310,7 @@ uint32_t fe_sa_passthrough(uint8_t *netbuf, FE_ConnList *connList, IBhandle_t fd
 	case STL_SA_ATTR_SC_MAPTBL_RECORD:
 	case STL_SA_ATTR_SWITCHINFO_RECORD:
 	case STL_SA_ATTR_LINEAR_FWDTBL_RECORD:
+	case STL_SA_ATTR_HIERARCHICAL_FWDTBL_RECORD:
 	case STL_SA_ATTR_MCAST_FWDTBL_RECORD:
 	case STL_SA_ATTR_SMINFO_RECORD:
 	case STL_SA_ATTR_LINK_RECORD:
@@ -316,6 +318,7 @@ uint32_t fe_sa_passthrough(uint8_t *netbuf, FE_ConnList *connList, IBhandle_t fd
 	case STL_SA_ATTR_P_KEY_TABLE_RECORD:
 	case STL_SA_ATTR_PATH_RECORD:
 	case STL_SA_ATTR_VLARBTABLE_RECORD:
+	case STL_SA_ATTR_BW_ARBTABLE_RECORD:
 	case STL_SA_ATTR_MCMEMBER_RECORD:
 	case STL_SA_ATTR_SERVICEASSOCIATION_RECORD:
 	case STL_SA_ATTR_INFORM_INFO_RECORD:
@@ -339,6 +342,7 @@ uint32_t fe_sa_passthrough(uint8_t *netbuf, FE_ConnList *connList, IBhandle_t fd
 	case STL_SA_ATTR_SWITCH_PORT_CONG_RECORD:
 	case STL_SA_ATTR_HFI_CONG_RECORD:
 	case STL_SA_ATTR_HFI_CONG_CTRL_RECORD:
+	case STL_SA_ATTR_SW_CONG_EXCH_RECORD:
 	case STL_SA_ATTR_DG_NAME_RECORD:
 	case STL_SA_ATTR_DG_MEMBER_RECORD:
 	case STL_SA_ATTR_DT_MEMBER_RECORD:
@@ -604,7 +608,7 @@ uint32_t fe_unsolicited(FE_ConnList *clist, uint32_t *conn_state) {
             
             // initialize SA MAD header fields    
             SA_MAD_SET_HEADER(noticeMad, SM_KEY, 0);             
-            // initialize the commom mad header fields
+            // initialize the common mad header fields
             packet->Header.HeaderVersion = STL_BASE_VERSION; 
             MAD_SET_VERSION_INFO(noticeMad, STL_BASE_VERSION, MCLASS_SUBN_ADM, STL_SA_CLASS_VERSION); 
             MAD_SET_METHOD_TYPE(noticeMad, MAD_CM_REPORT); 
@@ -664,7 +668,7 @@ uint32_t fe_unsolicited(FE_ConnList *clist, uint32_t *conn_state) {
         // initialize SA MAD header fields    
         SA_MAD_SET_HEADER(noticeMad, SM_KEY, 0);
                      
-        // initialize the commom mad header fields
+        // initialize the common mad header fields
         packet->Header.HeaderVersion = STL_BASE_VERSION; 
         MAD_SET_VERSION_INFO(noticeMad, STL_BASE_VERSION, MCLASS_SUBN_ADM, STL_SA_CLASS_VERSION); 
         MAD_SET_METHOD_TYPE(noticeMad, MAD_CM_REPORT); 
@@ -690,7 +694,7 @@ uint32_t fe_unsolicited(FE_ConnList *clist, uint32_t *conn_state) {
         // Now construct IssurerGID
         // 
         // Note, we don't copy the GIDs till after we bswap the rest of the notice.
-        // This is done in order to remain consistant with the unique handling of
+        // This is done in order to remain consistent with the unique handling of
         // GIDs throughout the FM (GIDs are stored in network byte order).
         noticep = (STL_NOTICE *)noticeMad->Data;
 		(void) memcpy((void *) &noticep->IssuerGID.Raw[0], (void *) &mi->gidPrefix, 8);

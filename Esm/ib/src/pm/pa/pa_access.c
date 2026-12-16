@@ -1,6 +1,7 @@
 /* BEGIN_ICS_COPYRIGHT3 ****************************************
 
 Copyright (c) 2015-2020, Intel Corporation
+Copyright (c) 2021-2026, Cornelis Networks
 
 Redistribution and use in source and binary forms, with or without
 modification, are permitted provided that the following conditions are met:
@@ -10,7 +11,7 @@ modification, are permitted provided that the following conditions are met:
     * Redistributions in binary form must reproduce the above copyright
       notice, this list of conditions and the following disclaimer in the
       documentation and/or other materials provided with the distribution.
-    * Neither the name of Intel Corporation nor the names of its contributors
+    * Neither the name of Cornelis Networks nor the names of its contributors
       may be used to endorse or promote products derived from this software
       without specific prior written permission.
 
@@ -465,9 +466,9 @@ FSTATUS paGetGroupNodeInfo(Pm_t *pm, char *groupName, uint64 nodeGUID, STL_LID n
 		for_all_pmports_sth(pmnodep, pmportp, portnum, !requiresLock) {
 			portImage = &pmportp->Image[imageIndex];
 			if (PmIsPortInGroup(pmimagep, portImage, groupIndex, isGroupAll, NULL)) {
-			// Once a port is in the group that node is counted. Then proceed with next node.
+				// Once a port is in the group that node is counted. Then proceed with next node.
 				pmGroupNodeInfo->NumNodes++;
-				break; // Skip the rest of switch ports
+				break; // Skip the rest of switch/HFI ports
 			}
 		}
 	}
@@ -618,7 +619,7 @@ FSTATUS paGetGroupLinkInfo(Pm_t *pm, char *groupName, STL_LID inputLID, uint8 in
 			portImage = &pmportp->Image[imageIndex];
 			if (PmIsPortInGroup(pmimagep, portImage, groupIndex, isGroupAll, &isInternal)) {
 				//Make sure the link is accounted for only once
-				if (!inputLID && isInternal && (lid > pmportp->neighbor_lid)) continue;
+				if (!inputLID && isInternal && (lid > portImage->neighbor_lid)) continue;
 				nbrPort = portImage->neighbor;
 				if(!nbrPort) // Neighbor should never be NULL
 					continue;
@@ -654,15 +655,15 @@ FSTATUS paGetGroupLinkInfo(Pm_t *pm, char *groupName, STL_LID inputLID, uint8 in
 			portImage = &pmportp->Image[imageIndex];
 			if (PmIsPortInGroup(pmimagep, portImage, groupIndex, isGroupAll, &isInternal)) {
 				//Make sure the link is accounted for only once
-				if (!inputLID && isInternal && (lid > pmportp->neighbor_lid)) continue;
+				if (!inputLID && isInternal && (lid > portImage->neighbor_lid)) continue;
 				nbrPort = portImage->neighbor;
 				if(!nbrPort) // Neighbor should never be NULL
 					continue;
 
-				pmGroupLinkInfo->linkInfoList[i].fromLid = lid;
-				pmGroupLinkInfo->linkInfoList[i].toLid = pmportp->neighbor_lid;
+				pmGroupLinkInfo->linkInfoList[i].fromLid = pm_port_lid(pmportp, imageIndex);
+				pmGroupLinkInfo->linkInfoList[i].toLid = portImage->neighbor_lid;
 				pmGroupLinkInfo->linkInfoList[i].fromPort = portnum;
-				pmGroupLinkInfo->linkInfoList[i].toPort = pmportp->neighbor_portNum;
+				pmGroupLinkInfo->linkInfoList[i].toPort = portImage->neighbor_portNum;
 				pmGroupLinkInfo->linkInfoList[i].mtu = portImage->u.s.mtu;
 				pmGroupLinkInfo->linkInfoList[i].activeSpeed = portImage->u.s.activeSpeed;
 				pmGroupLinkInfo->linkInfoList[i].txLinkWidthDowngradeActive = portImage->u.s.txActiveWidth;
@@ -1369,11 +1370,11 @@ void focusAddArrayItem(Pm_t *pm, uint32 imageIndex, focusArrayItem_t *focusArray
 
 	currItem->localValue = computeFunc(pm, imageIndex, pmportp, computeData);
 	currItem->localPort = pmportp;
-	currItem->localLID = pmportp->pmnodep->Image[imageIndex].lid;
+	currItem->localLID = pm_port_lid(pmportp, imageIndex);
 	if (neighborPort) {
 		currItem->neighborValue = computeFunc(pm, imageIndex, neighborPort, computeData);
 		currItem->neighborPort = neighborPort;
-		currItem->neighborLID = neighborPort->pmnodep->Image[imageIndex].lid;
+		currItem->neighborLID = pm_port_lid(neighborPort, imageIndex);
 	}
 }
 
@@ -1428,7 +1429,7 @@ FSTATUS focusGetItems(PmFocusPorts_t *pmFocusPorts, focusArrayItem_t *focusArray
 	memset(pmFocusPorts->portList, 0, pmFocusPorts->NumPorts * sizeof(PmFocusPortEntry_t));
 
 	for (i = 0; i < pmFocusPorts->NumPorts; i++, currItem++) {
-		pmFocusPorts->portList[i].lid = currItem->localPort->pmnodep->Image[imageIndex].lid;
+		pmFocusPorts->portList[i].lid = pm_port_lid(currItem->localPort, imageIndex);
 		pmFocusPorts->portList[i].portNum = currItem->localPort->portNum;
 
 		pmFocusPorts->portList[i].rate = PmCalculateRate(currItem->localPort->Image[imageIndex].u.s.activeSpeed,
@@ -1450,7 +1451,7 @@ FSTATUS focusGetItems(PmFocusPorts_t *pmFocusPorts, focusArrayItem_t *focusArray
 			continue;
 		}
 
-		pmFocusPorts->portList[i].neighborLid = currItem->neighborPort->pmnodep->Image[imageIndex].lid;
+		pmFocusPorts->portList[i].neighborLid = pm_port_lid(currItem->neighborPort, imageIndex);
 		pmFocusPorts->portList[i].neighborPortNum = currItem->neighborPort->portNum;
 
 		pmFocusPorts->portList[i].neighborValue[0] = currItem->neighborValue;
@@ -1596,7 +1597,7 @@ FSTATUS paGetFocusPorts(Pm_t *pm, char *groupName, PmFocusPorts_t *pmFocusPorts,
 			portImage = &pmportp->Image[imageIndex];
 			if (PmIsPortInGroup(pmimagep, portImage, groupIndex, isGroupAll, &isInternal)) {
 				/* If link is internal and lid is greater than neighbor's, then this link is already in the list */
-				if (isInternal && portnum && (lid > pmportp->neighbor_lid)) continue;
+				if (isInternal && portnum && (lid > portImage->neighbor_lid)) continue;
 				allocatedItems++;
 			}
 		}
@@ -1618,7 +1619,7 @@ FSTATUS paGetFocusPorts(Pm_t *pm, char *groupName, PmFocusPorts_t *pmFocusPorts,
 			portImage = &pmportp->Image[imageIndex];
 			if (PmIsPortInGroup(pmimagep, portImage, groupIndex, isGroupAll, &isInternal)) {
 				/* If link is internal and lid is greater than neighbor's, then this link is already in the list */
-				if (isInternal && portnum && (lid > pmportp->neighbor_lid)) continue;
+				if (isInternal && portnum && (lid > portImage->neighbor_lid)) continue;
 				focusAddArrayItem(pm, imageIndex, focusArray, items, pmportp, computeFunc, computeData);
 				items++;
 			}
@@ -1782,7 +1783,7 @@ FSTATUS processMultiFocusPort(Pm_t *pm, PmImage_t *pmimagep, PmPort_t *pmportp, 
 
 		PmFocusPortEntry_t *entry = &pmFocusPorts->portList[pmFocusPorts->portCntr-start];
 
-		entry->lid = pmportp->pmnodep->Image[imageIndex].lid;
+		entry->lid = pm_port_lid(pmportp, imageIndex);
 		entry->portNum = pmportp->portNum;
 		entry->rate = PmCalculateRate(pmportp->Image[imageIndex].u.s.activeSpeed, pmportp->Image[imageIndex].u.s.rxActiveWidth);
 		entry->maxVlMtu = pmportp->Image[imageIndex].u.s.mtu;
@@ -1799,7 +1800,7 @@ FSTATUS processMultiFocusPort(Pm_t *pm, PmImage_t *pmimagep, PmPort_t *pmportp, 
 			return FSUCCESS;
 		}
 
-		entry->neighborLid = neighborport->pmnodep->Image[imageIndex].lid;
+		entry->neighborLid = pm_port_lid(neighborport, imageIndex);
 		entry->neighborPortNum = neighborport->portNum;
 
 		memcpy((void *)&entry->neighborValue[0], (void *)&neighborValues[0], sizeof(uint64)*MAX_NUM_FOCUS_PORT_TUPLES);
@@ -1885,7 +1886,7 @@ FSTATUS paGetMultiFocusPorts(Pm_t *pm, char *groupName, PmFocusPorts_t *pmFocusP
 			portImage = &pmportp->Image[imageIndex];
 			if (PmIsPortInGroup(pmimagep, portImage, groupIndex, isGroupAll, &isInternal)) {
 				/* If link is internal and lid is greater than neighbor's, then this link is already in the list */
-				if (isInternal && (lid > pmportp->neighbor_lid)) continue;
+				if (isInternal && (lid > portImage->neighbor_lid)) continue;
 				status = processMultiFocusPort(pm, pmimagep, pmportp, imageIndex,
 					tple, oper, pmFocusPorts, start, isInternal);
 				if (status == FSUCCESS) pmFocusPorts->portCntr++;
@@ -1940,7 +1941,7 @@ static __inline boolean isExtFocusSelect(uint32 select, uint32 imageIndex, PmPor
 	return (
 		((selectStatus == localStatus ) && (selectStatus != neighborStatus))
 		|| ((selectStatus == localStatus) && (selectStatus == neighborStatus)
-			&& (lid < nbrPt->pmnodep->Image[imageIndex].lid))
+			&& (lid < pm_port_lid(nbrPt, imageIndex)))
 		);
 }
 
@@ -1967,7 +1968,7 @@ FSTATUS processExtFocusPort(uint32 imageIndex, PmPort_t *pmportp, uint32 select,
 			sizeof(pmFocusPorts->portList[pmFocusPorts->portCntr].nodeDesc));
 		if (pmportp->portNum != 0 && nbrPt != NULL) {
 			pmFocusPorts->portList[pmFocusPorts->portCntr].neighborStatus = neighborStatus;
-			pmFocusPorts->portList[pmFocusPorts->portCntr].neighborLid = nbrPt->pmnodep->Image[imageIndex].lid;
+			pmFocusPorts->portList[pmFocusPorts->portCntr].neighborLid = pm_port_lid(nbrPt, imageIndex);
 			pmFocusPorts->portList[pmFocusPorts->portCntr].neighborPortNum = nbrPt->portNum;
 			pmFocusPorts->portList[pmFocusPorts->portCntr].neighborGuid = (uint64)(nbrPt->pmnodep->NodeGUID);
 			StringCopy(pmFocusPorts->portList[pmFocusPorts->portCntr].neighborNodeDesc,
@@ -2141,6 +2142,7 @@ FSTATUS paGetImageInfo(Pm_t *pm, STL_PA_IMAGE_ID_DATA imageId, PmImageInfo_t *im
 	FSTATUS status = FSUCCESS;
 	STL_PA_IMAGE_ID_DATA retImageId = {0};
 	PmImage_t *pmimagep = NULL;
+	uint32 imageIndex;
 	boolean requiresLock = TRUE;
 	int i;
 
@@ -2155,7 +2157,7 @@ FSTATUS paGetImageInfo(Pm_t *pm, STL_PA_IMAGE_ID_DATA imageId, PmImageInfo_t *im
 	}
 
 	(void)vs_rdlock(&pm->stateLock);
-	status = FindPmImage(__func__, pm, imageId, &retImageId, &pmimagep, NULL, &requiresLock);
+	status = FindPmImage(__func__, pm, imageId, &retImageId, &pmimagep, &imageIndex, &requiresLock);
 	if (status != FSUCCESS || !pmimagep) goto error;
 	if (requiresLock) (void)vs_rdlock(&pmimagep->imageLock);
 	(void)vs_rwunlock(&pm->stateLock);
@@ -2180,9 +2182,14 @@ FSTATUS paGetImageInfo(Pm_t *pm, STL_PA_IMAGE_ID_DATA imageId, PmImageInfo_t *im
 		imageInfo->SMInfo[i].priority	= pmimagep->SMs[i].priority;
 		imageInfo->SMInfo[i].state		= pmimagep->SMs[i].state;
 		if (pmnodep != NULL) {
-			PmPort_t *pmportp = pm_node_lided_port(pmnodep);
-			imageInfo->SMInfo[i].portNumber = pmportp->portNum;
-			imageInfo->SMInfo[i].smPortGuid	= pmportp->guid;
+			PmPort_t *pmportp = pm_node_lided_port(pmnodep, smLid, imageIndex);
+			if (pmportp != NULL) {
+				imageInfo->SMInfo[i].portNumber = pmportp->portNum;
+				imageInfo->SMInfo[i].smPortGuid	= pmportp->guid;
+			} else {
+				imageInfo->SMInfo[i].portNumber = 0;
+				imageInfo->SMInfo[i].smPortGuid	= 0;
+			}
 			StringCopy(imageInfo->SMInfo[i].smNodeDesc, (char *)pmnodep->nodeDesc.NodeString,
 				sizeof(imageInfo->SMInfo[i].smNodeDesc));
 		} else {
@@ -2991,7 +2998,7 @@ FSTATUS paGetVFFocusPorts(Pm_t *pm, char *vfName, PmFocusPorts_t *pmVFFocusPorts
 		for_all_pmports_sth(pmnodep, pmportp, portnum, !requiresLock) {
 			portImage = &pmportp->Image[imageIndex];
 			if (PmIsPortInVF(pmimagep, portImage, vfIdx)) {
-				if (portnum && lid > pmportp->neighbor_lid) continue;
+				if (portnum && lid > portImage->neighbor_lid) continue;
 				allocatedItems++;
 			}
 		}
@@ -3012,7 +3019,7 @@ FSTATUS paGetVFFocusPorts(Pm_t *pm, char *vfName, PmFocusPorts_t *pmVFFocusPorts
 		for_all_pmports_sth(pmnodep, pmportp, portnum, !requiresLock) {
 			portImage = &pmportp->Image[imageIndex];
 			if (PmIsPortInVF(pmimagep, portImage, vfIdx)) {
-				if (portnum && lid > pmportp->neighbor_lid) continue;
+				if (portnum && lid > portImage->neighbor_lid) continue;
 				focusAddArrayItem(pm, imageIndex, focusArray, items, pmportp, computeFunc, computeData);
 				items++;
 			}
@@ -3283,8 +3290,6 @@ FSTATUS CopyPortToPmImage(Pm_t *pm, PmImage_t *pmimagep, PmNode_t *pmnodep, PmPo
 		pmportp->pmnodep = pmnodep;
 	}
 	pmportp->u.AsReg8 = sthportp->u.AsReg8;
-	pmportp->neighbor_lid = sthportp->neighbor_lid;
-	pmportp->neighbor_portNum = sthportp->neighbor_portNum;
 	pmportp->groupWarnings = sthportp->groupWarnings;
 	pmportp->StlPortCountersTotal = sthportp->StlPortCountersTotal;
 	for (i = 0; i < MAX_PM_VLS; i++)
@@ -3335,6 +3340,26 @@ exit:
 
 }	// End of CopyPortToPmImage()
 
+// Helper Maocro to Copy Short Term History Node to PmImage Node
+#define	CopyNodeToPmImage_InitPorts(PORTS,STHPORTS,NODESTR) {			\
+	if (!PORTS) {	\
+		rc = vs_pool_alloc(&pm_pool, sizeof(PmPort_t *) * (pmnodep->numPorts + 1), (void *)&PORTS);	\
+		if (rc != VSTATUS_OK || !PORTS) {	\
+			IB_LOG_ERROR_FMT(__func__, "Failed to allocate Node %s Port List rc:%d", NODESTR, rc);	\
+			ret = FINSUFFICIENT_MEMORY;	\
+			goto exit_dealloc;	\
+		}	\
+		MemoryClear(PORTS, sizeof(PmPort_t *) * (pmnodep->numPorts + 1));	\
+	}	\
+	for (i = 0; i <= pmnodep->numPorts; i++) {	\
+		ret = CopyPortToPmImage(pm, pmimagep, pmnodep, &PORTS[i], sthnodep ? STHPORTS[i] : NULL);	\
+		if (ret != FSUCCESS) {	\
+			IB_LOG_ERROR_FMT(__func__, "Error in Port Copy:%d", ret);	\
+			goto exit_dealloc;	\
+		}	\
+	}	\
+}	// End of CopyNodeToPmImage_InitPorts()
+
 // Copy Short Term History Node to PmImage Node
 FSTATUS CopyNodeToPmImage(Pm_t *pm, PmImage_t *pmimagep, STL_LID lid, PmNode_t **pmnodepp, PmNode_t *sthnodep) {
     FSTATUS		ret = FSUCCESS;
@@ -3355,8 +3380,15 @@ FSTATUS CopyNodeToPmImage(Pm_t *pm, PmImage_t *pmimagep, STL_LID lid, PmNode_t *
 
 	if (sthnodep->nodeType == STL_NODE_SW)
 		guid = sthnodep->up.swPorts[0]->guid;
-	else
-		guid = sthnodep->up.caPortp->guid;
+	else {
+		PmPort_t *caPortp = pm_ca_lided_port(sthnodep, lid, 0); // STH only allows for one image slot (index 0)
+		if (!caPortp) {
+			rc = FERROR;
+			IB_LOG_ERRORRC( "Failed to CA port rc:", rc);
+			goto exit;
+		}
+		guid = caPortp->guid;
+	}
 
 	pmnodep = get_pmnodep(pm, guid, lid);
 	if (pmnodep) {
@@ -3392,31 +3424,13 @@ FSTATUS CopyNodeToPmImage(Pm_t *pm, PmImage_t *pmimagep, STL_LID lid, PmNode_t *
 	pmnodep->pkey = sthnodep->pkey;
 	pmnodep->qpn = sthnodep->qpn;
 	pmnodep->qkey = sthnodep->qkey;
+	// STH nodes have only one image slot (index 0); copy it into the current sweep slot.
 	pmnodep->Image[pm->SweepIndex] = sthnodep->Image[0];
 
 	if (sthnodep->nodeType == STL_NODE_SW) {
-		if (!pmnodep->up.swPorts) {
-			rc = vs_pool_alloc(&pm_pool, sizeof(PmPort_t *) * (pmnodep->numPorts + 1), (void *)&pmnodep->up.swPorts);
-			if (rc != VSTATUS_OK || !pmnodep->up.swPorts) {
-				IB_LOG_ERRORRC( "Failed to allocate Node Port List rc:", rc);
-				ret = FINSUFFICIENT_MEMORY;
-				goto exit_dealloc;
-			}
-			MemoryClear(pmnodep->up.swPorts, sizeof(PmPort_t *) * (pmnodep->numPorts + 1));
-		}
-		for (i = 0; i <= pmnodep->numPorts; i++) {
-			ret = CopyPortToPmImage(pm, pmimagep, pmnodep, &pmnodep->up.swPorts[i], sthnodep ? sthnodep->up.swPorts[i] : NULL);
-			if (ret != FSUCCESS) {
-				IB_LOG_ERROR_FMT(__func__, "Error in Port Copy:%d", ret);
-				goto exit_dealloc;
-			}
-		}
+		CopyNodeToPmImage_InitPorts(pmnodep->up.swPorts, sthnodep->up.swPorts, "Switch");
 	} else {
-		ret = CopyPortToPmImage(pm, pmimagep, pmnodep, &pmnodep->up.caPortp, sthnodep ? sthnodep->up.caPortp : NULL);
-		if (ret != FSUCCESS) {
-			IB_LOG_ERROR_FMT(__func__, "Error in Port Copy:%d", ret);
-			goto exit_dealloc;
-		}
+		CopyNodeToPmImage_InitPorts(pmnodep->up.caPorts, sthnodep->up.caPorts, "CA");
 	}
 
 	// Update *pmnodepp
@@ -3439,8 +3453,8 @@ void set_neighbor(Pm_t *pm, PmPort_t *pmportp)
 	PmPort_t *neighbor;
 	PmPortImage_t *portImage = &pmportp->Image[pm->SweepIndex];
 
-	if (portImage->u.s.Initialized && pmportp->neighbor_lid) {
-		neighbor = pm_find_port(&pm->Image[pm->SweepIndex], pmportp->neighbor_lid, pmportp->neighbor_portNum);
+	if (portImage->u.s.Initialized && portImage->neighbor_lid) {
+		neighbor = pm_find_port(&pm->Image[pm->SweepIndex], portImage->neighbor_lid, portImage->neighbor_portNum);
 		if (neighbor) {
 			portImage->neighbor = neighbor;
 		}
@@ -3490,7 +3504,11 @@ FSTATUS CopyToPmImage(Pm_t *pm, PmImage_t *pmimagep, PmImage_t *sthimagep)
 					}
 				}
 			} else {
-				set_neighbor(pm, pmimagep->LidMap[i]->up.caPortp);
+				for (j = 0; j <= pmimagep->LidMap[i]->numPorts; j++) {
+					if (pmimagep->LidMap[i]->up.caPorts[j]) {
+						set_neighbor(pm, pmimagep->LidMap[i]->up.caPorts[j]);
+					}
+				}
 			}
 		}
 	}

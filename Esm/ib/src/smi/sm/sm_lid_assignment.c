@@ -1,6 +1,7 @@
 /* BEGIN_ICS_COPYRIGHT2 ****************************************
 
 Copyright (c) 2015-2020, Intel Corporation
+Copyright (c) 2021-2026, Cornelis Networks
 
 Redistribution and use in source and binary forms, with or without
 modification, are permitted provided that the following conditions are met:
@@ -10,7 +11,7 @@ modification, are permitted provided that the following conditions are met:
     * Redistributions in binary form must reproduce the above copyright
       notice, this list of conditions and the following disclaimer in the
       documentation and/or other materials provided with the distribution.
-    * Neither the name of Intel Corporation nor the names of its contributors
+    * Neither the name of Cornelis Networks nor the names of its contributors
       may be used to endorse or promote products derived from this software
       without specific prior written permission.
 
@@ -133,6 +134,17 @@ _lid_assignment_worker(ParallelSweepContext_t *psc, ParallelWorkItem_t *pwi)
 				(nodep == sm_topop->node_head && portp->index == sm_config.port))
 				continue;       /* Port 0 of switches and SM port are already initialized above*/
 
+			/* If in B2B multi-port HFI fabric, only one port on each HFI can be
+			 * used in a B2B fabric; so the other port(s) on the HFI can be ignored.
+			 */
+			if ((nodep->nodeInfo.NodeType == NI_TYPE_CA && sm_topop->num_sws == 0) &&
+				(!sm_valid_port_neighbor(portp))) {
+					portp->state = IB_PORT_DOWN;
+					sm_topop->num_ports--;
+					sm_topop->num_endports--;
+					continue;
+			}
+
 			/* Initialize ports using mixed LR-DR SMPs*/
 			status = sm_initialize_port_LR_DR(psc, maiPoolp->fd, sm_topop, nodep, portp);
 			if (status != VSTATUS_OK) {
@@ -158,8 +170,8 @@ _lid_assignment_worker(ParallelSweepContext_t *psc, ParallelWorkItem_t *pwi)
 				sm_mark_link_down(sm_topop, portp);
 				topology_changed = 1;   /* indicates a fabric change has been detected */
 				IB_LOG_ERROR_FMT(__func__,
-					"Marking port[%d] of node[%d] %s guid "FMT_U64" DOWN in the topology",
-					portp->index, nodep->index, sm_nodeDescString(nodep), nodep->nodeInfo.NodeGUID);
+					"Marking port[%d]"FMT_PN" of node[%d] %s guid "FMT_U64" DOWN in the topology",
+					portp->index, sm_GetLogPortName(portp), nodep->index, sm_nodeDescString(nodep), nodep->nodeInfo.NodeGUID);
 
 				status = sm_popo_port_error(&sm_popo, sm_topop, portp, status);
 				if (status == VSTATUS_TIMEOUT_LIMIT) {

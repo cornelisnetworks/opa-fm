@@ -1,6 +1,7 @@
 /* BEGIN_ICS_COPYRIGHT2 ****************************************
 
 Copyright (c) 2015-2020, Intel Corporation
+Copyright (c) 2021-2026, Cornelis Networks
 
 Redistribution and use in source and binary forms, with or without
 modification, are permitted provided that the following conditions are met:
@@ -10,7 +11,7 @@ modification, are permitted provided that the following conditions are met:
     * Redistributions in binary form must reproduce the above copyright
       notice, this list of conditions and the following disclaimer in the
       documentation and/or other materials provided with the distribution.
-    * Neither the name of Intel Corporation nor the names of its contributors
+    * Neither the name of Cornelis Networks nor the names of its contributors
       may be used to endorse or promote products derived from this software
       without specific prior written permission.
 
@@ -267,21 +268,15 @@ typedef SMDBSync_t  *SMDBSyncp;         /* SM DBSYNC pointer type */
 
 // FM Protocol Version
 
+// There was only one in-house release of Gen2.  The FM_PROTOCOL_VERSION field
+// is only an 8-bit field.  For now, the version will just be incremented by 1
+// to maximize usage of the field for CN5K, and possibly CN6K and CN7K releases.
+//
+// Enhancements to change the behavior of this FM_PROTOCOL_VERSION field, will
+// still need to be done in the future.
 
-// version 1 - initial creation of FM protocol version feature
-// version 2 - 10.0.1 releases and before
-// version 3 - 10.1 release
-// version 4 - 10.2 release
-// version 5 - 10.3 release
-// version 6 - 10.4 release
-// version 7 - 10.5 release
-// version 8 - 10.6 release
-// version 9 - 10.7 release
-// version 10 - 10.8 release
-// version 11 - 10.9 release
-// version 12 - 10.9.3 release
-// version 13 - 10.10.1 release
-#define     FM_PROTOCOL_VERSION    13
+// version 0x85 - CN5000
+#define     FM_PROTOCOL_VERSION    0x85
 
 
 typedef struct {

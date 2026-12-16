@@ -1,6 +1,7 @@
 /* BEGIN_ICS_COPYRIGHT4 ****************************************
 
 Copyright (c) 2015, Intel Corporation
+Copyright (c) 2021-2026, Cornelis Networks
 
 Redistribution and use in source and binary forms, with or without
 modification, are permitted provided that the following conditions are met:
@@ -10,7 +11,7 @@ modification, are permitted provided that the following conditions are met:
     * Redistributions in binary form must reproduce the above copyright
       notice, this list of conditions and the following disclaimer in the
      documentation and/or other materials provided with the distribution.
-    * Neither the name of Intel Corporation nor the names of its contributors
+    * Neither the name of Cornelis Networks nor the names of its contributors
       may be used to endorse or promote products derived from this software
       without specific prior written permission.
 
@@ -32,7 +33,7 @@ OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 
 #if ! IB1_1
 
-// 1.0a RMPP protocal Segmentation And Reassembly
+// 1.0a RMPP protocol Segmentation And Reassembly
 
 //
 // Definitions
@@ -1280,7 +1281,7 @@ AckReqSARSend(
 //
 // Close SAR send created
 //
-//	+ Destoy retry timer
+//	+ Destroy retry timer
 //	+ Destroy AV
 //	+ Destroy Syscallback
 //	+ Call user or dump Dgrm
@@ -1370,7 +1371,7 @@ SARCloseSend(
 // Callback invoked on SAR sends
 //
 //	+ There are no retires for send.
-//	+ Completions for ISR callbacks trigger next send of segement.
+//	+ Completions for ISR callbacks trigger next send of segment.
 //	+ Timer is fired after last send
 //
 void
@@ -1907,7 +1908,7 @@ SARRecv(
 					SendAckSARRecv(pDgrm);
 
 				// for Variable length SARs, the PayloadLen in the Last
-				// fragment takes precidence over the PayloadLen in the first
+				// fragment takes precedence over the PayloadLen in the first
 				if (pMadSARHdr->common.mr.AsReg8 == SUBN_ADM_GETTABLE_RESP
 					|| pMadSARHdr->common.mr.AsReg8 == SUBN_ADM_GETBULK_RESP)
 				{
@@ -2020,7 +2021,7 @@ SARRecv(
 				//
 				// Request resend seg from here
 				//
-				// NOTE: We continuosly send Resend requests for every bad 
+				// NOTE: We continuously send Resend requests for every bad 
 				// packet since the previous resends may have been dropped.
 				//
 				if (! pSarContext->ResendSent)

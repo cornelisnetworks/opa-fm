@@ -1,6 +1,7 @@
 /* BEGIN_ICS_COPYRIGHT7 ****************************************
 
 Copyright (c) 2015-2017, Intel Corporation
+Copyright (c) 2021-2026, Cornelis Networks
 
 Redistribution and use in source and binary forms, with or without
 modification, are permitted provided that the following conditions are met:
@@ -10,7 +11,7 @@ modification, are permitted provided that the following conditions are met:
     * Redistributions in binary form must reproduce the above copyright
       notice, this list of conditions and the following disclaimer in the
       documentation and/or other materials provided with the distribution.
-    * Neither the name of Intel Corporation nor the names of its contributors
+    * Neither the name of Cornelis Networks nor the names of its contributors
       may be used to endorse or promote products derived from this software
       without specific prior written permission.
 
@@ -193,6 +194,24 @@ extern void PrintSwitchInfoRecord(PrintDest_t *dest, int indent,
 				const IB_SWITCHINFO_RECORD *pSwitchInfoRecord);
 extern void PrintLinearFDBRecord(PrintDest_t *dest, int indent,
 				const IB_LINEAR_FDB_RECORD *pLinearFDBRecord);
+extern void PrintStlHierarchicalFDBRecord(PrintDest_t * dest, int indent,
+				const STL_HIERARCHICAL_FORWARDING_TABLE_RECORD *
+				pHierarchicalFDBRecord);
+extern void PrintStlHierarchicalControlRecord(PrintDest_t * dest, int indent,
+				const STL_HIERARCHICAL_CONTROL_RECORD *
+				pHierarchicalControlRecord);
+extern void PrintStlHierarchicalTableSelectRecord(PrintDest_t * dest, int indent,
+				const STL_HIERARCHICAL_TABLE_SELECT_RECORD *
+				pHierarchicalTableSelectRecord);
+extern void PrintStlHierarchicalTableControlRecord(PrintDest_t * dest, int indent,
+				const STL_HIERARCHICAL_TABLE_CONTROL_RECORD *
+				pHierarchicalTableControlRecord);
+extern void PrintStlHierarchicalOverrideRecord(PrintDest_t * dest, int indent,
+				const STL_HIERARCHICAL_OVERRIDE_RECORD *
+				pHierarchicalOverrideRecord);
+extern void PrintStlHierarchicalBcamOverrideRecord(PrintDest_t * dest, int indent,
+				const STL_HIERARCHICAL_BCAM_OVERRIDE_RECORD *
+				pHierarchicalBcamOverrideRecord);
 extern void PrintRandomFDBRecord(PrintDest_t *dest, int indent,
 				const IB_RANDOM_FDB_RECORD *pRandomFDBRecord);
 extern void PrintMCastFDBRecord(PrintDest_t *dest, int indent,

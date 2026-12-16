@@ -1,6 +1,7 @@
 /* BEGIN_ICS_COPYRIGHT7 ****************************************
 
 Copyright (c) 2015-2017, Intel Corporation
+Copyright (c) 2021-2026, Cornelis Networks
 
 Redistribution and use in source and binary forms, with or without
 modification, are permitted provided that the following conditions are met:
@@ -10,7 +11,7 @@ modification, are permitted provided that the following conditions are met:
     * Redistributions in binary form must reproduce the above copyright
       notice, this list of conditions and the following disclaimer in the
       documentation and/or other materials provided with the distribution.
-    * Neither the name of Intel Corporation nor the names of its contributors
+    * Neither the name of Cornelis Networks nor the names of its contributors
       may be used to endorse or promote products derived from this software
       without specific prior written permission.
 
@@ -212,7 +213,7 @@ void PrintLinearFDB(PrintDest_t *dest, int indent, const FORWARDING_TABLE *pLine
 	for (i=0; i<LFT_BLOCK_SIZE; ++i)
 	{
 		// LID is index into overall FDB table
-		// 255 is invalid port, indicates an unsed table entry
+		// 255 is invalid port, indicates an unused table entry
 		if (pLinearFDB->u.Linear.LftBlock[i] != 255)
 			PrintFunc(dest, "%*s  LID 0x%04x -> Port %5u\n",
 				indent, "", baselid + i,
@@ -362,7 +363,7 @@ void PrintVLArbTable(PrintDest_t *dest, int indent, const VLARBTABLE *pVLArbTabl
 
 	if (blockNum == 2 || blockNum == 4)
 		base_index = IB_VLARBTABLE_SIZE;
-	PrintFunc(dest, "%*s  Indx VL Weight\n", indent, "");
+	PrintFunc(dest, "%*s  Index VL Weight\n", indent, "");
 	for (i=0; i<IB_VLARBTABLE_SIZE; ++i)
 	{
 		// zero weight is a disabled entry

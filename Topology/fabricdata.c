@@ -1,6 +1,7 @@
 /* BEGIN_ICS_COPYRIGHT7 ****************************************
 
 Copyright (c) 2015-2020, Intel Corporation
+Copyright (c) 2021-2026, Cornelis Networks
 
 Redistribution and use in source and binary forms, with or without
 modification, are permitted provided that the following conditions are met:
@@ -10,7 +11,7 @@ modification, are permitted provided that the following conditions are met:
     * Redistributions in binary form must reproduce the above copyright
       notice, this list of conditions and the following disclaimer in the
       documentation and/or other materials provided with the distribution.
-    * Neither the name of Intel Corporation nor the names of its contributors
+    * Neither the name of Cornelis Networks nor the names of its contributors
       may be used to endorse or promote products derived from this software
       without specific prior written permission.
 
@@ -131,7 +132,7 @@ static int CompareIOC(IN const uint64 key1, IN const uint64 key2)
 }
 #endif
 
-// only FF_LIDARRAY,FF_PMADIRECT,FF_SMADIRECT,FF_DOWNPORTINFO,FF_CABLELOWPAGE
+// only FF_LIDARRAY,FF_PMADIRECT,FF_SMADIRECT,FF_DOWNPORTINFO,FF_HFTDIRECT,FF_CABLELOWPAGE
 // flags are used, others ignored
 FSTATUS InitFabricData(FabricData_t *fabricp, FabricFlags_t flags)
 {
@@ -141,7 +142,7 @@ FSTATUS InitFabricData(FabricData_t *fabricp, FabricFlags_t flags)
 		cl_qmap_init(&fabricp->u.AllLids, NULL);
 	}
 	fabricp->ms_timeout = RESP_WAIT_TIME;
-	fabricp->flags = flags & (FF_LIDARRAY|FF_PMADIRECT|FF_SMADIRECT|FF_DOWNPORTINFO|FF_CABLELOWPAGE);
+	fabricp->flags = flags & (FF_LIDARRAY|FF_PMADIRECT|FF_SMADIRECT|FF_DOWNPORTINFO|FF_CABLELOWPAGE|FF_HFTDIRECT);
 	cl_qmap_init(&fabricp->AllSystems, NULL);
 	cl_qmap_init(&fabricp->ExpectedNodeGuidMap, NULL);
 	QListInitState(&fabricp->AllPorts);
@@ -409,7 +410,7 @@ boolean isExternalExpectedLink(ExpectedLink *elinkp)
 boolean isISExpectedLink(ExpectedLink *elinkp)
 {
 	return (
-			// elinkp was expicitly specified as an ISL
+			// elinkp was explicitly specified as an ISL
 			((elinkp->portselp1 && elinkp->portselp1->NodeType == STL_NODE_SW)
 			 && (elinkp->portselp2 && elinkp->portselp2->NodeType == STL_NODE_SW))
 			// either real port resolved to the elinkp is an ISL link
@@ -517,12 +518,19 @@ void PortDataFreeQOSData(FabricData_t *fabricp, PortData *portp)
 				MemoryDeallocate(pSC2SC);
 			}
 		}
+		while (!QListIsEmpty(&pQOS->SitSCVLTMapList)) {
+			p = QListTail(&pQOS->SitSCVLTMapList);
+			PortMaskSitSCVLTMap *pSitSCVLTMap = (PortMaskSitSCVLTMap *)QListObj(p);
+			QListRemoveTail(&pQOS->SitSCVLTMapList);
+			MemoryDeallocate(pSitSCVLTMap->SitSCVLTMap);
+			pSitSCVLTMap->SitSCVLTMap = NULL;
+			MemoryDeallocate(pSitSCVLTMap);
+		}
 
 		if (pQOS->SL2SCMap)
 			MemoryDeallocate(pQOS->SL2SCMap);
 		if (pQOS->SC2SLMap)
 			MemoryDeallocate(pQOS->SC2SLMap);
-
 		MemoryDeallocate(pQOS);
 	}
 	portp->pQOS = NULL;
@@ -535,6 +543,13 @@ void PortDataFreeBufCtrlTable(FabricData_t *fabricp, PortData *portp)
 	}
 	portp->pBufCtrlTable = NULL;
 }
+void PortDataFreeCongExchange(FabricData_t *fabricp, PortData *portp)
+{
+	if (portp->pCongExchange) {
+		MemoryDeallocate(portp->pCongExchange);
+	}
+	portp->pCongExchange = NULL;
+}
 
 
 void PortDataFreePartitionTable(FabricData_t *fabricp, PortData *portp)
@@ -543,6 +558,25 @@ void PortDataFreePartitionTable(FabricData_t *fabricp, PortData *portp)
 		MemoryDeallocate(portp->pPartitionTable);
 	}
 	portp->pPartitionTable = NULL;
+}
+
+/* Free Annex A18 virtualization data attached to a physical port. */
+void PortDataFreeVirtData(FabricData_t *fabricp, PortData *portp)
+{
+	(void)fabricp;
+	if (!portp->pVirt)
+		return;
+	if (portp->pVirt->VPorts) {
+		uint32 i;
+
+		for (i = 0; i < portp->pVirt->NumVPorts; i++) {
+			if (portp->pVirt->VPorts[i].pGuidBlocks)
+				MemoryDeallocate(portp->pVirt->VPorts[i].pGuidBlocks);
+		}
+		MemoryDeallocate(portp->pVirt->VPorts);
+	}
+	MemoryDeallocate(portp->pVirt);
+	portp->pVirt = NULL;
 }
 
 
@@ -748,6 +782,84 @@ void QOSDataAddSCSCMap(PortData *portp, uint8_t outport, int extended, const STL
 	StlAddPortToPortMask(pSC2SC2->outports, outport);
 }
 
+// Add a SC Mapping Table to QOS data
+// If a matching SC Mapping table already exists, add egress to its port mask
+// Otherwise, create a new entry in the SC Mapping Table list for this table.
+void QOSDataAddSitSCVLTMap(PortData *portp, uint8_t outport, const STL_SIT_SCVLTMAP *pSitSCVLTMap) {
+	LIST_ITEM *p;
+	QOSData *pQOS = portp->pQOS;
+	PortMaskSitSCVLTMap *pSitSCVLTMap2;
+	PortMaskSitSCVLTMap *pEmptySitSCVLTMap2 = NULL;
+	int entryFound = 0;
+
+	if (!pQOS)
+		return;
+
+	for (p = QListHead(&pQOS->SitSCVLTMapList); p != NULL; p = QListNext(&pQOS->SitSCVLTMapList, p)) {
+		pSitSCVLTMap2 = (PortMaskSitSCVLTMap *)QListObj(p);
+
+		if (!memcmp(pSitSCVLTMap2->SitSCVLTMap, pSitSCVLTMap, sizeof(STL_SIT_SCVLTMAP))) {
+			StlAddPortToPortMask(pSitSCVLTMap2->outports, outport);
+			entryFound = 1;
+		} else if (StlIsPortInPortMask(pSitSCVLTMap2->outports, outport)) {
+			// the maps don't match but the port does, remove & replace with new map
+			StlClearPortInPortMask(pSitSCVLTMap2->outports, outport);
+			if (StlNumPortsSetInPortMask(pSitSCVLTMap2->outports, portp->nodep->NodeInfo.NumPorts) ==0) {
+				pEmptySitSCVLTMap2 = pSitSCVLTMap2;
+			}
+		}
+	}
+
+	if (entryFound) {
+		if(pEmptySitSCVLTMap2) {
+			QListRemoveItem(&pQOS->SitSCVLTMapList, &pEmptySitSCVLTMap2->SitSCVLTMapListEntry);
+		}
+		return;
+	}
+
+	pSitSCVLTMap2 = pEmptySitSCVLTMap2;
+	if (!pSitSCVLTMap2) {
+		// never found a matching map, create a new one
+		pSitSCVLTMap2 = (PortMaskSitSCVLTMap *)MemoryAllocate2AndClear(sizeof(PortMaskSitSCVLTMap), IBA_MEM_FLAG_PREMPTABLE, MYTAG);
+		if (!pSitSCVLTMap2) {
+			// memory error
+			fprintf(stderr, "%s: Unable to allocate memory\n", g_Top_cmdname);
+			return;
+		}
+
+		ListItemInitState(&pSitSCVLTMap2->SitSCVLTMapListEntry);
+		QListSetObj(&pSitSCVLTMap2->SitSCVLTMapListEntry, pSitSCVLTMap2);
+
+		pSitSCVLTMap2->SitSCVLTMap = (STL_SIT_SCVLTMAP *)MemoryAllocate2AndClear(sizeof(STL_SIT_SCVLTMAP), IBA_MEM_FLAG_PREMPTABLE, MYTAG);
+		if (!pSitSCVLTMap2->SitSCVLTMap) {
+			// memory error
+			fprintf(stderr, "%s: Unable to allocate memory\n", g_Top_cmdname);
+			return;
+		}
+		QListInsertTail(&pQOS->SitSCVLTMapList, &pSitSCVLTMap2->SitSCVLTMapListEntry);
+	}
+
+	memcpy(pSitSCVLTMap2->SitSCVLTMap, pSitSCVLTMap, sizeof(STL_SIT_SCVLTMAP));
+	StlAddPortToPortMask(pSitSCVLTMap2->outports, outport);
+}
+
+STL_SIT_SCVLTMAP * QOSDataLookupSitSCVLTMap(PortData *portp, uint8_t outport) {
+	LIST_ITEM *p;
+	PortMaskSitSCVLTMap *pSitSCVLTMap;
+	QOSData *pQOS = portp->pQOS;
+
+	if (!pQOS)
+		return NULL;
+ 
+	for (p = QListHead(&pQOS->SitSCVLTMapList); p != NULL; p = QListNext(&pQOS->SitSCVLTMapList, p)) {
+		pSitSCVLTMap = (PortMaskSitSCVLTMap *)QListObj(p);
+
+		if (StlIsPortInPortMask(pSitSCVLTMap->outports, outport))
+			return (pSitSCVLTMap->SitSCVLTMap);
+	}
+	return NULL;
+}
+
 // Set new Port Info based on a Set(PortInfo).  For use by fabric simulator
 // assumes pInfo already validated and any Noop fields filled in with correct
 // values.
@@ -811,9 +923,11 @@ void PortDataFree(FabricData_t *fabricp, PortData *portp)
 		MemoryDeallocate(portp->pPortCounters);
 	PortDataFreeQOSData(fabricp, portp);
 	PortDataFreeBufCtrlTable(fabricp, portp);
+	PortDataFreeCongExchange(fabricp, portp);
 	PortDataFreePartitionTable(fabricp, portp);
 
 
+	PortDataFreeVirtData(fabricp, portp);
 	PortDataFreeCableInfoData(fabricp, portp);
 	PortDataFreeCongestionControlTableEntries(fabricp, portp);
 	MemoryDeallocate(portp);
@@ -839,6 +953,11 @@ FSTATUS PortDataAllocateQOSData(FabricData_t *fabricp, PortData *portp)
 				fprintf(stderr, "%s: Unable to initialize SC2SCMaps member list\n", g_Top_cmdname);
 				goto fail;
 			}
+		}
+		QListInitState(&pQOS->SitSCVLTMapList);
+		if (!QListInit(&pQOS->SitSCVLTMapList)) {
+			fprintf(stderr, "%s: Unable to initialize SitSCVLTMaps member list\n", g_Top_cmdname);
+			goto fail;
 		}
 	} else {
 		// HFI and Switch Port 0 get SL2SC and SC2SL
@@ -889,6 +1008,20 @@ fail:
 	//PortDataFreeBufCtrlTable(fabricp, portp);
 	return FINSUFFICIENT_MEMORY;
 }
+FSTATUS PortDataAllocateCongExchange(FabricData_t *fabricp, PortData *portp)
+{
+	ASSERT(! portp->pCongExchange);	// or could free if present
+	portp->pCongExchange = MemoryAllocate2AndClear(sizeof(STL_SWITCH_CONG_EXG_BLK), IBA_MEM_FLAG_PREMPTABLE, MYTAG);
+	if (! portp->pCongExchange) {
+		fprintf(stderr, "%s: Unable to allocate memory\n", g_Top_cmdname);
+		goto fail;
+	}
+
+	return FSUCCESS;
+fail:
+	return FINSUFFICIENT_MEMORY;
+}
+
 
 
 FSTATUS PortDataAllocateAllBufCtrlTable(FabricData_t *fabricp)
@@ -963,7 +1096,7 @@ FSTATUS PortDataAllocateCableInfoData(FabricData_t *fabricp, PortData *portp)
 	uint16 size = STL_CIB_STD_LEN;
 	ASSERT(! portp->pCableInfoData);	// or could free if present
 
-	//Data in Low address space of Cable info is also accesed for Cable Health Report
+	//Data in Low address space of Cable info is also accessed for Cable Health Report
 	if (fabricp) {
 		if (fabricp->flags & FF_CABLELOWPAGE)
 			size = STL_CABLE_INFO_DATA_SIZE * 4;    // 2 blocks of lower page 0 and 2 blocks of upper page 0
@@ -1001,7 +1134,6 @@ FSTATUS PortDataAllocateAllCableInfo(FabricData_t *fabricp)
 
 FSTATUS PortDataAllocateCongestionControlTableEntries(FabricData_t *fabricp, PortData *portp)
 {
-	ASSERT(! portp->pCongestionControlTableEntries);	// or could free if present
 	if (! portp->nodep->CongestionInfo.ControlTableCap)
 		return FSUCCESS;
 	portp->pCongestionControlTableEntries = MemoryAllocate2AndClear(
@@ -1065,7 +1197,17 @@ PortData* NodeDataAddPort(FabricData_t *fabricp, NodeData *nodep, EUI64 guid, ST
 		portp->PortNum = pPortInfo->RID.PortNum;
 		portp->PortGUID = portp->PortNum?0:guid;
 	} else {
-		portp->PortNum = pPortInfo->PortInfo.LocalPortNum;
+		/*
+		 * PortInfo.LocalPortNum is the port a SMP arrived on, not the port
+		 * the PortInfo describes.  On an HFI with more than one port the SM
+		 * reads the other ports' PortInfo over the path of the port it
+		 * reached the node by, so every such record carries that one port
+		 * number.  The record key (RID.PortNum) always names the port the
+		 * record describes, so use it; fall back to LocalPortNum only when a
+		 * caller leaves the key unset.
+		 */
+		portp->PortNum = pPortInfo->RID.PortNum ?
+			pPortInfo->RID.PortNum : pPortInfo->PortInfo.LocalPortNum;
 		portp->PortGUID = guid;
 	}
 	portp->rate = StlLinkSpeedWidthToStaticRate(
@@ -1074,6 +1216,16 @@ PortData* NodeDataAddPort(FabricData_t *fabricp, NodeData *nodep, EUI64 guid, ST
 	portp->nodep = nodep;
 	//DisplayPortInfoRecord(&pPortInfoRecords[i], 0);
 	//printf("process PortNumber: %u\n", portp->PortNum);
+
+	portp->PortInfoExtension = pPortInfo->PortInfoExt;
+	portp->PsdPortType = STL_PORT_SUBDIVISION_NATIVE;
+
+	if (portp->PortInfo.CapabilityMask4.s.IsPortSubdivisionSupported) {
+		if ((portp->PortNum == portp->PortInfoExtension.PortSubdivision.PortNum) &&
+			(portp->PortNum != portp->PortInfoExtension.PortSubdivision.ParentPortNum)) {
+			portp->PsdPortType = STL_PORT_SUBDIVISION_ATOMIC;
+		}
+	}
 
 	if (cl_qmap_insert(&nodep->Ports, portp->PortNum, &portp->NodePortsEntry) != &portp->NodePortsEntry)
 	{
@@ -1483,6 +1635,42 @@ void NodeDataFreePorts(FabricData_t *fabricp, NodeData *nodep)
 	}
 }
 
+void NodeDataRemoveHftData(FabricData_t *fabricp, NodeData *nodep, STL_HFT_DATA *hft)
+{
+	STL_HFT_DATA *hftp;
+	SwitchData *switchp = nodep->switchp;
+	int hftType = hft->TableType;
+
+	if (hft == switchp->Hft[hftType]) {
+		// at front of list
+		switchp->Hft[hftType] = hft->next;
+	} else {
+		for (hftp = switchp->Hft[hftType]; hftp; hftp=hftp->next) {
+			if (hft == hftp->next) {
+				hftp->next = hft->next;
+				break;
+			}
+		}
+	}
+
+	if (hft->Hft.HftPtr)
+		MemoryDeallocate(hft->Hft.HftPtr);
+
+	MemoryDeallocate(hft);
+}
+
+void NodeDataRemoveAllHftData(FabricData_t *fabricp, NodeData *nodep)
+{
+	STL_HFT_DATA *hftp;
+	int i;
+	SwitchData *switchp = nodep->switchp;
+
+	for (i=0; i<STL_HFT_MAX_DATA_TYPES; i++) {
+		for (hftp = switchp->Hft[i]; hftp; hftp=switchp->Hft[i]) {
+			NodeDataRemoveHftData(fabricp, nodep, hftp);
+		}
+	}
+}
 
 void NodeDataFreeSwitchData(FabricData_t *fabricp, NodeData *nodep)
 {
@@ -1500,13 +1688,113 @@ void NodeDataFreeSwitchData(FabricData_t *fabricp, NodeData *nodep)
 		for (i = 0; i < STL_NUM_MFT_POSITIONS_MASK; ++i)
 			if (switchp->MulticastFDB[i])
 				MemoryDeallocate(switchp->MulticastFDB[i]);
+		if (switchp->pQOS)
+			MemoryDeallocate(switchp->pQOS);
 
+		NodeDataRemoveAllHftData(fabricp, nodep);
 
 		MemoryDeallocate(switchp);
 	}
 	nodep->switchp = NULL;
 }
 
+FSTATUS NodeDataAllocateHftData(FabricData_t *fabricp, NodeData *nodep, int hftType, int tableNum)
+{
+	SwitchData *switchp = nodep->switchp;
+
+	STL_HFT_DATA *hftp;
+	int i, tableSize=0;
+
+	hftp =  MemoryAllocate2AndClear(sizeof(STL_HFT_DATA), 
+            IBA_MEM_FLAG_PREMPTABLE, MYTAG);
+
+	if (!hftp)
+		return FINSUFFICIENT_MEMORY;
+
+	hftp->TableType = hftType;
+	hftp->TableNum = tableNum;
+
+	switch(hftType) {
+	case STL_HFT_CONTROL_DATA:
+		tableSize = sizeof(STL_HIERARCHICAL_CONTROL);
+		break;
+	case STL_HFT_SELECT_DATA:
+		tableSize = sizeof(STL_HFT_SELECT)*(nodep->pSwitchInfo->SwitchInfoData.HierarchicalSelectCap);
+		break;
+	case STL_HFT_TABLE_CONTROL_DATA:
+		tableSize = sizeof(STL_HFT_TBL_CONTROL);
+		break;
+	case STL_HFT_ROUTE_DATA:
+		tableSize = sizeof(STL_HFT_BLK)*(nodep->pSwitchInfo->SwitchInfoData.HierarchicalFDBCap/OPORTS_PER_BLOCK);
+		break;
+	case STL_HFT_OVERRIDE_DATA:
+		tableSize = sizeof(STL_HFT_OVERRIDE)*nodep->pSwitchInfo->SwitchInfoData.HierarchicalOverrideCap;
+		break;
+	case STL_HFT_BCAM_OVERRIDE_DATA:
+		tableSize = sizeof(STL_HFT_BCAM_OVERRIDE)*nodep->pSwitchInfo->SwitchInfoData.HierarchicalOverrideCap;
+		break;
+	}
+
+	hftp->Hft.HftPtr = MemoryAllocate2AndClear(tableSize, IBA_MEM_FLAG_PREMPTABLE, MYTAG);
+
+	if (!hftp->Hft.HftPtr) {
+		NodeDataRemoveHftData(fabricp, nodep, hftp);
+		return FINSUFFICIENT_MEMORY;
+	}
+
+	hftp->next = switchp->Hft[hftType];
+	switchp->Hft[hftType] = hftp;
+
+	if (hftType == STL_HFT_ROUTE_DATA) {
+		memset(hftp->Hft.Routes, 0x7f, sizeof(STL_HFT_BLK)*(nodep->pSwitchInfo->SwitchInfoData.HierarchicalFDBCap/OPORTS_PER_BLOCK));
+
+	} else if (hftType == STL_HFT_CONTROL_DATA && nodep->pSwitchInfo->SwitchInfoData.RoutingMode.Enabled & STL_ROUTE_LINEAR) {
+		hftp->Hft.Control->OportSelectMask.s.AtTarget = 0x3F;
+		hftp->Hft.Control->SelectTop = 6;
+
+	} else if (hftType == STL_HFT_SELECT_DATA && nodep->pSwitchInfo->SwitchInfoData.RoutingMode.Enabled & STL_ROUTE_LINEAR) {
+		hftp->Hft.Select[0].Mask.s.AtTarget		= 0x3f;
+		hftp->Hft.Select[0].Compare.s.AtTarget	= (1<<0);
+		hftp->Hft.Select[0].Action				= HFT_SEL_1MIN_TBL0;
+		hftp->Hft.Select[1].Mask.s.AtTarget		= 0x3f;
+		hftp->Hft.Select[1].Compare.s.AtTarget	= (1<<1);
+		hftp->Hft.Select[1].Action				= HFT_SEL_1MIN_TBL1;
+		hftp->Hft.Select[2].Mask.s.AtTarget		= 0x3f;
+		hftp->Hft.Select[2].Compare.s.AtTarget	= (1<<2);
+		hftp->Hft.Select[2].Action				= HFT_SEL_1MIN_TBL2;
+		hftp->Hft.Select[3].Mask.s.AtTarget		= 0x3f;
+		hftp->Hft.Select[3].Compare.s.AtTarget	= (1<<3);
+		hftp->Hft.Select[3].Action				= HFT_SEL_1MIN_TBL3;
+		hftp->Hft.Select[4].Mask.s.AtTarget		= 0x3f;
+		hftp->Hft.Select[4].Compare.s.AtTarget	= (1<<4);
+		hftp->Hft.Select[4].Action				= HFT_SEL_1MIN_TBL4;
+		hftp->Hft.Select[5].Mask.s.AtTarget		= 0x3f;
+		hftp->Hft.Select[5].Compare.s.AtTarget	= (1<<5);
+		hftp->Hft.Select[5].Action				= HFT_SEL_1MIN_TBL5;
+
+	} else if (hftType == STL_HFT_TABLE_CONTROL_DATA && nodep->pSwitchInfo->SwitchInfoData.RoutingMode.Enabled & STL_ROUTE_LINEAR) {
+		hftp->Hft.TableControl->AtTargetMask = 0xe000;
+		hftp->Hft.TableControl->AtTargetCompare = tableNum << 13;
+		hftp->Hft.TableControl->TableSelect.DSelect1.Mask = 0x1fff;
+		hftp->Hft.TableControl->OportSelect.DSelect1.Mask = 7;
+		hftp->Hft.TableControl->TableSelect.DSelect1.Shift = 3;
+		hftp->Hft.TableControl->TableSelectAdaptive.DSelect1.Mask = 0x1fff;
+		hftp->Hft.TableControl->OportSelectAdaptive.DSelect1.Mask = 7;
+		hftp->Hft.TableControl->TableSelectAdaptive.DSelect1.Shift = 3;
+
+	} else if (hftType == STL_HFT_OVERRIDE_DATA) {
+		for (i=0; i<nodep->pSwitchInfo->SwitchInfoData.HierarchicalOverrideCap; i++) {
+			hftp->Hft.Overrides[i].Index = i;
+		}
+		switchp->HFTOverrideSize = nodep->pSwitchInfo->SwitchInfoData.HierarchicalOverrideCap;
+	} else if (hftType == STL_HFT_BCAM_OVERRIDE_DATA) {
+		for (i=0; i<nodep->pSwitchInfo->SwitchInfoData.HierarchicalOverrideCap; i++) {
+			hftp->Hft.BcamOverrides[i].Index = i;
+		}
+		switchp->HFTOverrideSize = nodep->pSwitchInfo->SwitchInfoData.HierarchicalOverrideCap;
+	}
+	return FSUCCESS;
+}
 
 FSTATUS NodeDataAllocateFDB(FabricData_t *fabricp, NodeData *nodep,
 							uint32 LinearFDBSize) {
@@ -1516,6 +1804,54 @@ FSTATUS NodeDataAllocateFDB(FabricData_t *fabricp, NodeData *nodep,
 		return FINSUFFICIENT_MEMORY;
 	}
 
+	SwitchData *switchp = nodep->switchp;
+	STL_PORTMASK portmask[STL_MAX_PORTMASK] = {0};
+
+	NodeDataRemoveAllHftData(fabricp, nodep);
+
+	if (nodep->pSwitchInfo->SwitchInfoData.RoutingMode.Supported & STL_ROUTE_HIERARCHICAL &&
+		(nodep->pSwitchInfo->SwitchInfoData.RoutingMode.Enabled == STL_ROUTE_HIERARCHICAL ||
+		 nodep->pSwitchInfo->SwitchInfoData.RoutingMode.Enabled == STL_ROUTE_LINEAR)) {
+		int i;
+		for (i=0; i<=nodep->NodeInfo.NumPorts; i++)
+			StlAddPortToPortMask(portmask, i);
+
+		if (NodeDataAllocateHftData(fabricp, nodep, STL_HFT_CONTROL_DATA, 0) != FSUCCESS) {
+			fprintf(stderr, "%s: Unable to allocate memory\n", g_Top_cmdname);
+			return FINSUFFICIENT_MEMORY;
+		}
+		memcpy(switchp->Hft[STL_HFT_CONTROL_DATA]->Ports, portmask, STL_PORT_SELECTMASK_SIZE);
+
+		if (NodeDataAllocateHftData(fabricp, nodep, STL_HFT_SELECT_DATA, 0) != FSUCCESS) {
+			fprintf(stderr, "%s: Unable to allocate memory\n", g_Top_cmdname);
+			return FINSUFFICIENT_MEMORY;
+		}
+		memcpy(switchp->Hft[STL_HFT_SELECT_DATA]->Ports, portmask, STL_PORT_SELECTMASK_SIZE);
+
+		if (nodep->pSwitchInfo->SwitchInfoData.RoutingMode.Enabled & STL_ROUTE_HIERARCHICAL) {
+			if (NodeDataAllocateHftData(fabricp, nodep, STL_HFT_OVERRIDE_DATA, 0) != FSUCCESS) {
+				fprintf(stderr, "%s: Unable to allocate memory\n", g_Top_cmdname);
+				return FINSUFFICIENT_MEMORY;
+			}
+			memcpy(switchp->Hft[STL_HFT_OVERRIDE_DATA]->Ports, portmask, STL_PORT_SELECTMASK_SIZE);
+		}
+
+		for (i=0; i<nodep->pSwitchInfo->SwitchInfoData.HierarchicalRouteTableCap; i++) {
+			if (NodeDataAllocateHftData(fabricp, nodep, STL_HFT_TABLE_CONTROL_DATA, i) != FSUCCESS) {
+				fprintf(stderr, "%s: Unable to allocate memory\n", g_Top_cmdname);
+				return FINSUFFICIENT_MEMORY;
+			}
+			memcpy(switchp->Hft[STL_HFT_TABLE_CONTROL_DATA]->Ports, portmask, STL_PORT_SELECTMASK_SIZE);
+
+			if (nodep->pSwitchInfo->SwitchInfoData.RoutingMode.Enabled & STL_ROUTE_HIERARCHICAL) {
+				if (NodeDataAllocateHftData(fabricp, nodep, STL_HFT_ROUTE_DATA, i) != FSUCCESS) {
+					fprintf(stderr, "%s: Unable to allocate memory\n", g_Top_cmdname);
+					return FINSUFFICIENT_MEMORY;
+				}
+				memcpy(switchp->Hft[STL_HFT_ROUTE_DATA]->Ports, portmask, STL_PORT_SELECTMASK_SIZE);
+			}
+		}
+	}
 
 	return FSUCCESS;
 }
@@ -1555,6 +1891,11 @@ FSTATUS NodeDataAllocateSwitchData(FabricData_t *fabricp, NodeData *nodep,
 		MemoryAllocate2AndClear(switchp->PortGroupSize * 
 			sizeof(STL_PORTMASK), IBA_MEM_FLAG_PREMPTABLE, MYTAG);
 
+	// This is for the new STL2 BW Meter internal to the switch.
+	if (SwitchDataAllocateQOS(switchp) != FSUCCESS) {
+		fprintf(stderr, "%s: Unable to allocate memory (QOS)\n", g_Top_cmdname);
+		goto fail;
+	}
 
 
 	return FSUCCESS;
@@ -1563,6 +1904,20 @@ fail:
 	return FINSUFFICIENT_MEMORY;
 }
 
+//----------------------------------------------------------------------------
+
+FSTATUS SwitchDataAllocateQOS(SwitchData *sw)
+{
+	if (sw->pQOS)
+		MemoryDeallocate(sw->pQOS);
+
+	sw->pQOS = MemoryAllocate2AndClear(sizeof(SwQOSData),
+		IBA_MEM_FLAG_PREMPTABLE, MYTAG);
+	if (!sw->pQOS)
+		return FINSUFFICIENT_MEMORY;
+
+	return FSUCCESS;
+}
 
 
 //----------------------------------------------------------------------------
@@ -2179,15 +2534,17 @@ static void CLDeviceDataFreeAll(FabricData_t *fabricp, void *context)
          
 //       routeListCount = cl_qmap_count(&ccDevicep->map_dlid_to_route);
          // free all routes associated with the device
-         for (ri = cl_qmap_head(&ccDevicep->map_dlid_to_route), routeCount = 0; 
-              ri != cl_qmap_end(&ccDevicep->map_dlid_to_route); 
-              ri = cl_qmap_head(&ccDevicep->map_dlid_to_route), routeCount++) {
+         int i;
+         for (i=0; i<=MAX_STL_PORTS; i++) {
+            for (ri = cl_qmap_head(&ccDevicep->map_dlid_to_route[i]), routeCount = 0; 
+                  ri != cl_qmap_end(&ccDevicep->map_dlid_to_route[i]); 
+                  ri = cl_qmap_head(&ccDevicep->map_dlid_to_route[i]), routeCount++) {
             clRouteData_t *ccRoutep; 
             
             if (NULL == (ccRoutep = PARENT_STRUCT(ri, clRouteData_t, AllRoutesEntry)))
                break;
             else {
-               cl_qmap_remove_item(&ccDevicep->map_dlid_to_route, &ccRoutep->AllRoutesEntry); 
+               cl_qmap_remove_item(&ccDevicep->map_dlid_to_route[i], &ccRoutep->AllRoutesEntry); 
                MemoryDeallocate(ccRoutep);
             }
 
@@ -2198,6 +2555,7 @@ static void CLDeviceDataFreeAll(FabricData_t *fabricp, void *context)
             } 
             */ 
          }
+        }
          
          if (deviceListCount >= DEF_MAX_FREE_DEV) {
             if (deviceCount % PROGRESS_FREQ == 0 || deviceCount == 0) {
@@ -2278,15 +2636,15 @@ static clDeviceData_t* CLFindGuidDevice(FabricData_t *fabricp, uint64 guid)
 }
 
 //PYTHON: def lookup_vertex (self, ref) :
-static clVertixData_t* CLGraphFindConnVertex(clGraphData_t *graphp, clConnData_t *ccConnp) 
+static clVertexData_t* CLGraphFindConnVertex(clGraphData_t *graphp, clConnData_t *ccConnp) 
 { 
    cl_map_item_t *mi; 
-   clVertixData_t *ccVertexp = NULL; 
+   clVertexData_t *ccVertexp = NULL; 
    
    if (graphp->Vertices) {
       mi = cl_qmap_get(&graphp->map_conn_to_vertex_conn, (uint64)ccConnp); 
       if (mi != cl_qmap_end(&graphp->map_conn_to_vertex_conn)) {
-         ccVertexp = PARENT_STRUCT(mi, clVertixData_t, AllVerticesEntry);
+         ccVertexp = PARENT_STRUCT(mi, clVertexData_t, AllVerticesEntry);
       }
    }
    return ccVertexp;
@@ -2298,10 +2656,10 @@ static int CLGraphDataAddVertex(clGraphData_t *graphp, clConnData_t *ccConnp, in
    cl_map_item_t *mi; 
    
    //PYTHON: vertex = self.map_ref_to_vertex.get(ref)
-   /* CJKING: Addtional thought required on how to map a connection
+   /* CJKING: Additional thought required on how to map a connection
     * to a Vertex.  Currently, doing linear search via CLGraphFindConnVertex()
     */
-   clVertixData_t *ccVertexp = CLGraphFindConnVertex(graphp, ccConnp); 
+   clVertexData_t *ccVertexp = CLGraphFindConnVertex(graphp, ccConnp); 
    
    //PYTHON: if vertex :
    if (ccVertexp) {
@@ -2309,7 +2667,7 @@ static int CLGraphDataAddVertex(clGraphData_t *graphp, clConnData_t *ccConnp, in
          fprintf(stderr, "Warning, Vector Id %d already exist\n", ccVertexp->Id); 
       return ccVertexp->Id;
    } else {
-      ccVertexp = (clVertixData_t *)MemoryAllocate2AndClear(sizeof(clVertixData_t), IBA_MEM_FLAG_PREMPTABLE, MYTAG);        
+      ccVertexp = (clVertexData_t *)MemoryAllocate2AndClear(sizeof(clVertexData_t), IBA_MEM_FLAG_PREMPTABLE, MYTAG);        
       if (!ccVertexp) {
          fprintf(stderr, "%s: Unable to allocate memory\n", g_Top_cmdname);
       } else {
@@ -2327,10 +2685,10 @@ static int CLGraphDataAddVertex(clGraphData_t *graphp, clConnData_t *ccConnp, in
             mi = cl_qmap_insert(&graphp->map_conn_to_vertex_conn, (uint64)ccConnp, &ccVertexp->AllVerticesEntry); 
             if (mi != &ccVertexp->AllVerticesEntry) {
                //if (verbose >= 4) {
-               fprintf(stderr, "%s: Duplicate connection found in vertix map: %p\n", g_Top_cmdname, ccVertexp->Connection); 
+               fprintf(stderr, "%s: Duplicate connection found in vertex map: %p\n", g_Top_cmdname, ccVertexp->Connection); 
                //}
                MemoryDeallocate(ccVertexp); 
-               ccVertexp = PARENT_STRUCT(mi, clVertixData_t, AllVerticesEntry);
+               ccVertexp = PARENT_STRUCT(mi, clVertexData_t, AllVerticesEntry);
             }
             //PYTHON: self.num_vertices += 1
             graphp->NumVertices++; 
@@ -2543,6 +2901,7 @@ static void* CLFabricDataBuildRouteGraphThread(void *context)
    uint32 thrdId = ((clThreadContext_t *)context)->threadId; 
    ValidateCLTimeGetCallback_t timeGetCallback = ((clThreadContext_t *)context)->timeGetCallback;
    uint32 usedSLs = ((clThreadContext_t*)context)->usedSLs;
+   int i=0;
    //PYTHON: for src_hfi in fabric.hfis :
    for (srcHcaLstp = ((clThreadContext_t *)context)->srcHcaList;
          l < ((clThreadContext_t *)context)->srcHcaListLength;
@@ -2597,9 +2956,32 @@ static void* CLFabricDataBuildRouteGraphThread(void *context)
                   PortData *portp = NULL; 
                   clRouteData_t *ccRoutep = NULL; 
                   //PYTHON: if dlid in hfi.routes :
-                  mi = cl_qmap_get(&hfip->map_dlid_to_route, dlid);
-                  if (mi != cl_qmap_end(&hfip->map_dlid_to_route))
-                     ccRoutep = PARENT_STRUCT(mi, clRouteData_t, AllRoutesEntry);
+                  if (!previous_connection){     //This is the first hop, from an HFI. Find the route for the DLID from the list.
+                     for (i=0; i<=MAX_STL_PORTS; i++) {
+                        mi = cl_qmap_get(&hfip->map_dlid_to_route[i], dlid);
+                        if (mi != cl_qmap_end(&hfip->map_dlid_to_route[i])){
+                           ccRoutep = PARENT_STRUCT(mi, clRouteData_t, AllRoutesEntry);
+                           break; // Found route
+                        }   
+                     } 
+                     //No route found
+                     if (verbose >= 4) {
+                        if (!ccRoutep)
+                           printf("  [%d] HFI GUID 0x%016"PRIx64": no route to DLID 0x%04x\n", (int)thrdId, hfip->nodep->NodeInfo.NodeGUID, dlid); 
+                     }
+                  }
+                  else {
+                     int index=0; //In LINEAR case or HFI use index 0
+
+                     if (hfip->nodep->NodeInfo.NodeType == STL_NODE_SW){ 
+                        if (hfip->nodep->pSwitchInfo->SwitchInfoData.RoutingMode.Enabled & STL_ROUTE_HIERARCHICAL)
+                           index = previous_connection->ToPortNum;	
+                     }
+                     mi = cl_qmap_get(&hfip->map_dlid_to_route[index], dlid);
+                     if (mi != cl_qmap_end(&hfip->map_dlid_to_route[index]))
+                        ccRoutep = PARENT_STRUCT(mi, clRouteData_t, AllRoutesEntry);
+
+                  }
 
                   if (ccRoutep) {
                      //PYTHON: port = hfi.routes[dlid]
@@ -2753,14 +3135,14 @@ static void* CLFabricDataBuildRouteGraphThread(void *context)
 }
 
 //PYTHON: def split_out_vertex (self, new_graph, vertex) :
-static FSTATUS CLGraphDataSplitOutVertex(clGraphData_t *graphp, clGraphData_t *newGraphp, clVertixData_t *vertexp, int verbose) 
+static FSTATUS CLGraphDataSplitOutVertex(clGraphData_t *graphp, clGraphData_t *newGraphp, clVertexData_t *vertexp, int verbose) 
 { 
    FSTATUS status = FSUCCESS; 
    int ii, nn, new_vertex_id, new_sink_id, new_source_id; 
    uint32 neighborsLength = 0, neighborsCount = 0; 
-   clVertixData_t * sink,*source; 
+   clVertexData_t * sink,*source; 
    clArcData_t *arcp; 
-   clVertixData_t **neighbors = NULL; 
+   clVertexData_t **neighbors = NULL; 
    
    
    //PYTHON: if vertex.refcount :
@@ -2886,24 +3268,24 @@ static void** CLDijkstraAllocArray(uint32 nRows, uint32 nCols, uint32 entryLenth
    return array;
 }
 
-static clVertixDataDistance_t* CLDijkstraAddVertexDistance(cl_qmap_t *mapp, clVertixData_t *vertixp, int verbose) 
+static clVertexDataDistance_t* CLDijkstraAddVertexDistance(cl_qmap_t *mapp, clVertexData_t *vertexp, int verbose) 
 { 
    cl_map_item_t *mi; 
-   clVertixDataDistance_t *entryp = NULL; 
+   clVertexDataDistance_t *entryp = NULL; 
    
-   if (mapp && vertixp) {
-      entryp = (clVertixDataDistance_t *)MemoryAllocate2AndClear(sizeof(clVertixDataDistance_t), IBA_MEM_FLAG_PREMPTABLE, MYTAG); 
+   if (mapp && vertexp) {
+      entryp = (clVertexDataDistance_t *)MemoryAllocate2AndClear(sizeof(clVertexDataDistance_t), IBA_MEM_FLAG_PREMPTABLE, MYTAG); 
       if (!entryp) 
          fprintf(stderr, "%s: Unable to allocate memory\n", g_Top_cmdname); 
       else {
-         entryp->vertixp = vertixp; 
-         mi = cl_qmap_insert(mapp, vertixp->Id, &entryp->AllVerticesEntry); 
+         entryp->vertexp = vertexp; 
+         mi = cl_qmap_insert(mapp, vertexp->Id, &entryp->AllVerticesEntry); 
          if (verbose >= 4) 
-            printf("Add distance vertix Id %d\n", vertixp->Id); 
+            printf("Add distance vertex Id %d\n", vertexp->Id); 
          if (mi != &entryp->AllVerticesEntry) {
             MemoryDeallocate(entryp); 
             entryp = NULL; 
-            fprintf(stderr, "Error, failed to add vertix Id %d\n", vertixp->Id);
+            fprintf(stderr, "Error, failed to add vertex Id %d\n", vertexp->Id);
          }
       }
    }
@@ -2915,12 +3297,12 @@ static int CLDijkstraVertexPopDistance(cl_qmap_t *mapp)
 { 
    uint32 id = -1; 
    cl_map_item_t *mi; 
-   clVertixDataDistance_t *entryp; 
+   clVertexDataDistance_t *entryp; 
    
    mi = cl_qmap_head(mapp); 
    if (mi != cl_qmap_end(mapp)) {
-      if (NULL != (entryp = PARENT_STRUCT(mi, clVertixDataDistance_t, AllVerticesEntry))) {
-         id = entryp->vertixp->Id; 
+      if (NULL != (entryp = PARENT_STRUCT(mi, clVertexDataDistance_t, AllVerticesEntry))) {
+         id = entryp->vertexp->Id; 
          cl_qmap_remove_item(mapp, &entryp->AllVerticesEntry); 
          MemoryDeallocate(entryp);
       }
@@ -2954,7 +3336,7 @@ static FSTATUS CLDijkstraGetDistance(uint32 **distances, uint32 nRows, uint32 nC
 static int CLDijkstraCheckDistancesAndRoutes(clGraphData_t *graphp, uint32 **distances, uint32 **routes, uint32 nRows, uint32 nCols, uint32 verbose) 
 { 
    uint32 ii, jj, errors = 0;      //PYTHON: errors = 0
-   clVertixData_t * i,*j; 
+   clVertexData_t * i,*j; 
    
    //PYTHON: for i in graph.vertices :
    for (ii = 0; ii < graphp->VerticesLength; ii++) {
@@ -3079,7 +3461,9 @@ NodeData* CLDataAddDevice(FabricData_t *fabricp, NodeData *nodep, STL_LID lid, i
       
       ccDevicep->nodep = nodep; 
       ccDevicep->Lid = lid; 
-      cl_qmap_init(&ccDevicep->map_dlid_to_route, NULL); 
+      int i;
+      for (i=0; i<=MAX_STL_PORTS; i++)
+          cl_qmap_init(&ccDevicep->map_dlid_to_route[i], NULL); 
       //PYTHON: fabric.devices.append(device)
       //PYTHON: fabric.map_guid_to_ib_device[guid] = device
       mi = cl_qmap_insert(&fabricp->map_guid_to_ib_device, nodep->NodeInfo.NodeGUID, &ccDevicep->AllDevicesEntry); 
@@ -3197,8 +3581,13 @@ FSTATUS CLDataAddRoute(FabricData_t *fabricp, STL_LID slid, STL_LID dlid, PortDa
    ccDevicep = PARENT_STRUCT(mi, clDeviceData_t, AllDevicesEntry); 
    
    //PYTHON: route = ib_device.routes.get(dlid)
-   mi = cl_qmap_get(&ccDevicep->map_dlid_to_route, dlid); 
-   if (mi != cl_qmap_end(&ccDevicep->map_dlid_to_route)) 
+   int index=0; //In the LINEAR case or HFI case use index 0.
+   if (ccDevicep->nodep->NodeInfo.NodeType == STL_NODE_SW)  
+       if (ccDevicep->nodep->pSwitchInfo->SwitchInfoData.RoutingMode.Enabled & STL_ROUTE_HIERARCHICAL)
+          index = sportp->PortNum;	
+
+   mi = cl_qmap_get(&ccDevicep->map_dlid_to_route[index], dlid); 
+   if (mi != cl_qmap_end(&ccDevicep->map_dlid_to_route[index])) 
       ccRoutep = PARENT_STRUCT(mi, clRouteData_t, AllRoutesEntry); 
    
    if (ccRoutep){
@@ -3216,7 +3605,7 @@ FSTATUS CLDataAddRoute(FabricData_t *fabricp, STL_LID slid, STL_LID dlid, PortDa
       } else {
          //PYTHON: ib_device.routes[dlid] = port
          ccRoutep->portp = sportp; 
-         mi = cl_qmap_insert(&ccDevicep->map_dlid_to_route, dlid, &ccRoutep->AllRoutesEntry); 
+         mi = cl_qmap_insert(&ccDevicep->map_dlid_to_route[index], dlid, &ccRoutep->AllRoutesEntry); 
          if (mi != &ccRoutep->AllRoutesEntry) {
             if (verbose >= 4) {
                fprintf(stderr, "%s: Duplicate DLID found in routes map: 0x%08x\n", g_Top_cmdname, dlid);
@@ -3373,12 +3762,12 @@ clGraphData_t* CLGraphDataSplit(clGraphData_t *graphp, int verbose)
 { 
    uint32 vv; 
    clGraphData_t *newGraphp; 
-   clVertixData_t *rootVertexp = NULL;     //PYTHON: root = None
+   clVertexData_t *rootVertexp = NULL;     //PYTHON: root = None
    
    
    //PYTHON: for vertex in self.vertices :
    for (vv = 0; vv < graphp->NumVertices; vv++) {
-      clVertixData_t *vertexp = graphp->Vertices[vv]; 
+      clVertexData_t *vertexp = graphp->Vertices[vv]; 
       
       //PYTHON: if vertex.refcount :
       if (vertexp->RefCount) {
@@ -3421,7 +3810,7 @@ void CLGraphDataPrune(clGraphData_t *graphp, ValidateCLTimeGetCallback_t timeGet
       progress = 0; 
       //PYTHON: for vertex in self.vertices :
       for (vv = 0; vv < graphp->NumVertices; vv++) {
-         clVertixData_t *vertexp = graphp->Vertices[vv]; 
+         clVertexData_t *vertexp = graphp->Vertices[vv]; 
          
          //PYTHON: if vertex.refcount :
          if (vertexp->RefCount) {
@@ -3490,12 +3879,12 @@ FSTATUS CLDijkstraFindDistancesAndRoutes(clGraphData_t *graphp, clDijkstraDistan
    uint32 ii, jj, d, current = 0; 
    uint32 next, numVertices, maxDistance; 
    uint32 **distances = NULL,**routes = NULL; 
-   clVertixData_t *i = NULL,*j = NULL; 
+   clVertexData_t *i = NULL,*j = NULL; 
    uint32 *dist = NULL,*route = NULL,*previous = NULL; 
    cl_qmap_t previousLstMap; 
    
    
-   // allocate persistant multidimensional arrays and temporary buffers
+   // allocate persistent multidimensional arrays and temporary buffers
    if (!graphp || !respData) 
       return FINVALID_PARAMETER;
    nRows = graphp->VerticesLength;
@@ -3581,7 +3970,7 @@ FSTATUS CLDijkstraFindDistancesAndRoutes(clGraphData_t *graphp, clDijkstraDistan
             
             //PYTHON: for c in graph.vertices[current].outbound :
             for (c = 0; c < graphp->Vertices[current]->OutboundCount; c++) {
-               clVertixData_t *j; 
+               clVertexData_t *j; 
                clArcData_t *arcp; 
                
                if (graphp->Vertices[current]->Outbound[c] >= 0 && (arcp = CLGraphFindIdArc(graphp, graphp->Vertices[current]->Outbound[c]))) {
@@ -3674,7 +4063,7 @@ FSTATUS CLDijkstraFindDistancesAndRoutes(clGraphData_t *graphp, clDijkstraDistan
          
          //PYTHON: for c in graph.vertices[i.id].outbound :
          for (c = 0; c < graphp->Vertices[i->Id]->OutboundCount; c++) {
-            clVertixData_t *j; 
+            clVertexData_t *j; 
             clArcData_t *arcp; 
             
             if (graphp->Vertices[i->Id]->Outbound[c] >= 0 && (arcp = CLGraphFindIdArc(graphp, graphp->Vertices[i->Id]->Outbound[c]))) {
@@ -3787,7 +4176,7 @@ void CLDijkstraFindCycles(FabricData_t *fabricp,
    uint32 ii, dii, next_id, cycles = 0;        //PYTHON: cycles = 0
    int done_vertices_entries = 0, *done_vertices = NULL; 
    uint32 cycle_histogram_entries = 0, *cycle_histogram = NULL, *distance_list = NULL; 
-   clVertixData_t *i = NULL; 
+   clVertexData_t *i = NULL; 
    ValidateCreditLoopRoutesContext_t *cp = (ValidateCreditLoopRoutesContext_t *)context; 
    int xmlFmt = (cp->format == 1) ? 1 : 0; 
    int verbose = (xmlFmt) ? 0 : cp->detail; 
@@ -3820,7 +4209,7 @@ void CLDijkstraFindCycles(FabricData_t *fabricp,
          if (dii != DIJKSTRA_INFINITY) {
             int indent = cp->indent;  //4;
             uint32 step; 
-            clVertixData_t *j; 
+            clVertexData_t *j; 
             
             if (dii || verbose >= 4) {
                (void)linkSummaryCallback(i->Id, ib_connection_source_to_str(fabricp, i->Connection), dii, 1, indent, context); 
@@ -3885,7 +4274,7 @@ void CLDijkstraFindCycles(FabricData_t *fabricp,
                   
                   //PYTHON: for arc_id in j.outbound :
                   for (jj = 0; jj < j->OutboundCount; jj++) {
-                     clVertixData_t *k; 
+                     clVertexData_t *k; 
                      clArcData_t *arcp; 
                      
                      if (!(j->Outbound[jj] >= 0 && (arcp = CLGraphFindIdArc(graphp, j->Outbound[jj])))) {

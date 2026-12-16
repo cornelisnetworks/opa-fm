@@ -1,6 +1,7 @@
 /* BEGIN_ICS_COPYRIGHT5 ****************************************
 
 Copyright (c) 2015-2020, Intel Corporation
+Copyright (c) 2021-2026, Cornelis Networks
 
 Redistribution and use in source and binary forms, with or without
 modification, are permitted provided that the following conditions are met:
@@ -10,7 +11,7 @@ modification, are permitted provided that the following conditions are met:
     * Redistributions in binary form must reproduce the above copyright
       notice, this list of conditions and the following disclaimer in the
       documentation and/or other materials provided with the distribution.
-    * Neither the name of Intel Corporation nor the names of its contributors
+    * Neither the name of Cornelis Networks nor the names of its contributors
       may be used to endorse or promote products derived from this software
       without specific prior written permission.
 
@@ -208,7 +209,7 @@ sa_process_inflight_rmpp_request(Mai_t *maip, sa_cntxt_t* sa_cntxt) {
 	IB_ENTER("sa_process_inflight_rmpp_request", maip, sa_cntxt, 0, 0);
     //
     //	Process only inflight rmpp requests 
-    //  ACKs of inprogress GETMULTI requests also come here
+    //  ACKs of in-progress GETMULTI requests also come here
     //
     if (sa_cntxt->hashed  && !sa_cntxt->reqInProg) {
 		sa_send_reply( maip, sa_cntxt );
@@ -296,6 +297,24 @@ sa_process_mad(Mai_t *maip, sa_cntxt_t* sa_cntxt) {
 	case SA_LFT_RECORD:
 		(void)sa_LFTableRecord(maip, sa_cntxt);
 		break;
+	case STL_SA_ATTR_HIERARCHICAL_FWDTBL_RECORD:
+		(void)sa_HFTableRecord(maip, sa_cntxt);
+		break;
+	case STL_SA_ATTR_HIERARCHICAL_CONTROL_RECORD:
+		(void)sa_HFTControlRecord(maip, sa_cntxt);
+		break;
+	case STL_SA_ATTR_HIERARCHICAL_TABSEL_RECORD:
+		(void)sa_HFTableSelectRecord(maip, sa_cntxt);
+		break;
+	case STL_SA_ATTR_HIERARCHICAL_TABCTRL_RECORD:
+		(void)sa_HFTableControlRecord(maip, sa_cntxt);
+		break;
+	case STL_SA_ATTR_HIER_OVERRIDE_RECORD:
+		(void)sa_HFTOverrideRecord(maip, sa_cntxt);
+		break;
+	case STL_SA_ATTR_HIER_BCAM_OVERRIDE_RECORD:
+		(void)sa_HFTBcamOverrideRecord(maip, sa_cntxt);
+		break;
 	case SA_LINK_RECORD:
 		(void)sa_LinkRecord(maip, sa_cntxt);
 		break;
@@ -334,6 +353,24 @@ sa_process_mad(Mai_t *maip, sa_cntxt_t* sa_cntxt) {
 	case STL_SA_ATTR_SC2VL_R_MAPTBL_RECORD:
 		(void)sa_SCVLTableRecord(maip, sa_cntxt);
 		break;
+	case STL_SA_ATTR_SIT2SC2VL_T_MAPTBL_RECORD:
+		(void)sa_SitSCVLTTableRecord(maip, sa_cntxt);
+		break;
+	case STL_SA_ATTR_VIRT_INFO_RECORD:
+		(void)sa_VirtualizationInfoRecord(maip, sa_cntxt);
+		break;
+	case STL_SA_ATTR_VNODE_RECORD:
+		(void)sa_VNodeRecord(maip, sa_cntxt);
+		break;
+	case STL_SA_ATTR_VPORT_INFO_RECORD:
+		(void)sa_VPortInfoRecord(maip, sa_cntxt);
+		break;
+	case STL_SA_ATTR_VPORT_GUID_INFO_RECORD:
+		(void)sa_VPortGUIDInfoRecord(maip, sa_cntxt);
+		break;
+	case STL_SA_ATTR_VPORT_PARTITION_TABLE_RECORD:
+		(void)sa_VPortPartitionTableRecord(maip, sa_cntxt);
+		break;
 	case SA_SMINFO_RECORD:
 		(void)sa_SMInfoRecord(maip, sa_cntxt);
 		break;
@@ -342,6 +379,9 @@ sa_process_mad(Mai_t *maip, sa_cntxt_t* sa_cntxt) {
 		break;
 	case SA_VLARBITRATION_RECORD:
 		(void)sa_VLArbitrationRecord(maip, sa_cntxt);
+		break;
+	case STL_SA_ATTR_BW_ARBTABLE_RECORD:
+		(void)sa_BwArbitrationRecord(maip, sa_cntxt);
 		break;
     case SA_TRACE_RECORD:
 		(void)sa_TraceRecord(maip, sa_cntxt);
@@ -361,6 +401,15 @@ sa_process_mad(Mai_t *maip, sa_cntxt_t* sa_cntxt) {
 		break;
 	case STL_SA_ATTR_SWITCH_CONG_RECORD:
 		(void)sa_SwitchCongRecord(maip, sa_cntxt);
+		break;
+	case STL_SA_ATTR_SW_CONG_EXCH_RECORD:
+		(void)sa_SwitchCongExchRecord(maip, sa_cntxt);
+		break;
+	case STL_SA_ATTR_SW_TELEM_EXCH_RECORD:
+		(void)sa_SwitchTelemExchRecord(maip, sa_cntxt);
+		break;
+	case STL_SA_ATTR_HFI_CONG_CTRL_EXCH_RECORD:
+		(void) sa_HfiCongCtrlExchRecord(maip, sa_cntxt);
 		break;
 	case STL_SA_ATTR_SWITCH_PORT_CONG_RECORD:
 		(void)sa_SwitchPortCongRecord(maip, sa_cntxt);
@@ -408,7 +457,7 @@ sa_process_mad(Mai_t *maip, sa_cntxt_t* sa_cntxt) {
 
     /* 
      * switch to sa writer mai handle for sending out remainder of rmpp responses
-     * Mutipath request are set after complete receipt of requests in sa_process_getmulti
+     * Multipath request are set after complete receipt of requests in sa_process_getmulti
      */
     if (maip->base.aid != SA_MULTIPATH_RECORD) sa_cntxt->sendFd = fd_sa_writer->fdMai;
 
@@ -810,7 +859,7 @@ sa_receive_getmulti(Mai_t *maip, sa_cntxt_t* sa_cntxt) {
                 /* check to make sure that RMPPFlags.First is set */
                 if (!(samad.header.u.tf.rmppFlags & RMPP_FLAGS_FIRST)) {
                     IB_LOG_WARN_FMT( "sa_receive_getmulti", 
-                           "ABORTING - invalid muli pkt first flag[%d] with segnum 1 from LID[0x%x] for TID["FMT_U64"]",
+                           "ABORTING - invalid multi pkt first flag[%d] with segnum 1 from LID[0x%x] for TID["FMT_U64"]",
                            samad.header.u.tf.rmppFlags, (int)maip->addrInfo.slid, maip->base.tid);
 					INCREMENT_COUNTER(smCounterRmppStatusAbortInconsistentFirstSegnum);
                     rc = RMPP_STATUS_ABORT_INCONSISTENT_FIRST_SEGNUM;
@@ -1143,7 +1192,7 @@ sa_send_multi(Mai_t *maip, sa_cntxt_t *sa_cntxt ) {
         if (sa_cntxt->mad.base.aid == SA_MULTIPATH_RECORD) {
             sa_cntxt->mad.base.aid = SA_PATH_RECORD;
         }
-        /* 8-bit cheksum of the rmpp response */
+        /* 8-bit checksum of the rmpp response */
         sa_cntxt->chkSum = 0;
         if (saRmppCheckSum) {
             for (i=0; i<sa_cntxt->len; i++) {
@@ -1319,7 +1368,7 @@ sa_send_multi(Mai_t *maip, sa_cntxt_t *sa_cntxt ) {
                    sa_cntxt->chkSum, sa_cntxt->lid, sa_cntxt->tid,
                    (int)(delta/1000000), (int)((delta - delta/1000000*1000000))/1000, delta);
         }
-        /* validate that the 8-bit cheksum of the rmpp response is still the same as when we started */
+        /* validate that the 8-bit checksum of the rmpp response is still the same as when we started */
         if (saRmppCheckSum) {
             chkSum = 0;
             for (i=0; i<sa_cntxt->len; i++) {
@@ -1341,8 +1390,8 @@ sa_send_multi(Mai_t *maip, sa_cntxt_t *sa_cntxt ) {
 	maip = &sa_cntxt->mad ;
     /* 
      * send segments up till Window Last (WL) and wait for ACK 
-     * Due to possible concurrency issue if reader is pre-empted while 
-     * sending segement 1 and writer runs to process ACK of seg 1, use 
+     * Due to possible concurrency issue if reader is preempted while 
+     * sending segment 1 and writer runs to process ACK of seg 1, use 
      * a local var for WL.
      * In the future we need to add individual context locking if we intend 
      * to go with a pool of SA threads.
@@ -1494,7 +1543,7 @@ sa_cache_init(void)
 // Allocates a cache entry marked as transient, which is created an on-the-fly
 // to hold aggregates of other cached data (such as an "all nodes" query, which
 // can be built from the FI and Switch caches rather than being stored
-// seperately).
+// separately).
 //
 Status_t
 sa_cache_alloc_transient(SACacheEntry_t *caches[], int count, SACacheEntry_t **outCache)
@@ -1717,6 +1766,7 @@ Status_t
 sa_Authenticate_Path(STL_LID srcLid, STL_LID dstLid) {
 	int		i;
 	int		j;
+	uint8_t		lidCap;
 	STL_LID		topLid;
 	Node_t		*nodep;
 	Port_t		*portp;
@@ -1757,7 +1807,8 @@ sa_Authenticate_Path(STL_LID srcLid, STL_LID dstLid) {
 				continue;
 			}
 
-			topLid = portp->portData->lid + (1 << portp->portData->lmc) - 1;
+			lidCap = 1 << sm_get_lid_path_bits(tp, portp->portData->lmc);
+			topLid = portp->portData->lid + lidCap - 1;
 
 			if ((portp->portData->lid <= srcLid) && (srcLid <= topLid)) {
 				srcAuth.lid = srcLid;
@@ -1829,6 +1880,7 @@ sa_Authenticate_Path(STL_LID srcLid, STL_LID dstLid) {
 
 Status_t
 sa_Authenticate_Access(uint32_t type, STL_LID srcLid, STL_LID dstLid, STL_LID reqLid) {
+	uint8_t 	lidCap;
 	STL_LID		topLid;
 	Node_t		*nodep;
 	Port_t		*portp;
@@ -1860,7 +1912,8 @@ sa_Authenticate_Access(uint32_t type, STL_LID srcLid, STL_LID dstLid, STL_LID re
 				continue;
 			}
 
-			topLid = portp->portData->lid + (1 << portp->portData->lmc) - 1;
+			lidCap = 1 << sm_get_lid_path_bits(&old_topology, portp->portData->lmc);
+			topLid = portp->portData->lid + lidCap - 1;
 
 			if ((portp->portData->lid <= reqLid) && (reqLid <= topLid)) {
 				reqAuth.lid = reqLid;
@@ -1948,6 +2001,79 @@ sa_Compare_PKeys(STL_PKEY_ELEMENT *key1, STL_PKEY_ELEMENT *key2) {
 	return(VSTATUS_BAD);
 }
 
+
+Status_t
+sa_Compare_Endpoint_PKeys(Port_t *a, VPort_t *av, Port_t *b, VPort_t *bv)
+{
+	IB_ENTER(__func__, a, b, av, bv);
+
+	if (!sm_valid_port(a) || !sm_valid_port(b)) {
+		IB_EXIT(__func__, VSTATUS_BAD);
+		return VSTATUS_BAD;
+	}
+
+	if (sm_same_endpoint(a, av, b, bv)) {
+		IB_EXIT(__func__, VSTATUS_OK);
+		return VSTATUS_OK;
+	}
+
+	/*
+	 * IBTA A18.5.2/CA18-17 preserve VPort isolation: two distinct VPorts on
+	 * one physical node do not inherit the physical-node P_Key bypass.
+	 */
+	if (!av && !bv && a->portData->nodePtr == b->portData->nodePtr) {
+		IB_EXIT(__func__, VSTATUS_OK);
+		return VSTATUS_OK;
+	}
+
+	{
+		STL_PKEY_ELEMENT *aPKeys = sm_endpoint_pkeys(a, av);
+		STL_PKEY_ELEMENT *bPKeys = sm_endpoint_pkeys(b, bv);
+
+		/* CA18-17 requires unavailable VPort tables to fail closed. */
+		if ((av && !av->pkeyValid) || (bv && !bv->pkeyValid)) {
+			IB_EXIT(__func__, VSTATUS_BAD);
+			return VSTATUS_BAD;
+		}
+
+		if (aPKeys && bPKeys &&
+			sa_Compare_PKeys(aPKeys, bPKeys) == VSTATUS_OK) {
+			IB_EXIT(__func__, VSTATUS_OK);
+			return VSTATUS_OK;
+		}
+	}
+
+	IB_EXIT(__func__, VSTATUS_BAD);
+	return VSTATUS_BAD;
+}
+
+/*
+ * May the requester see the virtualization SA record of this target endpoint?
+ *
+ * The virtualization records (VirtualizationInfo, VNode, VPortInfo,
+ * VPortGUIDInfo, VPortPartitionTable) expose another tenant's VPort GUID/LID
+ * mapping and P_Key table, so they get the same requester-vs-target P_Key
+ * isolation as NodeRecord/PathRecord (IBTA A18.5/CA18-17: when a VPort is the
+ * requester or the target, its own VPort Partition Table is the one compared).
+ * The comparison fails closed when either VPort's P_Key cache is not valid.
+ *
+ * fullAdmin mirrors sa_NodeRecord: a request carrying the default FM P_Key
+ * (full administrative member) is not filtered, so FM-host tools such as
+ * opareport still see every VPort.
+ *
+ * tgtVp must be NULL for VPort0: VPort0 is the physical port and is compared
+ * through the physical P_Key table, exactly as a LID lookup of the physical
+ * LID resolves (sm_find_port_lid_ex returns no VPort for it).
+ */
+boolean
+sa_VPortRecordVisible(boolean fullAdmin, Port_t *reqPortp, VPort_t *reqVp,
+	Port_t *tgtPortp, VPort_t *tgtVp)
+{
+	if (fullAdmin)
+		return TRUE;
+
+	return sa_Compare_Endpoint_PKeys(reqPortp, reqVp, tgtPortp, tgtVp) == VSTATUS_OK;
+}
 
 Status_t
 sa_Compare_Port_PKeys(Port_t *port1, Port_t *port2) {
@@ -2082,6 +2208,26 @@ sa_data_offset(uint16_t class, uint16_t type) {
             template_fieldp = IbPortInfoRecordFieldMask;
             }
 		break;
+	case STL_SA_ATTR_VIRT_INFO_RECORD:
+		template_length = sizeof(STL_VIRTUALIZATION_INFO_RECORD);
+		template_fieldp = StlVirtInfoRecordFieldMask;
+		break;
+	case STL_SA_ATTR_VNODE_RECORD:
+		template_length = sizeof(STL_VNODE_RECORD);
+		template_fieldp = StlVNodeRecordFieldMask;
+		break;
+	case STL_SA_ATTR_VPORT_INFO_RECORD:
+		template_length = sizeof(STL_VPORT_INFO_RECORD);
+		template_fieldp = StlVPortInfoRecordFieldMask;
+		break;
+	case STL_SA_ATTR_VPORT_GUID_INFO_RECORD:
+		template_length = sizeof(STL_VPORT_GUID_INFO_RECORD);
+		template_fieldp = StlVPortGUIDInfoRecordFieldMask;
+		break;
+	case STL_SA_ATTR_VPORT_PARTITION_TABLE_RECORD:
+		template_length = sizeof(STL_VPORT_PARTITION_TABLE_RECORD);
+		template_fieldp = StlVPortPartitionTableRecordFieldMask;
+		break;
 	case STL_SA_ATTR_SWITCHINFO_RECORD:
 		template_length = sizeof(STL_SWITCHINFO_RECORD);
 		template_fieldp = StlSwitchInfoRecordFieldMask;
@@ -2089,6 +2235,30 @@ sa_data_offset(uint16_t class, uint16_t type) {
 	case STL_SA_ATTR_LINEAR_FWDTBL_RECORD:
 		template_length = sizeof(STL_LINEAR_FORWARDING_TABLE_RECORD);
 		template_fieldp = StlLFTRecordFieldMask;
+		break;
+	case STL_SA_ATTR_HIERARCHICAL_FWDTBL_RECORD:
+		template_length = sizeof(STL_HIERARCHICAL_FORWARDING_TABLE_RECORD);
+		template_fieldp = StlHFTRecordFieldMask;
+		break;
+	case STL_SA_ATTR_HIERARCHICAL_CONTROL_RECORD:
+		template_length = sizeof(STL_HIERARCHICAL_CONTROL_RECORD);
+		template_fieldp = StlHFTControlRecordFieldMask;
+		break;
+	case STL_SA_ATTR_HIERARCHICAL_TABSEL_RECORD:
+		template_length = sizeof(STL_HIERARCHICAL_TABLE_SELECT_RECORD);
+		template_fieldp = StlHFTableSelectRecordFieldMask;
+		break;
+	case STL_SA_ATTR_HIERARCHICAL_TABCTRL_RECORD:
+		template_length = sizeof(STL_HIERARCHICAL_TABLE_CONTROL_RECORD);
+		template_fieldp = StlHFTableControlRecordFieldMask;
+		break;
+	case STL_SA_ATTR_HIER_OVERRIDE_RECORD:
+		template_length = sizeof(STL_HIERARCHICAL_OVERRIDE_RECORD);
+		template_fieldp = StlHFTOverrideRecordFieldMask;
+		break;
+	case STL_SA_ATTR_HIER_BCAM_OVERRIDE_RECORD:
+		template_length = sizeof(STL_HIERARCHICAL_BCAM_OVERRIDE_RECORD);
+		template_fieldp = StlHFTBcamOverrideRecordFieldMask;
 		break;
 	case STL_SA_ATTR_MCAST_FWDTBL_RECORD:
 		template_length = sizeof(STL_MULTICAST_FORWARDING_TABLE_RECORD);
@@ -2128,9 +2298,17 @@ sa_data_offset(uint16_t class, uint16_t type) {
 		template_length = sizeof(STL_VLARBTABLE_RECORD);
 		template_fieldp = StlVLArbTableRecordFieldMask;
 		break;
+	case STL_SA_ATTR_BW_ARBTABLE_RECORD:
+		template_length = sizeof(STL_BW_ARBTABLE_RECORD);
+		template_fieldp = StlBwArbTableRecordFieldMask;
+		break;
 	case SA_PATH_RECORD:
 			template_length = sizeof(IB_PATH_RECORD);
 			template_fieldp = PathRecordFieldMask;
+		break;
+	case STL_SA_ATTR_HFI_CONG_CTRL_EXCH_RECORD:
+		template_length = sizeof(STL_HFI_CONGESTION_CONTROL_EXCHANGE_RECORD);
+		template_fieldp = StlHfiCongCtrlExchRecordFieldMask;
 		break;
 	case STL_SA_ATTR_MCMEMBER_RECORD:
 		if (class == STL_SA_CLASS_VERSION) {
@@ -2196,6 +2374,23 @@ char *sa_getAidName(uint16_t aid) {
 
 	if (aid < 0x40)
 		return(aidName[aid]);
+	else if (aid >= STL_SA_ATTR_VIRT_INFO_RECORD &&
+		aid <= STL_SA_ATTR_VPORT_PARTITION_TABLE_RECORD) {
+		switch (aid) {
+		case STL_SA_ATTR_VIRT_INFO_RECORD:
+			return "VirtualizationInfoRecord";
+		case STL_SA_ATTR_VNODE_RECORD:
+			return "VNodeRecord";
+		case STL_SA_ATTR_VPORT_INFO_RECORD:
+			return "VPortInfoRecord";
+		case STL_SA_ATTR_VPORT_GUID_INFO_RECORD:
+			return "VPortGUIDInfoRecord";
+		case STL_SA_ATTR_VPORT_PARTITION_TABLE_RECORD:
+			return "VPortPartitionTableRecord";
+		default:
+			break;
+		}
+	}
 	else if (aid >= 0x80 && aid <= 0x97)
 		return(aidNameHigh[aid-0x80]);
 	else if (aid == SA_INFORM_RECORD)	/* 0xF3 */
@@ -2224,6 +2419,22 @@ uint8_t linkWidthToRate(PortData_t *portData) {
 				case STL_LINK_WIDTH_2X: return IB_STATIC_RATE_56G; // STL_STATIC_RATE_50G;
 				case STL_LINK_WIDTH_3X: return IB_STATIC_RATE_80G; // STL_STATIC_RATE_75G;
 				case STL_LINK_WIDTH_4X: return IB_STATIC_RATE_100G;
+				default: return IB_STATIC_RATE_1GB; // Invalid!
+		}
+		case STL_LINK_SPEED_50G:
+			switch (portInfo->LinkWidth.Active) {
+				case STL_LINK_WIDTH_1X: return IB_STATIC_RATE_56G; // STL_STATIC_RATE_50G;
+				case STL_LINK_WIDTH_2X: return IB_STATIC_RATE_100G;
+				case STL_LINK_WIDTH_3X: return IB_STATIC_RATE_168G;// STL_STATIC_RATE_150G;
+				case STL_LINK_WIDTH_4X: return IB_STATIC_RATE_200G;
+				default: return IB_STATIC_RATE_1GB; // Invalid!
+		}
+		case STL_LINK_SPEED_100G:
+			switch (portInfo->LinkWidth.Active) {
+				case STL_LINK_WIDTH_1X: return IB_STATIC_RATE_100G;
+				case STL_LINK_WIDTH_2X: return IB_STATIC_RATE_200G;
+				case STL_LINK_WIDTH_3X: return IB_STATIC_RATE_300G;
+				case STL_LINK_WIDTH_4X: return IB_STATIC_RATE_400G;
 				default: return IB_STATIC_RATE_1GB; // Invalid!
 		}
 		default: return IB_STATIC_RATE_1GB; // Invalid!
@@ -2443,13 +2654,17 @@ void lid_iterator_init(lid_iterator_t *iter,
 				int path_mode,
 			   	STL_LID *slid, STL_LID *dlid)
 {
+	uint8_t srcShift, dstShift;
+	srcShift = sm_get_lid_path_bits(sm_topop, src_portp->portData->lmc);
+	dstShift = sm_get_lid_path_bits(sm_topop, dst_portp->portData->lmc);
+
 	*slid = iter->slid = iter->src_start = src_start_lid;
 	iter->src_endp1 = iter->src_start + src_lid_len ;
-	iter->src_lmc_mask = ~(0xffffffff<<src_portp->portData->lmc);
+	iter->src_lmc_mask = ~(0xffffffff<<srcShift);
 
 	*dlid = iter->dlid = iter->dst_start = dst_start_lid;
 	iter->dst_endp1 = iter->dst_start + dst_lid_len;
-	iter->dst_lmc_mask = ~(0xffffffff<<dst_portp->portData->lmc);
+	iter->dst_lmc_mask = ~(0xffffffff<<dstShift);
 
 	switch (path_mode) {
 	case PATH_MODE_PAIRWISE:
@@ -2572,20 +2787,24 @@ void lid_iterator_init1(lid_iterator_t *iter,
 			   	STL_LID *dlid)
 {
 	STL_LID slid_offset;
+	uint8_t srcShift, dstShift;
+
+	srcShift = sm_get_lid_path_bits(sm_topop, src_portp->portData->lmc);
+	dstShift = sm_get_lid_path_bits(sm_topop, dst_portp->portData->lmc);
 
 	//iter->src_start = src_portp->portData->lid;
 	iter->src_start = src_lid_start;
 	iter->slid = slid;
 	//iter->src_endp1 = iter->src_start + (1<<src_portp->portData->lmc);
 	iter->src_endp1 = iter->src_start + src_lid_len;
-	iter->src_lmc_mask = ~(0xffffffff<<src_portp->portData->lmc);
+	iter->src_lmc_mask = ~(0xffffffff<<srcShift);
 	slid_offset = slid & iter->src_lmc_mask;
 
 	//*dlid = iter->dlid = iter->dst_start = dst_portp->portData->lid;
 	*dlid = iter->dlid = iter->dst_start = dst_lid_start;
 	//iter->dst_endp1 = iter->dst_start + (1<<dst_portp->portData->lmc);
 	iter->dst_endp1 = iter->dst_start + dst_lid_len;
-	iter->dst_lmc_mask = ~(0xffffffff<<dst_portp->portData->lmc);
+	iter->dst_lmc_mask = ~(0xffffffff<<dstShift);
 
 	switch (path_mode) {
 	case PATH_MODE_PAIRWISE:

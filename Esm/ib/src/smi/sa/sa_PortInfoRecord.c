@@ -1,6 +1,7 @@
 /* BEGIN_ICS_COPYRIGHT5 ****************************************
 
 Copyright (c) 2015-2020, Intel Corporation
+Copyright (c) 2021-2026, Cornelis Networks
 
 Redistribution and use in source and binary forms, with or without
 modification, are permitted provided that the following conditions are met:
@@ -10,7 +11,7 @@ modification, are permitted provided that the following conditions are met:
     * Redistributions in binary form must reproduce the above copyright
       notice, this list of conditions and the following disclaimer in the
       documentation and/or other materials provided with the distribution.
-    * Neither the name of Intel Corporation nor the names of its contributors
+    * Neither the name of Cornelis Networks nor the names of its contributors
       may be used to endorse or promote products derived from this software
       without specific prior written permission.
 
@@ -166,6 +167,23 @@ sa_PortInfoRecord_Set(uint8_t *prp, Node_t *nodep, Port_t *portp, STL_SA_MAD *sa
 	portInfoRecord.RID.EndPortLID = lid;
 	portInfoRecord.RID.PortNum = portp->index;
 	portInfoRecord.PortInfo = portp->portData->portInfo;
+	/*
+	 * Guard PortInfoExt: only populate when PSD or TELEM features are active,
+	 * or when an HFI port with virtualization enabled advertises
+	 * VirtualLIDSubfields.  For such an HFI port the cache is exported only
+	 * while portInfoExtensionValid is set, i.e. when this sweep's
+	 * sm_set_vport_lid_check() read it back from (or wrote it to) the device.
+	 * If that Get failed, or the port has no VPorts, the extension is left
+	 * zeroed rather than exposing a stale or never-read value.
+	 */
+	if (sm_is_portinfoext_needed(portp->index, &portp->portData->portInfo,
+		&nodep->switchInfo, SM_PIE_CHECK_ALL) ||
+		(portp->index > 0 && portp->portData->virtualizationEnabled &&
+		 portp->portData->vports &&
+		 portp->portData->portInfoExtensionValid &&
+		 StlPortHasVirtualLIDSubfields(&portp->portData->portInfo))) {
+		portInfoRecord.PortInfoExt = portp->portData->portInfoExtension;
+	}
 	sm_popo_get_ldr_log(&sm_popo, portp, portInfoRecord.LinkDownReasons);
 
     /* IBTA 1.2 C15-0.2.2 - zero out mKey if not trusted request */
@@ -264,9 +282,9 @@ sa_PortInfoRecord_GetTable(Mai_t *maip, uint32_t *records) {
 	data = sa_data;
 	bytes = Calculate_Padding(sizeof(STL_PORTINFO_RECORD));
 
-//
-//  Verify the size of the data received for the request
-//
+	//
+	//  Verify the size of the data received for the request
+	//
 	if ( maip->datasize-sizeof(STL_SA_MAD_HEADER) < sizeof(STL_PORTINFO_RECORD) ) {
 		IB_LOG_ERROR_FMT(__func__,
 			"invalid MAD length; size of STL_PORTINFO_RECORD[%"PRISZT"], datasize[%d]",

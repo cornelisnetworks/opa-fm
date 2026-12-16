@@ -10,7 +10,7 @@ modification, are permitted provided that the following conditions are met:
     * Redistributions in binary form must reproduce the above copyright
       notice, this list of conditions and the following disclaimer in the
       documentation and/or other materials provided with the distribution.
-    * Neither the name of Intel Corporation nor the names of its contributors
+    * Neither the name of Cornelis Networks nor the names of its contributors
       may be used to endorse or promote products derived from this software
       without specific prior written permission.
 
@@ -57,12 +57,12 @@ OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 
 
 #define FE_SERVICE_ID       (0x1100d03c34834444ull)
-#define FE_SERVICE_NAME     "Intel OmniPath Fabric Executive"
+#define FE_SERVICE_NAME     "Cornelis Networks Omni-Path Fabric Executive"
 
 #define SM_SERVICE_ID       (0x1100d03c34822222ull)
 #define SM_SERVICE_ID_SEC   (0x1100d03c34822222ull)
-#define SM_SERVICE_NAME     "Primary Intel OmniPath Subnet Manager"
-#define SM_SERVICE_NAME_SEC "Secondary Intel OmniPath Subnet Manager"
+#define SM_SERVICE_NAME     "Primary Cornelis Networks Omni-Path Subnet Manager"
+#define SM_SERVICE_NAME_SEC "Secondary Cornelis Networks Omni-Path Subnet Manager"
 
 
 #define  IF3_REGFORCE_PORT      (1)      /* force the registration */
@@ -89,7 +89,7 @@ OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 #define	SA_SRP_NAME_LEN		124
 
 /*
- * Function used to do call backs while manager is communicating over IF3.
+ * Function used for callbacks while the manager is communicating over IF3.
  */
 typedef void  (*AsyncCallBack_t)(IBhandle_t fd , Mai_t *mad, void *context);
 
@@ -97,7 +97,7 @@ typedef struct {
     uint8_t         flag;	/* flag indicating whether the entry is in use */
 
     STL_LID         slid;	/* this port lid */
-    STL_LID         dlid;	/* the managers port lid */
+    STL_LID         dlid;	/* the manager's port LID */
     STL_LID         saLid;	/* where the sa lives */
     uint8_t         lmc;	/* lmc of port */
     uint64_t        SubnetTO;	/* Subnet Timeout */
@@ -116,14 +116,14 @@ typedef struct {
     IBhandle_t      fdr;	/* handle used for recv */
     IBhandle_t      fds;	/* handle used for command sends. */
 
-    uint8_t         cb_flag;	/* If call back set this is true. */
-    AsyncCallBack_t cb_func;	/* callback function for high priority data 
+    uint8_t         cb_flag;	/* True if a callback is set. */
+    AsyncCallBack_t cb_func;	/* callback function for high-priority data 
 				 * received while speaking to FE 
 				 */
     IBhandle_t      cb_fd;	/* callback handle to listen on currently while 
-				 * doing recieve from FE
+				 * doing receive from FE
 				 */
-    void           *cb_ctx;	/* context to pass to call back function */
+    void           *cb_ctx;	/* context to pass to callback function */
 
     uint8_t         guidIsValid;	/* true if the guid is valid */
     int8_t          vfi_guid;	/* Guid being used by vfi  - set to -1 when not initialized */
@@ -134,7 +134,7 @@ typedef struct {
     uint8_t         isRegistered;	/* true if Manager service is
 					 * registered */
     uint8_t         servName[SA_SRP_NAME_LEN];	/* name of service */
-    uint64_t        servID;	/* service ID regiseter */
+    uint64_t        servID;	/* service ID register */
     uint32_t        retries;
     uint64_t        timeout;
     uint8_t         rmppCreateFilters;
@@ -148,7 +148,7 @@ typedef struct {
 
 Status_t if3_timeout_retry(IBhandle_t fd, uint64_t timeout, uint32_t retry);
 /**/
-/* Data structure to pass back information to call back function*/
+/* Data structure to pass information back to callback function */
 /**/
 
 typedef struct
@@ -161,7 +161,8 @@ typedef struct
 }CBTxRxData_t;
 
 /**/
-/* Return values from CBTxRxFunc_t supported */
+/* Return values supported by CBTxRxFunc_t */
+
 /* VSTATUS_OK   - continue to get data from SA*/
 /* VSTATUS_DROP - terminate data reception from SA*/
 /**/

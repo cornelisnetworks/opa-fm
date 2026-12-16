@@ -1,6 +1,7 @@
 /* BEGIN_ICS_COPYRIGHT7 ****************************************
 
 Copyright (c) 2015-2020, Intel Corporation
+Copyright (c) 2021-2026, Cornelis Networks
 
 Redistribution and use in source and binary forms, with or without
 modification, are permitted provided that the following conditions are met:
@@ -10,7 +11,7 @@ modification, are permitted provided that the following conditions are met:
     * Redistributions in binary form must reproduce the above copyright
       notice, this list of conditions and the following disclaimer in the
       documentation and/or other materials provided with the distribution.
-    * Neither the name of Intel Corporation nor the names of its contributors
+    * Neither the name of Cornelis Networks nor the names of its contributors
       may be used to endorse or promote products derived from this software
       without specific prior written permission.
 
@@ -45,6 +46,7 @@ OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 #include "iba/stl_sm_priv.h"
 #include "sm_l.h"
 #include "sm_parallelsweep.h"
+
 
 typedef struct {
 	ParallelWorkItem_t item;
@@ -85,7 +87,7 @@ _get_mkey(Node_t *nodep, uint64_t *mkey, uint8_t portNum)
 	}
 	if ((portp = sm_get_port(nodep, p)) == NULL) {
 		cs_log(VS_LOG_ERROR, __func__,
-			"Failed to find mkey for for node %s ; port %u",
+			"Failed to find mkey for node %s ; port %u",
 			sm_nodeDescString(nodep), p);
 		return (VSTATUS_NODEV);
 	}
@@ -101,7 +103,7 @@ sm_get_buffer_control_tables(SmMaiHandle_t *fd, Node_t *nodep,
 	Status_t status = FERROR;
 	uint8_t num_ports;
 	STL_BUFFER_CONTROL_TABLE *pbct;
-    uint8 maxcount = STL_NUM_BFRCTLTAB_BLOCKS_PER_DRSMP;
+    uint8 maxcount = (nodep->nodeInfo.NodeType == NI_TYPE_SWITCH) ? STL_NUM_BFRCTLTAB_BLOCKS_PER_DRSMP : 1;
 	Port_t *portp;
 
 	if (!nodep || !start_port || start_port > end_port) {
@@ -133,7 +135,7 @@ sm_get_buffer_control_tables(SmMaiHandle_t *fd, Node_t *nodep,
 	SmpAddr_t addr = SMP_ADDR_CREATE_DR(PathToPort(nodep, portp));
 
 	/*
-	 * this could be updated to query only ports which are LinkUp.
+	 * This could be updated to query only ports which are LinkUp.
 	 * But that makes the block algorithm much more difficult and for most
 	 * large fabrics you will only be missing a small number of links which
 	 * means it is likely just as efficient to query all ports in large ranges.
@@ -142,6 +144,19 @@ sm_get_buffer_control_tables(SmMaiHandle_t *fd, Node_t *nodep,
 		uint8_t n = MIN(maxcount, (end_port - port)+1);
 		uint32_t am = (n << 24) | port;
 		STL_BUFFER_CONTROL_TABLE *buf = &pbct[port-start_port];
+
+		/* If multi-port HFI, then need to update DR address. */
+		if ((nodep->nodeInfo.NodeType == NI_TYPE_CA) && (port > start_port)) {
+				portp = sm_get_port(nodep, port);
+				if (!sm_valid_port(portp)) continue;
+				SmpAddr_t addr2 = SMP_ADDR_CREATE_DR(PathToPort(nodep, portp));
+				addr = addr2;
+		}
+
+		/* DR path may not have been initialized yet, because the link associated
+		 * with the port is still being discovered.
+		 */
+		if (!sm_valid_port_dr_path(portp)) continue;
 
 		status = SM_Get_BufferControlTable(fd, am, &addr, buf);
 		if (status != VSTATUS_OK) {
@@ -176,15 +191,16 @@ _set_buffer_control_tables(Node_t *nodep, uint8_t start_port, uint8_t end_port,
 	STL_BUFFER_CONTROL_TABLE bcts[], uint8_t uniform_bcts,
 	ParallelSweepContext_t *psc)
 {
-	Status_t status = VSTATUS_OK;
-    uint8 maxcount = STL_NUM_BFRCTLTAB_BLOCKS_PER_LID_SMP;
+	Status_t status = VSTATUS_OK, savedStatus = VSTATUS_OK;
+    uint8 maxcount = STL_NUM_BFRCTLTAB_BLOCKS_PER_DRSMP;
 	uint16_t port;
 	uint8_t num_ports;
 	uint64_t mkey;
 	uint32_t madStatus;
 	extern char * sm_getMadStatusText(uint16_t status);
 	Port_t *destPortp;
-	uint32_t dlid = 0;
+	SmpAddr_t addr;
+	uint16_t firstFailedPort = 0, lastFailedPort = 0;
 
 	IB_ENTER(__func__, nodep, start_port, end_port, 0);
 
@@ -215,8 +231,6 @@ _set_buffer_control_tables(Node_t *nodep, uint8_t start_port, uint8_t end_port,
 			   port, sm_nodeDescString(nodep));
 		return VSTATUS_BAD;
 	}
-
-	dlid = destPortp->portData->lid;
 	
 	MaiPool_t *maip = NULL;
 	SmMaiHandle_t * fd = NULL;
@@ -229,10 +243,11 @@ _set_buffer_control_tables(Node_t *nodep, uint8_t start_port, uint8_t end_port,
 	}
 
 	if (uniform_bcts) {
-		// All the ports have identical BCts, so send one block with the all
+		// All the ports have identical BCTs, so send one block with the all
 		// ports bit set.
 		uint32_t amod = (1<<24) + (1<<8) + start_port;
-		SmpAddr_t addr = SMP_ADDR_CREATE_LR(sm_lid, dlid);
+
+		smp_addr_set_stl_lr(sm_topop, sm_lid, destPortp->portData->lid, destPortp, &addr);
 
 		psc_unlock(psc);
 		status = SM_Set_BufferControlTable(fd, amod, &addr, &bcts[0],
@@ -240,15 +255,51 @@ _set_buffer_control_tables(Node_t *nodep, uint8_t start_port, uint8_t end_port,
 		psc_lock(psc);
 
 		if (status != VSTATUS_OK) {
-			cs_log(VS_LOG_ERROR, __func__,
-				"buffer control table query failed; node %s; %s (madStatus=%s)",
-				sm_nodeDescString(nodep),
-				cs_convert_status (status), sm_getMadStatusText(madStatus));
-			goto error;
+			if (status == VSTATUS_TIMEOUT) {
+				cs_log(VS_LOG_ERROR, __func__,
+					"buffer control table query failed; node %s ports %u-%u; %s (madStatus=%s)",
+					sm_nodeDescString(nodep), start_port, end_port,
+					cs_convert_status(status), sm_getMadStatusText(madStatus));
+				firstFailedPort = start_port;
+				lastFailedPort = end_port;
+				goto error;
+			} else {
+				cs_log(VS_LOG_ERROR, __func__,
+					"buffer control table query failed; node %s ports %u-%u; %s (madStatus=%s) -- retrying per-port",
+					sm_nodeDescString(nodep), start_port, end_port,
+					cs_convert_status(status), sm_getMadStatusText(madStatus));
+			}
+			for (port = start_port; port <= end_port; port++) {
+				Port_t *portp = sm_get_port(nodep, port);
+				if (!sm_valid_port(portp) || portp->state <= IB_PORT_DOWN ||
+					(!sm_config.forceAttributeRewrite && portp->portData->current.bfrctrl))
+					continue;
+				uint32_t port_amod = (1<<24) | port;
+				psc_unlock(psc);
+				status = SM_Set_BufferControlTable(fd, port_amod, &addr,
+					&bcts[0], mkey, &madStatus);
+				psc_lock(psc);
+				if (status != VSTATUS_OK) {
+					cs_log(VS_LOG_ERROR, __func__,
+						"buffer control table query failed; node %s port %u; %s (madStatus=%s)",
+						sm_nodeDescString(nodep), port,
+						cs_convert_status(status), sm_getMadStatusText(madStatus));
+					sm_mark_link_down(sm_topop, portp);
+					topology_changed = 1;
+					if (status == VSTATUS_TIMEOUT) {
+						firstFailedPort = port + 1;
+						lastFailedPort = end_port;
+						goto error;
+					}
+					savedStatus = status;
+				} else {
+					memcpy(&portp->portData->bufCtrlTable, &bcts[0],
+						sizeof(portp->portData->bufCtrlTable));
+					portp->portData->current.bfrctrl = 1;
+				}
+			}
+			status = savedStatus;
 		} else {
-			/**
-			 * If the Set was successful update port data
-			 */
 			for (port = start_port; port <= end_port; port++) {
 				Port_t *portp;
 				portp = sm_get_port(nodep, port);
@@ -260,6 +311,7 @@ _set_buffer_control_tables(Node_t *nodep, uint8_t start_port, uint8_t end_port,
 				}
 				memcpy(&portp->portData->bufCtrlTable, &bcts[0],
 								sizeof(portp->portData->bufCtrlTable));
+				portp->portData->current.bfrctrl = 1;
 			}
 		}
 	} else {
@@ -280,15 +332,19 @@ _set_buffer_control_tables(Node_t *nodep, uint8_t start_port, uint8_t end_port,
 					port, sm_nodeDescString(nodep));
 			}
 
-			if (!sm_valid_port(portp) || (portp->state < IB_PORT_INIT)) {
-				// We have to skip down ports, so send what we have, not
-				// including the bad port.  If this is the only port
+			if (!sm_valid_port(portp) || (portp->state < IB_PORT_INIT) ||
+				(!sm_config.forceAttributeRewrite && portp->portData->current.bfrctrl)) {
+				// We have to skip down ports and ports with a valid BCT, so
+				// send what we have, not including the port to be skipped.
+				// If this is the only port
 				// (num_ports == 1) then skip the send.
 				if (num_ports > 1) {
+					uint8_t p;
 					uint16_t first_port = port - num_ports + 1;
 					STL_BUFFER_CONTROL_TABLE *buf = &bcts[first_port-start_port];
 					uint32_t amod = ((num_ports-1)<<24) | first_port;
-					SmpAddr_t addr = SMP_ADDR_CREATE_LR(sm_lid, dlid);
+
+					smp_addr_set_stl_lr(sm_topop, sm_lid, destPortp->portData->lid, destPortp, &addr);
 
 					psc_unlock(psc);
 					status = SM_Set_BufferControlTable(fd, amod,
@@ -296,20 +352,30 @@ _set_buffer_control_tables(Node_t *nodep, uint8_t start_port, uint8_t end_port,
 					psc_lock(psc);
 					if (status != VSTATUS_OK) {
 						cs_log(VS_LOG_ERROR, __func__,
-							"buffer control table query failed; node %s; %s (madStatus=%s)",
-							sm_nodeDescString(nodep),
+							"buffer control table query failed; node %s ports %u-%u; %s (madStatus=%s)",
+							sm_nodeDescString(nodep), first_port, (uint16_t)(port - 1),
 							cs_convert_status (status), sm_getMadStatusText(madStatus));
-						goto error;
+						for (p = first_port; p < port; p++) {
+							Port_t *portp2 = sm_get_port(nodep, p);
+							if (!sm_valid_port(portp2) || portp2->state <= IB_PORT_DOWN ||
+								(!sm_config.forceAttributeRewrite && portp2->portData->current.bfrctrl))
+								continue;
+							sm_mark_link_down(sm_topop, portp2);
+						}
+						topology_changed = 1;
+						if (status == VSTATUS_TIMEOUT) {
+							firstFailedPort = port;
+							lastFailedPort = end_port;
+							goto error;
+						}
+						savedStatus = status;
 					} else {
-						/*
-						 * If the Set was successful update port data
-						 */
-						uint8_t p;
 						for (p = first_port; p < port; p++) {
 							Port_t *portp2 = sm_get_port(nodep, p);
 							if (sm_valid_port(portp2)) {
 								memcpy(&portp2->portData->bufCtrlTable, &buf[p-first_port],
 									sizeof(portp2->portData->bufCtrlTable));
+								portp2->portData->current.bfrctrl = 1;
 							}
 						}
 					}
@@ -319,10 +385,12 @@ _set_buffer_control_tables(Node_t *nodep, uint8_t start_port, uint8_t end_port,
 				num_ports = 0;
 			} else if ((num_ports == maxcount) || port == end_port) {
 				// Unlike the previous case, here we include the current port.
+				uint8_t p;
 				uint16_t first_port = port - num_ports + 1;
 				STL_BUFFER_CONTROL_TABLE *buf = &bcts[first_port-start_port];
 				uint32_t amod = (num_ports<<24) | first_port;
-				SmpAddr_t addr = SMP_ADDR_CREATE_LR(sm_lid, dlid);
+
+				smp_addr_set_stl_lr(sm_topop, sm_lid, destPortp->portData->lid, destPortp, &addr);
 
 				psc_unlock(psc);
 				status = SM_Set_BufferControlTable(fd, amod, &addr, buf,
@@ -330,15 +398,24 @@ _set_buffer_control_tables(Node_t *nodep, uint8_t start_port, uint8_t end_port,
 				psc_lock(psc);
 				if (status != VSTATUS_OK) {
 					cs_log(VS_LOG_ERROR, __func__,
-						"buffer control table query failed; node %s; %s (madStatus=%s)",
-						sm_nodeDescString(nodep),
+						"buffer control table query failed; node %s ports %u-%u; %s (madStatus=%s)",
+						sm_nodeDescString(nodep), first_port, port,
 						cs_convert_status (status), sm_getMadStatusText(madStatus));
-					goto error;
+					for (p = first_port; p <= port; p++) {
+						Port_t *portp2 = sm_get_port(nodep, p);
+						if (!sm_valid_port(portp2) || portp2->state <= IB_PORT_DOWN ||
+							(!sm_config.forceAttributeRewrite && portp2->portData->current.bfrctrl))
+							continue;
+						sm_mark_link_down(sm_topop, portp2);
+					}
+					topology_changed = 1;
+					if (status == VSTATUS_TIMEOUT) {
+						firstFailedPort = port + 1;
+						lastFailedPort = end_port;
+						goto error;
+					}
+					savedStatus = status;
 				} else {
-					/*
-					 * If the Set was successful update port data
-					 */
-					uint8_t p;
 					for (p = first_port; p <= port; p++) {
 						Port_t *portp2 = sm_get_port(nodep, p);
 						if (!portp2) {
@@ -350,16 +427,30 @@ _set_buffer_control_tables(Node_t *nodep, uint8_t start_port, uint8_t end_port,
 						}
 						memcpy(&portp2->portData->bufCtrlTable, &buf[p-first_port],
 							sizeof(portp2->portData->bufCtrlTable));
+						portp2->portData->current.bfrctrl = 1;
 					}
 				}
 
 				// Note that this will get set back to 1 by the for loop.
 				num_ports = 0;
 			}
-		}
+		}	// end for loop
 	}
 
+	if (savedStatus != VSTATUS_OK)
+		status = savedStatus;
+
 error:
+	if (firstFailedPort && lastFailedPort >= firstFailedPort) {
+		for (port = firstFailedPort; port <= lastFailedPort; port++) {
+			Port_t *portp2 = sm_get_port(nodep, port);
+			if (!sm_valid_port(portp2) || portp2->state <= IB_PORT_DOWN ||
+				(!sm_config.forceAttributeRewrite && portp2->portData->current.bfrctrl))
+				continue;
+			sm_mark_link_down(sm_topop, portp2);
+		}
+		topology_changed = 1;
+	}
 	psc_free_mai(psc, maip);
 	return (status);
 }
@@ -387,7 +478,7 @@ _bw_compare(const void * a, const void * b) { return (*(int16_t*)a - *(int16_t*)
 static Status_t
 _setup_buffer_control(int32_t memSize, int16_t * pbw, uint8_t* pmtu, int32_t wd, int32_t au,
                    bool_t shmem, bool_t wh, bool_t vl15,
-				   STL_BUFFER_CONTROL_TABLE * pBfrCtrl)
+				   STL_BUFFER_CONTROL_TABLE * pBfrCtrl, Node_t *nodep, Port_t *portp)
 {
     int       i, j;
     int32_t   intervalSize;
@@ -566,15 +657,25 @@ _setup_buffer_control(int32_t memSize, int16_t * pbw, uint8_t* pmtu, int32_t wd,
             } else {
                 pBfrCtrl->VL[i].TxSharedLimit=remainingSize;
             }
+            // We can not allow a necessary VLs to have 0 buffer space.
+            if (pBfrCtrl->VL[i].TxDedicatedLimit == 0 &&
+                pBfrCtrl->VL[i].TxSharedLimit == 0) {
+                IB_LOG_ERROR_FMT(__func__,
+                    "Node %s Port %d"FMT_PN" VL %d has no buffer space assigned",
+                    sm_nodeDescString(nodep), portp->index, sm_GetLogPortName(portp), i);
+                return VSTATUS_BAD;
+            }
         }
     }
 
     // Rule C works, but it might prevent forward progress.
-    // We need to alert the user of this condition, but do not have
-    //  meaningful information to put in the log / error messsage.
-    // Return an error here so that caller can create appropriate log msg.
+    // We need to alert the user of this condition
     if (applied == RULE_C) {
-        return (VSTATUS_BAD);
+        IB_LOG_WARN_FMT(__func__,
+			"Buffer Control Table for node %s guid " 
+			FMT_U64 " port %d"FMT_PN" may prevent forward progress. Check configuration.",
+			sm_nodeDescString(nodep), nodep->nodeInfo.NodeGUID, portp->index,
+			sm_GetLogPortName(portp));
     }
 
     return (VSTATUS_OK);
@@ -604,8 +705,8 @@ _initialize_port_bfrctrl(Topology_t * topop, Node_t * nodep, Port_t * portp,
 	if (neighborPort==NULL) {
 		IB_LOG_ERROR_FMT(__func__,
 			"Unable to find neighbor port for node %s guid "
-			FMT_U64 " Port number=%d", sm_nodeDescString(nodep),
-			nodep->nodeInfo.NodeGUID, portp->index);
+			FMT_U64 " Port number=%d"FMT_PN, sm_nodeDescString(nodep),
+			nodep->nodeInfo.NodeGUID, portp->index, sm_GetLogPortName(portp));
 
 		return (VSTATUS_BAD);
 	}
@@ -635,8 +736,9 @@ _initialize_port_bfrctrl(Topology_t * topop, Node_t * nodep, Port_t * portp,
 	if (rxMemSize==0) {
 		IB_LOG_ERROR_FMT(__func__,
 			"Overall Rx Buffer size is zero for node %s guid "
-			FMT_U64 " Port number=%d", sm_nodeDescString(neighborNode),
-			neighborNode->nodeInfo.NodeGUID, neighborPort->index);
+			FMT_U64 " Port number=%d"FMT_PN, sm_nodeDescString(neighborNode),
+			neighborNode->nodeInfo.NodeGUID, neighborPort->index,
+			sm_GetLogPortName(neighborPort));
 		return (VSTATUS_BAD);
 	}
 
@@ -667,15 +769,15 @@ _initialize_port_bfrctrl(Topology_t * topop, Node_t * nodep, Port_t * portp,
 				wd = MAX(wireDepth, neighborWireDepth);
 				if ((int32_t)(sm_config.replayDepthOverride) == -1) {
 					// No override for Replay depth
-					// Choose the min of wire depth / replay depth, and covert to bytes.
+					// Choose the min of wire depth / replay depth, and convert to bytes.
 					wd = BYTES_PER_LTP * MIN(wd, bufferDepth);
 				} else if (sm_config.replayDepthOverride == 0) {
 					// Do not consider replay depth, convert wire depth to bytes.
 					wd = wd * BYTES_PER_LTP;
 				}
 				else {
-					// Replay depth overriden.
-					// Choose the min of wire depth / replay depth, and covert to bytes.
+					// Replay depth overridden.
+					// Choose the min of wire depth / replay depth, and convert to bytes.
 					wd = MIN(wd * BYTES_PER_LTP, sm_config.replayDepthOverride);
 				}
 			} else if (sm_config.wireDepthOverride == 0) {
@@ -760,11 +862,12 @@ _initialize_port_bfrctrl(Topology_t * topop, Node_t * nodep, Port_t * portp,
 
 	// Setup the buffer control map.
 	if (_setup_buffer_control(rxMemSize, bw, mtu,  wd, au, shmem, FALSE, needVl15,
-							bct)!= VSTATUS_OK) {
+							bct, nodep, portp)!= VSTATUS_OK) {
 		IB_LOG_ERROR_FMT(__func__,
 			"Errors encountered for setup Buffer Control for node %s guid "
-			FMT_U64 " Port number=%d", sm_nodeDescString(nodep),
-			nodep->nodeInfo.NodeGUID, portp->index);
+			FMT_U64 " Port number=%d"FMT_PN, sm_nodeDescString(nodep),
+			nodep->nodeInfo.NodeGUID, portp->index, sm_GetLogPortName(portp));
+		return (VSTATUS_BAD);
 	}
 
 	return VSTATUS_OK;
@@ -827,14 +930,16 @@ _bctctrl_assignment_worker(ParallelSweepContext_t *psc, ParallelWorkItem_t *pwi)
 			topology_changed = 1;   /* indicates a fabric change has been detected */
 			IB_LOG_ERROR_FMT(__func__, "Failed to init Buffer Control "
 				"(ignoring port) on node %s nodeGuid "FMT_U64" node index "
-				"%d port index %d", sm_nodeDescString(nodep),
-				nodep->nodeInfo.NodeGUID, nodep->index, portp->index);
+				"%d port index %d"FMT_PN, sm_nodeDescString(nodep),
+				nodep->nodeInfo.NodeGUID, nodep->index, portp->index,
+				sm_GetLogPortName(portp));
 		} else {
 			if (portp->portData->current.bfrctrl) {
 				if (memcmp(&tmp_bcts[portp->index],
 					&portp->portData->bufCtrlTable,
-					sizeof(portp->portData->bufCtrlTable)))
+					sizeof(portp->portData->bufCtrlTable))) {
 					needSet = 1;
+				}
 			} else {
 				needSet = 1;
 			}
@@ -858,6 +963,11 @@ _bctctrl_assignment_worker(ParallelSweepContext_t *psc, ParallelWorkItem_t *pwi)
 			if ((status = _set_buffer_control_tables(nodep, portp->index,
 				portp->index, &tmp_bcts[portp->index], 0, psc)) != VSTATUS_OK)
 			{
+				IB_LOG_ERROR_FMT(__func__, "Failed to set Buffer Control Table "
+					"(ignoring port) on node %s nodeGuid "FMT_U64" node index "
+					"%d port index %d"FMT_PN, sm_nodeDescString(nodep),
+					nodep->nodeInfo.NodeGUID, nodep->index, portp->index,
+					sm_GetLogPortName(portp));
 				status = sm_popo_port_error(&sm_popo, sm_topop, portp, status);
 				if (status == VSTATUS_TIMEOUT_LIMIT) {
 					psc_stop(psc);
@@ -865,31 +975,25 @@ _bctctrl_assignment_worker(ParallelSweepContext_t *psc, ParallelWorkItem_t *pwi)
 				}
 			}
 			needSet = 0;
-			portp->portData->current.bfrctrl = 1;
 		}
 	}
 
 	if ((needSet || sm_config.forceAttributeRewrite) &&
 		(nodep->nodeInfo.NodeType == NI_TYPE_SWITCH &&
 		sm_config.optimized_buffer_control)) {
-			if (_set_buffer_control_tables(nodep, 1, nodep->nodeInfo.NumPorts,
-				&tmp_bcts[1], uniformBcts, psc) != VSTATUS_OK)
-			{
-				status = sm_popo_port_error(&sm_popo, sm_topop, portp, status);
-				if (status == VSTATUS_TIMEOUT_LIMIT) {
-					psc_stop(psc);
-					goto exit;
-				}
-			}
-
-			Port_t* tempPort = NULL;
-			for_all_end_ports(nodep, tempPort) {
-				if (!sm_valid_port(tempPort) || tempPort->state <= IB_PORT_DOWN)
-					continue;
-
-				tempPort->portData->current.bfrctrl = 1;
+		if ((status = _set_buffer_control_tables(nodep, 1, nodep->nodeInfo.NumPorts,
+			&tmp_bcts[1], uniformBcts, psc)) != VSTATUS_OK)
+		{
+			IB_LOG_ERROR_FMT(__func__, "Failed to set Buffer Control Tables "
+				"(ignoring switch) on node %s nodeGuid "FMT_U64" node index %d",
+				sm_nodeDescString(nodep), nodep->nodeInfo.NodeGUID, nodep->index);
+			status = sm_popo_port_error(&sm_popo, sm_topop, sm_get_port(nodep, 0), status);
+			if (status == VSTATUS_TIMEOUT_LIMIT) {
+				psc_stop(psc);
+				goto exit;
 			}
 		}
+	}
 
 exit:
 	psc_unlock(psc);

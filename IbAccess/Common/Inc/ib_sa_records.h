@@ -1,6 +1,7 @@
 /* BEGIN_ICS_COPYRIGHT3 ****************************************
 
 Copyright (c) 2015-2017, Intel Corporation
+Copyright (c) 2021-2026, Cornelis Networks
 
 Redistribution and use in source and binary forms, with or without
 modification, are permitted provided that the following conditions are met:
@@ -10,7 +11,7 @@ modification, are permitted provided that the following conditions are met:
     * Redistributions in binary form must reproduce the above copyright
       notice, this list of conditions and the following disclaimer in the
       documentation and/or other materials provided with the distribution.
-    * Neither the name of Intel Corporation nor the names of its contributors
+    * Neither the name of Cornelis Networks nor the names of its contributors
       may be used to endorse or promote products derived from this software
       without specific prior written permission.
 
@@ -32,7 +33,7 @@ OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 #ifndef _IBA_IB_SA_RECORDS_H_
 #define _IBA_IB_SA_RECORDS_H_
 
-/* IB Subnet Adminstration records and methods */
+/* IB Subnet Administration records and methods */
 
 #include "iba/public/datatypes.h"				/* Portable datatypes */
 #include "iba/stl_sm_types.h"
@@ -432,7 +433,7 @@ typedef struct _IB_SERVICE_RECORD {
 	} PACK_SUFFIX RID;
 	uint16			Reserved;
 	uint32			ServiceLease;			/* Lease period remaining for this */
-											/*		service (in secconds). */
+											/*		service (in seconds). */
 	uint8			ServiceKey[16];			/* binary service key */
 	uint8			ServiceName[64];		/* UTF8 null terminated */
 	uint8			ServiceData8[16];

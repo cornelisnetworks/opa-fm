@@ -1,6 +1,7 @@
 /* BEGIN_ICS_COPYRIGHT7 ****************************************
 
 Copyright (c) 2015-2020, Intel Corporation
+Copyright (c) 2021-2026, Cornelis Networks
 
 Redistribution and use in source and binary forms, with or without
 modification, are permitted provided that the following conditions are met:
@@ -10,7 +11,7 @@ modification, are permitted provided that the following conditions are met:
     * Redistributions in binary form must reproduce the above copyright
       notice, this list of conditions and the following disclaimer in the
       documentation and/or other materials provided with the distribution.
-    * Neither the name of Intel Corporation nor the names of its contributors
+    * Neither the name of Cornelis Networks nor the names of its contributors
       may be used to endorse or promote products derived from this software
       without specific prior written permission.
 
@@ -76,6 +77,7 @@ PrintStlPortInfoRecord(PrintDest_t * dest, int indent,
 					   const STL_PORTINFO_RECORD * pPortInfoRecord)
 {
 	const STL_PORT_INFO *pPortInfo = &pPortInfoRecord->PortInfo;
+	const STL_PORT_INFO_EXTENSION *pPortInfoExt = &pPortInfoRecord->PortInfoExt;
 	char buffer[SIZE_TIME];      // Buffer for formatting time output
 	struct tm *loctime;          // Time structure to convert into human readable time
 
@@ -85,6 +87,18 @@ PrintStlPortInfoRecord(PrintDest_t * dest, int indent,
 			  (uint32) pPortInfoRecord->RID.PortNum,
 			  (uint32) pPortInfoRecord->RID.PortNum);
 	PrintStlPortInfo(dest, indent, pPortInfo, 0, 0);
+	/*
+	 * The record carries no node type.  An HFI port with virtualization has an
+	 * extension holding only VirtualLIDSubfields: it advertises them, has no
+	 * port subdivision and no telemetry.  Print just those for it; every other
+	 * port keeps the full extension output.
+	 */
+	if (StlPortHasVirtualLIDSubfields(pPortInfo) &&
+		!pPortInfo->CapabilityMask4.s.IsPortSubdivisionSupported &&
+		pPortInfoExt->TelemSrcSel.AsReg64 == 0)
+		PrintStlPortInfoExtVirtualLID(dest, indent, pPortInfo, pPortInfoExt, 0);
+	else
+		PrintStlPortInfoExt(dest, indent, pPortInfo, pPortInfoExt, 0);
 
 	// Print out the linkdown reasons (in time order)
 	int startIdx = STL_LINKDOWN_REASON_NEXT_INDEX((STL_LINKDOWN_REASON*)&pPortInfoRecord->LinkDownReasons[0]);
@@ -196,6 +210,82 @@ PrintStlSCVLxTableRecord(PrintDest_t * dest, int indent,
 }
 
 void
+PrintStlSitSCVLtTableRecord(PrintDest_t * dest, int indent,
+						 const STL_SIT_SC2VLT_MAPPING_TABLE_RECORD * pSitSCVLtMapRecord,
+						 uint16_t attribute)
+{
+	PrintFunc(dest, "%*sLID: 0x%08x InputPort: %3u OutputPort: %3u\n",
+			  indent, "", pSitSCVLtMapRecord->RID.LID, pSitSCVLtMapRecord->RID.InputPort,
+			  pSitSCVLtMapRecord->RID.OutputPort);
+	PrintStlSitSCVLtMap(dest, indent,  "              |",
+					(STL_SIT_SCVLTMAP *) & pSitSCVLtMapRecord->SitSC2VLtMap, TRUE,
+					 attribute, FALSE);
+}
+
+/*
+ * IBTA Annex A18.5.3 SA Virtualization records. Each wrapper prints the
+ * record's RID fields, then delegates to the corresponding single-instance
+ * payload printer already used by opasmaquery (stl_sma.c). printLineByLine
+ * is not threaded through here (matches PrintStlPKeyTableRecord/
+ * PrintStlSitSCVLtTableRecord precedent above -- these SA-record printers
+ * are only used by opasaquery's non-line-by-line output path).
+ */
+void
+PrintStlVirtualizationInfoRecord(PrintDest_t * dest, int indent,
+						const STL_VIRTUALIZATION_INFO_RECORD * pRec)
+{
+	PrintFunc(dest, "%*sLID: 0x%08x\n", indent, "", pRec->RID.LID);
+	PrintStlVirtualizationInfo(dest, indent, &pRec->VirtualizationInfo, 0);
+}
+
+void
+PrintStlVNodeRecord(PrintDest_t * dest, int indent,
+						const STL_VNODE_RECORD * pRec)
+{
+	PrintFunc(dest, "%*sVPortGUID: 0x%016"PRIx64" VPortLID: 0x%08x VPortIndex: %u\n",
+			  indent, "", pRec->RID.VPortGUID, pRec->RID.VPortLID, pRec->RID.VPortIndex);
+	/* Both -o vnodeinfo and -o vnodedesc query this same record and print
+	 * the full VNodeInfo + VNodeDescription payload together. */
+	PrintStlVNodeInfo(dest, indent, &pRec->VNodeInfo, pRec->RID.VPortIndex, FALSE, 0);
+	PrintStlVNodeDescription(dest, indent, &pRec->VNodeDescription, pRec->RID.VPortIndex, FALSE, 0);
+}
+
+void
+PrintStlVPortInfoRecord(PrintDest_t * dest, int indent,
+						const STL_VPORT_INFO_RECORD * pRec)
+{
+	PrintFunc(dest, "%*sVPortGUID: 0x%016"PRIx64" VPortLID: 0x%08x VPortIndex: %u\n",
+			  indent, "", pRec->RID.VPortGUID, pRec->RID.VPortLID, pRec->RID.VPortIndex);
+	PrintStlVPortInfo(dest, indent, &pRec->VPortInfo, pRec->RID.VPortIndex, FALSE, 0);
+}
+
+void
+PrintStlVPortGUIDInfoRecord(PrintDest_t * dest, int indent,
+						const STL_VPORT_GUID_INFO_RECORD * pRec)
+{
+	PrintFunc(dest, "%*sVPortGUID: 0x%016"PRIx64" VPortLID: 0x%08x VPortIndex: %u BlockNum: %u\n",
+			  indent, "", pRec->RID.VPortGUID, pRec->RID.VPortLID,
+			  pRec->RID.VPortIndex, pRec->RID.BlockNum);
+	PrintStlVPortGUIDInfo(dest, indent, &pRec->VPortGUIDInfo,
+						  pRec->RID.VPortIndex, pRec->RID.BlockNum, FALSE, 0);
+}
+
+void
+PrintStlVPortPartitionTableRecord(PrintDest_t * dest, int indent,
+						const STL_VPORT_PARTITION_TABLE_RECORD * pRec)
+{
+	PrintFunc(dest, "%*sVPortGUID: 0x%016"PRIx64" VPortLID: 0x%08x VPortIndex: %u BlockNum: %u\n",
+			  indent, "", pRec->RID.VPortGUID, pRec->RID.VPortLID,
+			  pRec->RID.VPortIndex, pRec->RID.BlockNum);
+	/* STL_VPORT_PARTITION_TABLE shares an identical layout with the existing
+	 * STL_PARTITION_TABLE (32-entry STL_PKEY_ELEMENT block), so reuse the
+	 * existing PKeyTable printer via cast, matching PrintStlPKeyTableRecord
+	 * above. */
+	PrintStlPKeyTable(dest, indent, (const STL_PARTITION_TABLE *)&pRec->VPortPartitionTable,
+					  pRec->RID.BlockNum, 0);
+}
+
+void
 PrintStlLinearFDBRecord(PrintDest_t * dest, int indent,
 						const STL_LINEAR_FORWARDING_TABLE_RECORD *
 						pLinearFDBRecord)
@@ -208,6 +298,121 @@ PrintStlLinearFDBRecord(PrintDest_t * dest, int indent,
 					  LinearFdbData, pLinearFDBRecord->RID.BlockNum, 0);
 }
 
+void
+PrintStlHierarchicalFDBRecord(PrintDest_t * dest, int indent,
+						const STL_HIERARCHICAL_FORWARDING_TABLE_RECORD *
+						pHierarchicalFDBRecord)
+{
+	char buf[80];
+	int b;
+
+	PrintFunc(dest, "%*sLID: 0x%08x BlockNum: %6u NumBlocks: %4u\n",
+			  indent, "", pHierarchicalFDBRecord->RID.LID,
+			  pHierarchicalFDBRecord->RID.BlockNum,
+			  pHierarchicalFDBRecord->RID.Blocks);
+
+	FormatStlPortMask(buf, pHierarchicalFDBRecord->PortSelectMask, MAX_STL_PORTS, 80);
+	PrintFunc(dest, "%*s %s\n", indent, "HFT", buf);
+
+	for (b=0; b<pHierarchicalFDBRecord->RID.Blocks; b++) 
+		PrintStlHierarchicalFDB(dest, indent,
+					  &pHierarchicalFDBRecord->Hft[b],
+					  pHierarchicalFDBRecord->RID.Table,
+					  pHierarchicalFDBRecord->RID.BlockNum+b, 0);
+}
+
+void
+PrintStlHierarchicalOverrideRecord(PrintDest_t * dest, int indent,
+						const STL_HIERARCHICAL_OVERRIDE_RECORD *
+						pHierarchicalOverrideRecord)
+{
+	char buf[80];
+
+	PrintFunc(dest, "%*sLID: 0x%08x Entries: %4u\n",
+			  indent, "", pHierarchicalOverrideRecord->RID.LID,
+			  pHierarchicalOverrideRecord->RID.Entries);
+
+	FormatStlPortMask(buf, pHierarchicalOverrideRecord->PortSelectMask, MAX_STL_PORTS, 80);
+	PrintFunc(dest, "%*s %s\n", indent, "HFT Override", buf);
+
+	PrintStlHierarchicalOverride(dest, indent,
+					  pHierarchicalOverrideRecord->Overrides,
+					  pHierarchicalOverrideRecord->RID.Entries,
+					  pHierarchicalOverrideRecord->RID.EntrySize, 0);
+}
+
+void
+PrintStlHierarchicalBcamOverrideRecord(PrintDest_t * dest, int indent,
+						const STL_HIERARCHICAL_BCAM_OVERRIDE_RECORD *
+						pHierarchicalBcamOverrideRecord)
+{
+	char buf[80];
+
+	PrintFunc(dest, "%*sLID: 0x%08x Entries: %4u\n",
+			  indent, "", pHierarchicalBcamOverrideRecord->RID.LID,
+			  pHierarchicalBcamOverrideRecord->RID.Entries);
+
+	FormatStlPortMask(buf, pHierarchicalBcamOverrideRecord->PortSelectMask, MAX_STL_PORTS, 80);
+	PrintFunc(dest, "%*s %s\n", indent, "HFT BCAM Override", buf);
+
+	PrintStlHierarchicalBcamOverride(dest, indent,
+					  &pHierarchicalBcamOverrideRecord->Mask,
+					  pHierarchicalBcamOverrideRecord->Overrides,
+					  pHierarchicalBcamOverrideRecord->RID.Entries,
+					  pHierarchicalBcamOverrideRecord->RID.EntrySize, 0);
+}
+
+void
+PrintStlHierarchicalControlRecord(PrintDest_t * dest, int indent,
+						const STL_HIERARCHICAL_CONTROL_RECORD *
+						pHierarchicalControlRecord)
+{
+	PrintFunc(dest, "%*sLID: 0x%08x\n",
+			  indent, "", pHierarchicalControlRecord->RID.LID);
+
+	PrintFunc(dest, "%*s\n", indent, "HFT Control");
+
+	PrintStlHierarchicalControl(dest, indent,
+					  &pHierarchicalControlRecord->HftControl, 0);
+}
+
+void
+PrintStlHierarchicalTableSelectRecord(PrintDest_t * dest, int indent,
+						const STL_HIERARCHICAL_TABLE_SELECT_RECORD *
+						pHierarchicalTableSelectRecord)
+{
+	int i;
+	PrintFunc(dest, "%*sLID: 0x%08x EntryNum: %6u\n",
+			  indent, "", pHierarchicalTableSelectRecord->RID.LID,
+			  pHierarchicalTableSelectRecord->RID.EntryNum);
+
+	PrintFunc(dest, "%*s\n", indent, "HFT Table Select");
+
+	for (i=0; i<pHierarchicalTableSelectRecord->Entries; i++) {
+		PrintStlHierarchicalTableSelect(dest, indent,
+				  &pHierarchicalTableSelectRecord->HftSelect[i],
+				  pHierarchicalTableSelectRecord->RID.EntryNum+i, 0);
+	}
+}
+
+void
+PrintStlHierarchicalTableControlRecord(PrintDest_t * dest, int indent,
+						const STL_HIERARCHICAL_TABLE_CONTROL_RECORD *
+						pHierarchicalTableControlRecord)
+{
+	char buf[80];
+
+	PrintFunc(dest, "%*sLID: 0x%08x Table: %d\n",
+			  indent, "", pHierarchicalTableControlRecord->RID.LID,
+			  pHierarchicalTableControlRecord->RID.Table);
+
+	FormatStlPortMask(buf, pHierarchicalTableControlRecord->HftTableControl.PortSelectMask, MAX_STL_PORTS, 80);
+	PrintFunc(dest, "%*s HFT Table Control[%d] %s\n", indent, "", 
+				 pHierarchicalTableControlRecord->RID.Table, buf);
+
+	PrintStlHierarchicalTableControl(dest, indent,
+					  &pHierarchicalTableControlRecord->HftTableControl.HftTableControl, 0);
+}
 
 void
 PrintStlVLArbTableRecord(PrintDest_t * dest, int indent,
@@ -220,6 +425,16 @@ PrintStlVLArbTableRecord(PrintDest_t * dest, int indent,
 					   pVLArbTableRecord->RID.BlockNum, 0);
 }
 
+void
+PrintStlBwArbTableRecord(PrintDest_t * dest, int indent,
+						 const STL_BW_ARBTABLE_RECORD * pBwArbTableRecord)
+{
+	PrintFunc(dest, "%*sLID: 0x%08x Port: %02u\n", indent, "",
+			  pBwArbTableRecord->RID.LID,
+			  pBwArbTableRecord->RID.OutputPortNum);
+	PrintStlBwArbTable(dest, indent, &pBwArbTableRecord->BwArbTable,
+					   pBwArbTableRecord->RID.BlockNum, 0);
+}
 
 void
 PrintStlMcMemberRecord(PrintDest_t * dest, int indent,
@@ -268,6 +483,7 @@ void
 PrintStlLinkRecord(PrintDest_t * dest, int indent,
 				   const STL_LINK_RECORD * pLinkRecord)
 {
+	if (!(pLinkRecord->LinkCondition))
 	{
 
 		PrintFunc(dest, "%*sLID: 0x%08x -> 0x%08x Port: %3u -> %3u\n",
@@ -276,6 +492,20 @@ PrintStlLinkRecord(PrintDest_t * dest, int indent,
 			  pLinkRecord->RID.FromPort, pLinkRecord->ToPort);
 	}
 
+	else {
+		PrintFunc(dest, "%*sLID: 0x%08x -> 0x%08x Port: %3u -> %3u",
+			  indent, "",
+			  pLinkRecord->RID.FromLID, pLinkRecord->ToLID,
+			  pLinkRecord->RID.FromPort, pLinkRecord->ToPort);
+		PrintFunc(dest, " Condition:");
+		if (pLinkRecord->LinkCondition & STL_LINK_REC_SLOWLINKS)
+			PrintFunc(dest, " slowlinks");
+		if (pLinkRecord->LinkCondition & STL_LINK_REC_MISCONFIGLINKS)
+			PrintFunc(dest, " misconfiglinks");
+		if (pLinkRecord->LinkCondition & STL_LINK_REC_MISCONNLINKS)
+			PrintFunc(dest, " misconnlinks");
+		PrintFunc(dest, " Error Mask: 0x%08x\n", pLinkRecord->ErrorMask);
+	}
 }
 
 
@@ -559,6 +789,20 @@ void PrintQuarantinedNodeRecord(PrintDest_t *dest, int indent, const STL_QUARANT
 void PrintStlCongestionInfoRecord(PrintDest_t *dest, int indent, const STL_CONGESTION_INFO_RECORD *pCongestionInfo) {
 	PrintFunc(dest, "%*sLID %d\n", indent, "", pCongestionInfo->LID);
 	PrintStlCongestionInfo(dest, indent, &pCongestionInfo->CongestionInfo, 0);
+}
+void PrintStlSwitchCongestionExchRecord(PrintDest_t *dest, int indent, const STL_SWITCH_CONGESTION_EXCHANGE_RECORD *pSwCongExch) {
+	PrintFunc(dest, "%*sLID %d Port %d:\n", indent, "", pSwCongExch->RID.LID, pSwCongExch->RID.Port);
+	PrintStlSwitchCongestionExchBlk(dest, indent, 0, &pSwCongExch->CongestionExchange, 0);
+}
+void PrintStlSwitchTelemetryExchRecord(PrintDest_t *dest, int indent, const STL_SWITCH_TELEMETRY_EXCHANGE_RECORD *pSwTelemExch) {
+	PrintFunc(dest, "%*sLID %d Port %d:\n", indent, "", pSwTelemExch->RID.LID, pSwTelemExch->RID.Port);
+	PrintStlSwitchTelemetryExchCfg(dest, indent, &pSwTelemExch->TelemetryConfig, 0);
+	PrintStlSwitchTelemetryExchMon(dest, indent, &pSwTelemExch->TelemetryMonitor, 0);
+	PrintStlSwitchTelemetryExchBlk(dest, indent, 0, &pSwTelemExch->TelemetryExchange, 0);
+}
+void PrintStlHfiCongestionControlExchangeRecord(PrintDest_t *dest, int indent, const STL_HFI_CONGESTION_CONTROL_EXCHANGE_RECORD *pHfiCongestionControlExchangeRecord) {
+	PrintFunc(dest, "%*s LID 0x%08x\n", indent, "", pHfiCongestionControlExchangeRecord->RID.LID);
+	PrintStlHfiCongestionControlExchange(dest, indent, &pHfiCongestionControlExchangeRecord->hfiCongestionControlExchangeData, 0);
 }
 
 void PrintStlSwitchCongestionSettingRecord(PrintDest_t *dest, int indent, const STL_SWITCH_CONGESTION_SETTING_RECORD *pSwCongestionSetting) {

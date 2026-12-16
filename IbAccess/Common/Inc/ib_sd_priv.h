@@ -1,6 +1,7 @@
 /* BEGIN_ICS_COPYRIGHT3 ****************************************
 
 Copyright (c) 2015-2017, Intel Corporation
+Copyright (c) 2021-2026, Cornelis Networks
 
 Redistribution and use in source and binary forms, with or without
 modification, are permitted provided that the following conditions are met:
@@ -10,7 +11,7 @@ modification, are permitted provided that the following conditions are met:
     * Redistributions in binary form must reproduce the above copyright
       notice, this list of conditions and the following disclaimer in the
       documentation and/or other materials provided with the distribution.
-    * Neither the name of Intel Corporation nor the names of its contributors
+    * Neither the name of Cornelis Networks nor the names of its contributors
       may be used to endorse or promote products derived from this software
       without specific prior written permission.
 
@@ -33,14 +34,14 @@ OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 #define _IBA_IB_SD_PRIV_H_
 
 /* IB Subnet Data Interface
- * The subnet data interface provides a simplied interface to the SM/SA and
+ * The subnet data interface provides a simplified interface to the SM/SA and
  * automates queries, sets and deletes for commonly required information
  * from the SM/SA.
  *
  * The subnet data interface automatically handles the following:
  * - retries (client configurable)
  * - timeouts (client configurable)
- * - RMPP response coallessing and inter-record padding
+ * - RMPP response coalescing and inter-record padding
  * - extraction of selected fields from a query to provide a concise response
  * 		to client
  * - multi-tiered queries (get paths to a node, etc)
@@ -144,7 +145,7 @@ typedef
 	 IN PQUERY				pInputQuery,	/* input request */
   IN PQUERY_RESULT_VALUES pQueryResults	/* results returned from Manager */
 								 );
-typedef SDK_QUERY_CALLBACK *PQUERY_CALLBACK;/* depricated */
+typedef SDK_QUERY_CALLBACK *PQUERY_CALLBACK;/* deprecated */
 
 /* perform a query of a manager (SA, etc)
  * using 1st active port
@@ -189,7 +190,7 @@ typedef
   IN uint32					MadStatus	/* for FSUCCESS or FERROR Status: */
 		  /* manager's Mad Status code from resp */
 											);
-typedef SDK_FABRIC_OPERATION_CALLBACK *PFABRIC_OPERATION_CALLBACK;/* depricated */
+typedef SDK_FABRIC_OPERATION_CALLBACK *PFABRIC_OPERATION_CALLBACK;/* deprecated */
 
 /* perform a fabric operation (eg. set/delete, etc) against a manager
  * using 1st active port
@@ -270,7 +271,7 @@ IBA_API SDK_PORT_TRAPS_SUBSCRIBED iba_sd_port_traps_subscribed;
  * the leave to the SM on last application leaving.
  *
  * Internally this call maintains the joined state and will rejoin when
- * fabric events warrent, such as SM restart, port down and up, etc.
+ * fabric events warrant, such as SM restart, port down and up, etc.
  *
  * this does not preempt
  * data pointed to only used during duration of call
@@ -302,7 +303,7 @@ IBA_API SDK_JOIN_MULTICAST_GROUP iba_sd_join_mcgroup;
  * the leave to the SM on last application leaving.
  *
  * Internally this call maintains the joined state and will rejoin when
- * fabric events warrent, such as SM restart, port down and up, etc.
+ * fabric events warrant, such as SM restart, port down and up, etc.
  *
  * this does not preempt
  * data pointed to only used during duration of call

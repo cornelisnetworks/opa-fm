@@ -1,6 +1,7 @@
 /* BEGIN_ICS_COPYRIGHT7 ****************************************
 
 Copyright (c) 2015-2020, Intel Corporation
+Copyright (c) 2021-2026, Cornelis Networks
 
 Redistribution and use in source and binary forms, with or without
 modification, are permitted provided that the following conditions are met:
@@ -10,7 +11,7 @@ modification, are permitted provided that the following conditions are met:
     * Redistributions in binary form must reproduce the above copyright
       notice, this list of conditions and the following disclaimer in the
       documentation and/or other materials provided with the distribution.
-    * Neither the name of Intel Corporation nor the names of its contributors
+    * Neither the name of Cornelis Networks nor the names of its contributors
       may be used to endorse or promote products derived from this software
       without specific prior written permission.
 
@@ -127,7 +128,7 @@ void sm_spanning_tree_resetGlobals(void) {
          b) Only consider links that are ACTIVE.
 
    If filter_mtu_rate is not set, the SM does not consider mtu and rate of ISLs. It will consider
-   any ISL that is atleast in INIT state.
+   any ISL that is at least in INIT state.
 */
 
 Status_t sm_ideal_spanning_tree(McSpanningTree_t *mcST, int filter_mtu_rate, int32_t mtu, int32_t rate, int num_nodes, int *complete)
@@ -277,7 +278,7 @@ Status_t sm_ideal_spanning_tree(McSpanningTree_t *mcST, int filter_mtu_rate, int
 // switches are discovered during a sweep, this algorithm will break.
 //
 // There will be MTU's and rates that the fabric does not support,
-// and this algorith cannot generate a spanning tree for these values.
+// and this algorithm cannot generate a spanning tree for these values.
 // We detect these values by maintaining a count of the number of
 // edges/links calculated in the MST... For N nodes, an MST must have
 // N - 1 edges. At the end of our calculations, we mark any incomplete
@@ -842,8 +843,8 @@ void sm_calculate_spanning_tree_port_mask(void)
 					}
 				} else {
 					IB_LOG_INFINI_INFO_FMT(__func__,
-						   "can't find port %d for nodeno %d",
-						   parent_portp->portno, parent_portp->nodeno);
+						   "can't find "FMT_STL_PORT" for nodeno %d",
+						   STL_PORT_PRINTARGS(parent_portp), parent_portp->nodeno);
 				}
 
 				/* Set bits in the port mask in the switch corresponding to mcNode's parent */
@@ -886,7 +887,12 @@ void sm_add_mcmember_port_masks(void)
 		offset = mcGroup->mLid - STL_LID_MULTICAST_BEGIN;
 		for_all_multicast_members(mcGroup, mcMember) {
 			if (mcMember->portGuid == SA_FAKE_MULTICAST_GROUP_MEMBER) continue;
-			portp = sm_find_active_port_guid(topo, mcMember->portGuid);
+			VPort_t *vp = NULL;
+
+			/* VPort multicast members program their physical egress port's MFT bit. */
+			portp = sm_find_port_guid_ex(topo, mcMember->portGuid, 1, &vp);
+			if (vp)
+				portp = vp->physPortp;
 			if (!sm_valid_port(portp)) {
 				if (smDebugPerf) {
 					/* this is ok; host(s) gone and we haven't cleaned up the mcmember tables yet */
@@ -1035,7 +1041,9 @@ Status_t sm_calculate_mfts()
 				continue;
 	        if (!nodep->mftPortMaskChange && topology_passcount && sm_valid_port((portp = sm_get_port(nodep, 0)))) {
 	   	        if ((oldswp = lidmap[portp->portData->lid].oldNodep)) {
-					if (memcmp((void *)nodep->mft[offset], (void *)oldswp->mft[offset], sizeof(STL_PORTMASK) * STL_NUM_MFT_POSITIONS_MASK))
+					if (!oldswp->mft || !oldswp->mft[offset])
+						nodep->mftPortMaskChange = 1;
+					else if (memcmp((void *)nodep->mft[offset], (void *)oldswp->mft[offset], sizeof(STL_PORTMASK) * STL_NUM_MFT_POSITIONS_MASK))
 						nodep->mftPortMaskChange = 1;
 				}
         	}
@@ -1315,7 +1323,8 @@ Status_t sm_set_all_mft(int force, Topology_t *curr_tp, Topology_t *prev_tp)
 					continue;
 
 				amod = (numBlocks << 24) | (i << 22) | ((lid - STL_LID_MULTICAST_BEGIN) / STL_NUM_MFT_ELEMENTS_BLOCK);
-				SMP_ADDR_SET_LR(&addr, sm_lid, portp->portData->lid);
+				smp_addr_set_stl_lr(curr_tp, sm_lid, portp->portData->lid, portp, &addr);
+
 				status = SM_Set_MFT_Dispatch(fd_topology, amod, &addr,
 												&mft, sm_config.mkey, switchp, &sm_asyncDispatch);
 				if (status != VSTATUS_OK) {
@@ -1421,7 +1430,7 @@ LidClass_t * addLidClass(McGroupClass_t * grpClass, PKey_t pKey, uint8_t mtu, ui
 		mi = cl_qmap_insert(&grpClass->usageMap, lidClassKey(pKey, mtu, rate),
 		                    &lidClass->mapItem);
 
-		// We initialize every byte in the table to 0xFF, becase 0xFFFF is an
+		// We initialize every byte in the table to 0xFF, because 0xFFFF is an
 		// invalid lid for our purposes, and 0xFFFF will also be an effective
 		// infinite value for usageCount
 		memset(lidClass->lids, 0xFF, sizeof(LidUsage_t) * grpClass->maximumLids);
@@ -1598,7 +1607,7 @@ find_mc_group_class(IB_GID gid)
 //
 // So, we use a "highwater LID" (the first MLID that's never been used)
 // and a FIFO of MLIDs that have been freed and are available for
-// re-use.
+// reuse.
 //
 DLIST free_mlid_list;
 STL_LID highwater_mlid;
@@ -1748,7 +1757,7 @@ sm_multicast_mark_lid_in_use(STL_LID mlid) {
 // -------------------------------------------------------------------------- //
 
 /*
- * Basic macros for calulating indexes of family members in a heap
+ * Basic macros for calculating indexes of family members in a heap
  */
 #define PARENT_NODE(x) ((x - 1) >> 1)
 /* Left child is at index (2n + 1) relative to parent */
@@ -2032,7 +2041,7 @@ sm_multicast_decommision_group(McGroup_t * group)
 
 				if (lidClass->lids[i].usageCount == 0)
 				{
-					// Mark the mlid as re-usable.
+					// Mark the mlid as reusable.
 					sm_multicast_free_mlid(lidClass->lids[i].lid);
 
 					if (i != (lidClass->lidsUsed - 1))
@@ -2202,7 +2211,7 @@ sm_multicast_sync_lid(IB_GID mGid, PKey_t pKey, uint8_t mtu, uint8_t rate, STL_L
 
 /*
  * This function figures out what LID to assign to a multicast
- * group, based on the the group's GID. It does this
+ * group, based on the group's GID. It does this
  * by figuring out what 'class' this group is in... Based on
  * the group class and the number of groups already in that
  * class, and the configured maximum number of lids reserved for

@@ -1,6 +1,7 @@
 /* BEGIN_ICS_COPYRIGHT2 ****************************************
 
 Copyright (c) 2015-2020, Intel Corporation
+Copyright (c) 2021-2026, Cornelis Networks
 
 Redistribution and use in source and binary forms, with or without
 modification, are permitted provided that the following conditions are met:
@@ -10,7 +11,7 @@ modification, are permitted provided that the following conditions are met:
     * Redistributions in binary form must reproduce the above copyright
       notice, this list of conditions and the following disclaimer in the
       documentation and/or other materials provided with the distribution.
-    * Neither the name of Intel Corporation nor the names of its contributors
+    * Neither the name of Cornelis Networks nor the names of its contributors
       may be used to endorse or promote products derived from this software
       without specific prior written permission.
 
@@ -50,7 +51,7 @@ void pmDebugOn(void);
 void pmDebugOff(void);
 uint32_t pmDebugGet(void);
 
-/* debug trace control for embeded PM */
+/* debug trace control for embedded PM */
 #define _PM_TRACE(l) (l == 0) ? VS_LOG_VERBOSE : VS_LOG_INFINI_INFO
 
 // lease time for FreezeFrame, if idle more than this, discard Freeze
@@ -61,7 +62,7 @@ extern Pool_t pm_pool;
 #define DEFAULT_INTERVAL_USEC       (2000000)	// 2sec
 
 #define PM_CONN_ATTEMPTS       (10)          //how often to try to open connection
-#define PM_CONN_INTERVAL       (10000000)   //interval bettween attempts
+#define PM_CONN_INTERVAL       (10000000)   //interval between attempts
 
 extern void PmEngineStart(void);
 extern void PmEngineStop(void);

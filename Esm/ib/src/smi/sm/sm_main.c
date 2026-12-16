@@ -1,6 +1,7 @@
 /* BEGIN_ICS_COPYRIGHT7 ****************************************
 
 Copyright (c) 2015-2020, Intel Corporation
+Copyright (c) 2021-2026, Cornelis Networks
 
 Redistribution and use in source and binary forms, with or without
 modification, are permitted provided that the following conditions are met:
@@ -10,7 +11,7 @@ modification, are permitted provided that the following conditions are met:
     * Redistributions in binary form must reproduce the above copyright
       notice, this list of conditions and the following disclaimer in the
       documentation and/or other materials provided with the distribution.
-    * Neither the name of Intel Corporation nor the names of its contributors
+    * Neither the name of Cornelis Networks nor the names of its contributors
       may be used to endorse or promote products derived from this software
       without specific prior written permission.
 
@@ -221,6 +222,7 @@ SMDPLXmlConfig_t 			sm_dpl_config;
 SMMcastConfig_t 			sm_mc_config;
 SmMcastMlidShare_t 			sm_mls_config;
 SMMcastDefGrpCfg_t 			sm_mdg_config;
+SmRouteDiscoveryConfig_t	sm_rt_dscvy_config;	
 
 uint32_t					sm_xml_trace = 0;
 
@@ -868,6 +870,7 @@ Status_t sm_parse_xml_config(void) {
 	sm_mls_config = xml_config->fm_instance[sm_instance]->sm_mls_config;
 	sm_mdg_config = xml_config->fm_instance[sm_instance]->sm_mdg_config;
 #endif
+
 	// use globals for debug since the extent into the MAI subsystem
 	sm_debug = sm_config.debug;
 	smDebugPerf = sm_config.sm_debug_perf;
@@ -877,6 +880,21 @@ Status_t sm_parse_xml_config(void) {
 	smTerminateAfter = sm_config.terminateAfter;
 	if (sm_config.dumpCounters[0] != 0) 
 		smDumpCounters = sm_config.dumpCounters;
+
+	// When the legacy LW policy and/or LS policy are enabled, and the PSD policy is
+	// enabled, the relationship between these policies is still under architectural
+	// design.  For now, when PSD is enabled, automatically disable the LW and LS
+	// policies.
+	if (sm_config.hfi_link_policy.port_subdivision_policy.enabled ||
+		sm_config.isl_link_policy.port_subdivision_policy.enabled) {
+		sm_config.port_subdivision_enabled = 1;
+		sm_config.hfi_link_policy.width_policy.enabled = 0;
+		sm_config.isl_link_policy.width_policy.enabled = 0;
+		sm_config.hfi_link_policy.speed_policy.enabled = 0;
+		sm_config.isl_link_policy.speed_policy.enabled = 0;
+	} else {
+		sm_config.port_subdivision_enabled = 0;
+	}
 
 	// if LMC is zero, we will use this offset in the lid allocation logic 
 	// value of 1 is the default behavior for LMC=0
@@ -931,7 +949,7 @@ Status_t sm_parse_xml_config(void) {
 #endif
 
 #ifndef __VXWORKS__ // not required for ESM
-	// for debugging XML do not deamonize
+	// for debugging XML do not daemonize
 	if (sm_xml_trace)
 		sm_nodaemon = 1;
 #endif // __VXWORKS__
@@ -994,7 +1012,7 @@ Status_t sm_parse_xml_config(void) {
 	}
 
 
-	/* get the master ping interval params used by stanby SMs */
+	/* get the master ping interval params used by standby SMs */
 	sm_masterCheckInterval = (uint64_t)sm_config.master_ping_interval * VTIMER_1S;  /* put in in microsecs */
 	if (sm_masterCheckInterval == 0)
 		sm_masterCheckInterval = SM_CHECK_MASTER_INTERVAL * VTIMER_1S;
@@ -1042,6 +1060,7 @@ Status_t sm_parse_xml_config(void) {
 	if (sm_config.adaptiveRouting.enable && !adaptiveRoutingDisable) {
 		sm_adaptiveRouting.enable = sm_config.adaptiveRouting.enable;
 		sm_adaptiveRouting.debug = sm_config.adaptiveRouting.debug;
+		sm_adaptiveRouting.fineGrained = sm_config.adaptiveRouting.fineGrained;
 		sm_adaptiveRouting.algorithm = sm_config.adaptiveRouting.algorithm;
 		sm_adaptiveRouting.lostRouteOnly = sm_config.adaptiveRouting.lostRouteOnly;
 		sm_adaptiveRouting.arFrequency = sm_config.adaptiveRouting.arFrequency;
@@ -1299,7 +1318,7 @@ sm_check_pd_lids(ExpectedNode *eNode, ExpectedPort *ePort, bitset_t *usedLids)
 	STL_LID delta, mask;
 	STL_LID lid, first, after;
 
-	delta = 1<<ePort->lmc;
+	delta = 1<<sm_get_lid_path_bits(sm_topop, ePort->lmc);
 	mask = ~(delta-1);
 
 	IB_LOG_DEBUG1_FMT(__func__, "Delta = 0x%x, Mask = 0x%x, lmc = %x",
@@ -1718,6 +1737,10 @@ sm_main(void)
 	if ((status = sm_process_vf_info(initialVfPtr)) != VSTATUS_OK)
 		return status;
 
+	// Get Fat-tree related parameters used for fabric discovery and
+	// LLID/HLID assignment.
+	(void)sm_get_route_discovery_config(&sm_rt_dscvy_config);
+
 	//Set VirtualFabrics* in the topology_t structure
 	old_topology.vfs_ptr = initialVfPtr;
 
@@ -2080,7 +2103,7 @@ sm_main(void)
 			// This thread is the only one who
 			// calls the reconfig, so there is
 			// no chance of two reconfigures
-			// running at thes ame time.
+			// running at the same time.
 			smProcessReconfigureRequest();
 		}
 	}
@@ -2230,6 +2253,7 @@ void smAdaptiveRoutingUpdate(uint32_t externalCmd, fm_ar_config_t ar_config) {
 					sm_adaptiveRouting.algorithm = sm_config.adaptiveRouting.algorithm;
 					sm_adaptiveRouting.debug = sm_config.adaptiveRouting.debug;
 					sm_adaptiveRouting.lostRouteOnly = sm_config.adaptiveRouting.lostRouteOnly;
+					sm_adaptiveRouting.fineGrained = sm_config.adaptiveRouting.fineGrained;
 					if (externalCmd) {
 						sm_forceSweep("Re-enabling Adaptive Routing");
 					}
@@ -2331,7 +2355,7 @@ smProcessReconfigureRequest(void){
 
 	// Locking hierarchy says you can take the old topology lock for reading
 	// or writing while holding the new topology lock. However, you cannot
-	// take the new toplogy lock while holding any old topology lock. This
+	// take the new topology lock while holding any old topology lock. This
 	// routine holds the new topology lock the whole time, so it can take
 	// and release the old topology lock as needed.
 

@@ -1,6 +1,7 @@
 #!/usr/bin/make -f
 #
 # Copyright (c) 2017, Intel Corporation
+# Copyright (c) 2021-2026, Cornelis Networks
 #
 # Redistribution and use in source and binary forms, with or without
 # modification, are permitted provided that the following conditions are met:
@@ -10,7 +11,7 @@
 #     * Redistributions in binary form must reproduce the above copyright
 #       notice, this list of conditions and the following disclaimer in the
 #       documentation and/or other materials provided with the distribution.
-#     * Neither the name of Intel Corporation nor the names of its contributors
+#     * Neither the name of Cornelis Networks nor the names of its contributors
 #       may be used to endorse or promote products derived from this software
 #       without specific prior written permission.
 #
@@ -26,25 +27,46 @@
 # OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 #
 
-ifndef RELEASE_TAG
-	export RELEASE_TAG := $(shell dpkg-parsechangelog -Sversion)
-endif
+export RELEASE_TAG := $(shell dpkg-parsechangelog -Sversion)
 
 DESTDIR := $(CURDIR)/debian/tmp
 
 %:
-	dh $@ --with systemd --parallel
+	dh $@
 
 override_dh_auto_clean:
 	rm -rf $(DESTDIR)
 
+# fmbuild is not there by default, cd into Esm and make it.
 override_dh_auto_build:
-	cd Esm; \
-	./fmbuild $(BUILD_ARGS)
+	cd $(TL_DIR)/Esm; \
+	./debpremake.sh; \
+	cd $(TL_DIR)/Esm;\
+	./fmbuild $(BUILD_ARGS) -r -C
 
+# fm_install.sh is not there by default. cd into Esm and make it to make sure it
+# is there for the build, then go back to TL_DIR and do what was done previously.
 override_dh_auto_install:
-	BUILDDIR=$(CURDIR) \
-	DESTDIR=$(DESTDIR) \
-	RPM_INS=n \
+	cd $(TL_DIR); \
+	export BUILDDIR=$(CURDIR); \
+	export DESTDIR=$(DESTDIR); \
+	export RPM_INS=n; \
 	Esm/fm_install.sh
 
+#disable auto start of the service upon installation
+override_dh_systemd_start:
+	dh_systemd_start --no-start
+
+#Keep service disabled upon installation
+override_dh_systemd_enable:
+	dh_systemd_enable --no-enable
+
+# The following replaces the function of the debian/docs file by giving it a 
+# full path to find the file. Partial path from docs file was causing issues.
+override_dh_installdocs:
+	dh_installdocs $(TL_DIR)/Esm/README
+
+override_dh_auto_test:
+#TODO: Determine better way to handle.
+#      Without this noop for dh_auto_test, it will attempt to do make -j4 test
+#      in Esm. This is not a rule we currently have.

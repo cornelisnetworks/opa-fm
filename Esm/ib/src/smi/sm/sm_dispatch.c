@@ -1,6 +1,7 @@
 /* BEGIN_ICS_COPYRIGHT7 ****************************************
 
 Copyright (c) 2015-2020, Intel Corporation
+Copyright (c) 2021-2026, Cornelis Networks
 
 Redistribution and use in source and binary forms, with or without
 modification, are permitted provided that the following conditions are met:
@@ -10,7 +11,7 @@ modification, are permitted provided that the following conditions are met:
     * Redistributions in binary form must reproduce the above copyright
       notice, this list of conditions and the following disclaimer in the
       documentation and/or other materials provided with the distribution.
-    * Neither the name of Intel Corporation nor the names of its contributors
+    * Neither the name of Cornelis Networks nor the names of its contributors
       may be used to endorse or promote products derived from this software
       without specific prior written permission.
 
@@ -82,9 +83,11 @@ static void sm_dispatch_cntxt_callback(cntxt_entry_t *cntxt, Status_t cntxtStatu
 	sm_dispatch_t *disp = req->disp;
 	Node_t *nodep = NULL;
 	uint64_t now;
+	boolean stale = FALSE;
 	if (req->sweepPasscount == disp->sweepPasscount) {
 		nodep = req->nodep;
 	} else {
+		stale = TRUE;
 		IB_LOG_WARN_FMT(__func__,
 			"Stale MAD response callback for LID 0x%x, ATTR %d, AMOD 0x%08x",
               	cntxt->lid, cntxt->mad.base.aid, cntxt->mad.base.amod);
@@ -95,7 +98,13 @@ static void sm_dispatch_cntxt_callback(cntxt_entry_t *cntxt, Status_t cntxtStatu
 		sm_popo_report_timeout(&sm_popo, MAX(0, now - req->sendTime));
 	}
 
-	if (req->sendParams.callback) {
+	if (req->orphanGeneration != disp->orphanGeneration)
+		stale = TRUE;
+
+	if (req->sendParams.callback && stale && req->sendParams.skipCallbackIfStale) {
+		// callbackContext may point into topology memory that has since been
+		// freed or replaced; the response is intentionally dropped.
+	} else if (req->sendParams.callback) {
 		req->sendParams.callback(cntxt, cntxtStatus, req->sendParams.callbackContext, mad);
 	} else if (cntxt && cntxt->mad.base.aid == MAD_SMA_LFT) {
 		if (cntxtStatus == VSTATUS_TIMEOUT) {
@@ -117,6 +126,36 @@ static void sm_dispatch_cntxt_callback(cntxt_entry_t *cntxt, Status_t cntxtStatu
 			} else {
 				IB_LOG_ERROR_FMT(__func__,
 					"Bad MAD status (%d) while trying to set LFT block for LID 0x%x, AMOD 0x%08x",
+                	mad->base.status, cntxt->lid, cntxt->mad.base.amod);
+			}
+
+			sm_request_resweep(1, 0, SM_SWEEP_REASON_ROUTING_FAIL);
+		}
+	} else if (cntxt &&
+			   (cntxt->mad.base.aid == STL_MCLASS_ATTRIB_ID_HIERARCHICAL_FWD_TABLE ||
+				cntxt->mad.base.aid == STL_MCLASS_ATTRIB_ID_HIER_CONTROL ||
+				cntxt->mad.base.aid == STL_MCLASS_ATTRIB_ID_HIER_TBL_SELECT ||
+				cntxt->mad.base.aid == STL_MCLASS_ATTRIB_ID_HIER_TBL_CONTROL ||
+				cntxt->mad.base.aid == STL_MCLASS_ATTRIB_ID_HIER_OVERRIDE)) {
+		if (cntxtStatus == VSTATUS_TIMEOUT) {
+			if (nodep) {
+				IB_LOG_ERROR_FMT(__func__,
+				   "Timeout occurred trying to set HFT block for NodeGUID "FMT_U64" [%s] AMOD 0x%08x AID 0x%x",
+				   nodep->nodeInfo.NodeGUID, sm_nodeDescString(nodep), cntxt->mad.base.amod, cntxt->mad.base.aid);
+			} else {
+				IB_LOG_ERROR_FMT(__func__,
+					"Timeout occurred trying to set HFT block for LID 0x%x, AMOD 0x%08x AID 0x%x",
+					cntxt->lid, cntxt->mad.base.amod, cntxt->mad.base.aid);
+			}
+			sm_request_resweep(1, 0, SM_SWEEP_REASON_ROUTING_FAIL);
+		} else if (cntxtStatus == VSTATUS_OK && (mad && (mad->base.status & MAD_STATUS_MASK))) {
+			if (nodep) {
+				IB_LOG_ERROR_FMT(__func__,
+					"Bad MAD status (%d) while trying to set HFT block for NodeGUID"FMT_U64" [%s] AMOD 0x%08x",
+					mad->base.status, nodep->nodeInfo.NodeGUID, sm_nodeDescString(nodep), cntxt->mad.base.amod);
+			} else {
+				IB_LOG_ERROR_FMT(__func__,
+					"Bad MAD status (%d) while trying to set HFT block for LID 0x%x, AMOD 0x%08x",
                 	mad->base.status, cntxt->lid, cntxt->mad.base.amod);
 			}
 
@@ -267,6 +306,7 @@ Status_t sm_dispatch_new_req(
 	req->nodep = nodep;
 	req->disp = disp;
 	req->sweepPasscount = disp->sweepPasscount;
+	req->orphanGeneration = disp->orphanGeneration;
 	QListSetObj(&req->item, req);
 
 	*outReq = req;
@@ -358,6 +398,22 @@ void sm_dispatch_bump_passcount(sm_dispatch_t *disp)
 	cs_cntxt_lock(&sm_async_send_rcv_cntxt);
 
 	++disp->sweepPasscount;
+
+	cs_cntxt_unlock(&sm_async_send_rcv_cntxt);
+}
+
+/*
+ * Orphan every request already sent to the async context: when they complete,
+ * callbacks registered skip-if-stale are not invoked, so late responses can no
+ * longer touch caller state (e.g. freed topology memory).  Per-node and
+ * dispatcher accounting is unaffected (unlike sm_dispatch_bump_passcount()).
+ * Call after a failed sm_dispatch_wait() together with sm_dispatch_clear().
+ */
+void sm_dispatch_orphan_inflight(sm_dispatch_t *disp)
+{
+	cs_cntxt_lock(&sm_async_send_rcv_cntxt);
+
+	++disp->orphanGeneration;
 
 	cs_cntxt_unlock(&sm_async_send_rcv_cntxt);
 }

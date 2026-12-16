@@ -1,6 +1,7 @@
 /* BEGIN_ICS_COPYRIGHT7 ****************************************
 
 Copyright (c) 2015-2020, Intel Corporation
+Copyright (c) 2021-2026, Cornelis Networks
 
 Redistribution and use in source and binary forms, with or without
 modification, are permitted provided that the following conditions are met:
@@ -10,7 +11,7 @@ modification, are permitted provided that the following conditions are met:
     * Redistributions in binary form must reproduce the above copyright
       notice, this list of conditions and the following disclaimer in the
       documentation and/or other materials provided with the distribution.
-    * Neither the name of Intel Corporation nor the names of its contributors
+    * Neither the name of Cornelis Networks nor the names of its contributors
       may be used to endorse or promote products derived from this software
       without specific prior written permission.
 
@@ -520,6 +521,91 @@ done:
 	return response;
 }
 
+/**
+ *  Get port statistics (counters) including Gen2 counters
+ *
+ * @param port                  Local port to operate on.
+ * @param node_lid              Remote node LID.
+ * @param port_num              Remote port number.
+ * @param port_counters         Pointer to port counters to fill.
+ * @param delta_flag            1 for delta counters, 0 for raw image counters.
+ * @param user_ctrs_flag        1 for running counters, 0 for image counters. (delta must be 0)
+ * @param image_id              Pointer to image ID of port counters to get.
+ *
+ * @return
+ *   Valid Pointer  - A pointer to the memory for the counters data. The caller must free it.
+ *     NULL         - Error
+ */
+STL2_PORT_COUNTERS_G2*
+iba_pa_single_mad_port_counters_g2_response_query(
+	IN struct omgt_port  *port,
+	IN STL_LID           node_lid,
+	IN uint8_t           port_number,
+	IN uint32_t          delta_flag,
+	IN uint32_t          user_cntrs_flag,
+	IN STL_PA_IMAGE_ID_DATA    *image_id
+	)
+{
+	FSTATUS                 fstatus = FSUCCESS;
+	QUERY_RESULT_VALUES     *query_result = NULL;
+	STL2_PORT_COUNTERS_G2   *response = NULL, *p;
+    SA_MAD                  *rsp_mad = NULL;
+    size_t                  rcv_buf_len = 0;
+	uint8_t                 request_data[PA_REQ_HEADER_SIZE + sizeof(STL2_PORT_COUNTERS_G2)] = { 0 };
+
+	DBG_ENTER_FUNC(port);
+	// Check the incoming port parameter
+	if (port == NULL) return response;
+
+	// Build Request
+    p = (STL2_PORT_COUNTERS_G2 *)(((SA_MAD *)request_data)->Data);
+	p->nodeLid = node_lid;
+	p->portNumber = port_number;
+	p->flags = (delta_flag ? STL_PA_PC_FLAG_DELTA : 0) |
+			(user_cntrs_flag ? STL_PA_PC_FLAG_USER_COUNTERS : 0);
+
+	p->imageId.imageNumber = image_id->imageNumber;
+	p->imageId.imageOffset = image_id->imageOffset;
+	p->imageId.imageTime.absoluteTime = image_id->imageTime.absoluteTime;
+	memset(p->reserved, 0, sizeof(p->reserved));
+	memset(p->reserved2, 0, sizeof(p->reserved2));
+	p->lq.s.reserved = 0;
+	BSWAP_STL2_PA_PORT_COUNTERS_G2(p);
+
+	// submit request
+	fstatus = pa_query_common(port, STL_PA_CMD_GET, STL_PA_ATTRID_GET_PORT_CTRS_G2, 0,
+		request_data, sizeof(request_data), &rcv_buf_len, &rsp_mad, &query_result);
+	if (fstatus != FSUCCESS) {
+		if (port->pa_verbose)
+			OMGT_OUTPUT_ERROR(port, "Error, request failed: status=%u\n",  (unsigned int)fstatus);
+		goto done;
+	} else if (rsp_mad->SaHdr.AttributeOffset) {
+		if (port->pa_verbose)
+			OMGT_OUTPUT_ERROR(port, "Error, unexpected multiple MAD response\n");
+		goto done;
+	} else {
+		if (port->pa_verbose) {
+			OMGT_DBGPRINT(port, "Completed request: OK\n");
+		}
+	}
+
+	response = MemoryAllocate2AndClear(sizeof(STL2_PORT_COUNTERS_G2), IBA_MEM_FLAG_PREMPTABLE, OMGT_MEMORY_TAG);
+	if (response == NULL) {
+		OMGT_OUTPUT_ERROR(port, "error allocating response buffer\n");
+		goto done;
+	}
+	memcpy((uint8 *)response, rsp_mad->Data, min(sizeof(STL2_PORT_COUNTERS_G2), rcv_buf_len - IB_SA_DATA_OFFS));
+
+	// translate the data.
+	BSWAP_STL2_PA_PORT_COUNTERS_G2(response);
+done:
+	omgt_free_query_result_buffer(query_result);
+	if (rsp_mad)
+		free(rsp_mad);
+
+	DBG_EXIT_FUNC(port);
+	return response;
+}
 
 /**
  *  Clear port statistics (counters)
@@ -795,7 +881,7 @@ done:
  *  Release a sweep image.
  *
  * @param port                  Local port to operate on. 
- * @param image_id              Ponter to id of image to release. 
+ * @param image_id              Pointer to id of image to release. 
  *
  * @return 
  *   Valid Pointer  - A pointer to the memory for the released image id data.  The caller must free it.
@@ -862,7 +948,7 @@ done:
  *  Renew a sweep image.
  *
  * @param port                  Local port to operate on. 
- * @param image_id              Ponter to id of image to renew. 
+ * @param image_id              Pointer to id of image to renew. 
  *
  * @return 
  *   Valid Pointer  - A pointer to the memory for the renewed image id data.  The caller must free it.
@@ -929,7 +1015,7 @@ done:
  *  Move a frozen image 1 to image 2.
  *
  * @param port                  Local port to operate on. 
- * @param move_info             Ponter to move info (src and dest image ID). 
+ * @param move_info             Pointer to move info (src and dest image ID). 
  *
  * @return 
  *   Valid Pointer  - A pointer to the memory for the image  move info.  The caller must free it.
@@ -995,7 +1081,7 @@ done:
  *  Get image info
  *
  * @param port                  Local port to operate on. 
- * @param image_info            Ponter to image info (containing valid image ID). 
+ * @param image_info            Pointer to image info (containing valid image ID). 
  *
  * @return 
  *   Valid Pointer  - A pointer to the memory for the image info data.  The caller must free it.
@@ -4249,6 +4335,112 @@ omgt_pa_get_port_stats(
 }
 
 
+/**
+ *  Get port statistics (counters G2)
+ *
+ * @param port                  Port to operate on.
+ * @param pm_image_id_query     Image ID of port counters to get.
+ * @param lid                   LID of node.
+ * @param port_num              Port number.
+ * @param pm_image_id_resp      Pointer to image ID of port counters returned.
+ * @param port_counters         Pointer to port counters to fill.
+ * @param flags                 Pointer to flags
+ * @param delta                 1 for delta counters, 0 for raw image counters.
+ * @param user_cntrs            1 for running counters, 0 for image counters. (delta must be 0)
+ *
+ * @return
+ *   OMGT_STATUS_SUCCESS - Get successful
+ *     OMGT_STATUS_ERROR - Error
+ */
+FSTATUS
+omgt_pa_get_port_stats_g2(
+	struct omgt_port         *port,
+	STL_PA_IMAGE_ID_DATA     pm_image_id_query,
+	STL_LID                  lid,
+	uint8                    port_num,
+	STL_PA_IMAGE_ID_DATA    *pm_image_id_resp,
+	STL2_PORT_COUNTERS_G2   *port_counters,
+	uint32                  *flags,
+	uint32                   delta,
+	uint32                   user_cntrs
+	)
+{
+    FSTATUS                  fstatus = FERROR;
+    STL_PA_IMAGE_ID_DATA     image_id = pm_image_id_query;
+    STL2_PORT_COUNTERS_G2   *response;
+
+    // Validate the parameters and state
+    if (!port || !port_counters)
+    {
+        OMGT_OUTPUT_ERROR(port, "invalid params\n");
+        return (fstatus);
+    }
+
+    OMGT_DBGPRINT(port, "Getting Port Counters G2...\n");
+
+    if ( ( response = iba_pa_single_mad_port_counters_g2_response_query(
+       port, lid, port_num, delta, user_cntrs, &image_id ) ) != NULL )
+    {
+        // TBD remove some of these after additional MAD testing
+        OMGT_DBGPRINT(port, "%s Controlled Port Counters (%s) Response for nodeLid 0x%X portNumber %d%s%s:\n",
+				 (user_cntrs?"User":"PM"), (delta?"Delta":"Total"), lid, port_num,
+				 response->flags & STL_PA_PC_FLAG_UNEXPECTED_CLEAR?" (Unexpected Clear)":"",
+				 response->flags & STL_PA_PC_FLAG_CLEAR_FAIL?" (Clear Unsuccessful)":"" );
+
+		OMGT_DBGPRINT(port, "\tNodeClocks = %" PRIu64 "\n", response->nodeClocks);
+        OMGT_DBGPRINT(port, "\tXmitData = %" PRIu64 "\n", response->portXmitData);
+        OMGT_DBGPRINT(port, "\tRcvData = %" PRIu64 "\n", response->portRcvData);
+        OMGT_DBGPRINT(port, "\tXmitPkts = %" PRIu64 "\n", response->portXmitPkts);
+        OMGT_DBGPRINT(port, "\tRcvPkts = %" PRIu64 "\n", response->portRcvPkts);
+        OMGT_DBGPRINT(port, "\tMulticastXmitPkts = %" PRIu64 "\n", response->portMulticastXmitPkts);
+        OMGT_DBGPRINT(port, "\tMulticastRcvPkts = %" PRIu64 "\n", response->portMulticastRcvPkts);
+        OMGT_DBGPRINT(port, "\tXmitReliableLTPs = %" PRIu64 "\n", response->portXmitReliableLTPs);
+        OMGT_DBGPRINT(port, "\tRcvReliableLTPs = %" PRIu64 "\n", response->portRcvReliableLTPs);
+        OMGT_DBGPRINT(port, "\tLinkQualityIndicator = %u\n", response->lq.s.linkQualityIndicator);
+        OMGT_DBGPRINT(port, "\tUncorrectableErrors = %u\n", response->uncorrectableErrors); // 8 bit
+        OMGT_DBGPRINT(port, "\tLinkDowned = %u\n", response->linkDowned);	// 32 bit
+        OMGT_DBGPRINT(port, "\tNumLanesDown = %u\n", response->lq.s.numLanesDown);
+        OMGT_DBGPRINT(port, "\tRcvErrors = %"PRIu64"\n", response->portRcvErrors);
+        OMGT_DBGPRINT(port,  "\tExcessiveBufferOverruns = %"PRIu64"\n",
+                  response->excessiveBufferOverruns );
+        OMGT_DBGPRINT(port, "\tFMConfigErrors = %"PRIu64"\n",
+                  response->fmConfigErrors );
+        OMGT_DBGPRINT(port,  "\tLinkErrorRecovery = %u\n", response->linkErrorRecovery);	// 32 bit
+        OMGT_DBGPRINT(port, "\tLocalLinkIntegrityErrors = %"PRIu64"\n",
+                  response->localLinkIntegrityErrors );
+        OMGT_DBGPRINT(port, "\tRcvRemotePhysicalErrors = %"PRIu64"\n",
+                  response->portRcvRemotePhysicalErrors);
+        OMGT_DBGPRINT(port, "\tXmitConstraintErrors = %"PRIu64"\n",
+                  response->portXmitConstraintErrors );
+        OMGT_DBGPRINT(port,  "\tRcvConstraintErrors = %"PRIu64"\n",
+                  response->portRcvConstraintErrors );
+        OMGT_DBGPRINT(port, "\tRcvSwitchRelayErrors = %"PRIu64"\n",
+                  response->portRcvSwitchRelayErrors);
+        OMGT_DBGPRINT(port, "\tXmitDiscards = %"PRIu64"\n", response->portXmitDiscards);
+        OMGT_DBGPRINT(port,  "\tCongDiscards = %"PRIu64"\n",
+                  response->swPortCongestion);
+        OMGT_DBGPRINT(port, "\tRcvFECN = %"PRIu64"\n", response->portRcvFECN);
+        OMGT_DBGPRINT(port, "\tRcvBECN = %"PRIu64"\n", response->portRcvBECN);
+        OMGT_DBGPRINT(port, "\tMarkFECN = %"PRIu64"\n", response->portMarkFECN);
+        OMGT_DBGPRINT(port, "\tXmitTimeCong = %"PRIu64"\n", response->portXmitTimeCong);
+        OMGT_DBGPRINT(port, "\tXmitWait = %"PRIu64"\n", response->portXmitWait);
+        OMGT_DBGPRINT(port, "\tXmitWastedBW = %"PRIu64"\n", response->portXmitWastedBW);
+        OMGT_DBGPRINT(port, "\tXmitWaitData = %"PRIu64"\n", response->portXmitWaitData);
+        OMGT_DBGPRINT(port, "\tRcvBubble = %"PRIu64"\n", response->portRcvBubble);
+        if (pm_image_id_resp)
+            *pm_image_id_resp = response->imageId;
+        if (flags)
+            *flags = response->flags;
+
+        memcpy(port_counters, response, sizeof(*port_counters));
+        MemoryDeallocate(response);
+        fstatus = FSUCCESS;
+    }
+    else
+        OMGT_DBGPRINT(port, "Got NULL response - FAILED\n");
+
+    return (fstatus);
+}
 
 /**
  *  Clear specified port counters for specified port

@@ -1,6 +1,7 @@
 /* BEGIN_ICS_COPYRIGHT7 ****************************************
 
 Copyright (c) 2015-2017, Intel Corporation
+Copyright (c) 2021-2026, Cornelis Networks
 
 Redistribution and use in source and binary forms, with or without
 modification, are permitted provided that the following conditions are met:
@@ -10,7 +11,7 @@ modification, are permitted provided that the following conditions are met:
     * Redistributions in binary form must reproduce the above copyright
       notice, this list of conditions and the following disclaimer in the
       documentation and/or other materials provided with the distribution.
-    * Neither the name of Intel Corporation nor the names of its contributors
+    * Neither the name of Cornelis Networks nor the names of its contributors
       may be used to endorse or promote products derived from this software
       without specific prior written permission.
 
@@ -151,13 +152,13 @@ static void thr_test_startup(uint32_t argc, uint8_t *argv[])
     /* Argv[0] == thread test index */
     if (argc < 1)
     {
-        IB_LOG_ERROR ("Internal test errror, no arguments", 0);
+        IB_LOG_ERROR ("Internal test error, no arguments", 0);
         return;
     }
 
     if (!argv[0])
     {
-        IB_LOG_ERROR ("Internal test errror, thread value not passed index", 0);
+        IB_LOG_ERROR ("Internal test error, thread value not passed index", 0);
         return;
     }
     idx = my_atou(argv[0]);
@@ -204,13 +205,13 @@ static void thr_name_test(uint32_t argc, uint8_t *argv[])
     /* Argv[0] == thread test index */
     if (argc < 1)
     {
-        IB_LOG_ERROR ("Internal test errror, no arguments", 0);
+        IB_LOG_ERROR ("Internal test error, no arguments", 0);
         return;
     }
 
     if (!argv[0])
     {
-        IB_LOG_ERROR ("Internal test errror, thread value not passed index", 0);
+        IB_LOG_ERROR ("Internal test error, thread value not passed index", 0);
         return;
     }
     idx = my_atou(argv[0]);
@@ -257,13 +258,13 @@ static void thr_groupname_test(uint32_t argc, uint8_t *argv[])
     /* Argv[0] == thread test index */
     if (argc < 1)
     {
-        IB_LOG_ERROR ("Internal test errror, no arguments", 0);
+        IB_LOG_ERROR ("Internal test error, no arguments", 0);
         return;
     }
 
     if (!argv[0])
     {
-        IB_LOG_ERROR ("Internal test errror, thread value not passed index", 0);
+        IB_LOG_ERROR ("Internal test error, thread value not passed index", 0);
         return;
     }
     idx = my_atou(argv[0]);
@@ -737,13 +738,13 @@ static void thr_null_name_test(uint32_t argc, uint8_t *argv[])
     /* Argv[0] == thread test index */
     if (argc < 1)
     {
-        IB_LOG_ERROR ("Internal test errror, no arguments", 0);
+        IB_LOG_ERROR ("Internal test error, no arguments", 0);
         return;
     }
 
     if (!argv[0])
     {
-        IB_LOG_ERROR ("Internal test errror, thread value not passed index", 0);
+        IB_LOG_ERROR ("Internal test error, thread value not passed index", 0);
         return;
     }
     idx = my_atou(argv[0]);
@@ -1002,13 +1003,13 @@ static void thr_null_exit_test(uint32_t argc, uint8_t *argv[])
     /* Argv[0] == thread test index */
     if (argc < 1)
     {
-        IB_LOG_ERROR ("Internal test errror, no arguments", 0);
+        IB_LOG_ERROR ("Internal test error, no arguments", 0);
         return;
     }
 
     if (!argv[0])
     {
-        IB_LOG_ERROR ("Internal test errror, thread value not passed index", 0);
+        IB_LOG_ERROR ("Internal test error, thread value not passed index", 0);
         return;
     }
     idx = my_atou(argv[0]);
@@ -1460,13 +1461,13 @@ static void thr_sleep_test(uint32_t argc, uint8_t *argv[])
     /* Argv[0] == thread test index */
     if (argc < 1)
     {
-        IB_LOG_ERROR ("Internal test errror, no arguments", 0);
+        IB_LOG_ERROR ("Internal test error, no arguments", 0);
         return;
     }
 
     if (!argv[0])
     {
-        IB_LOG_ERROR ("Internal test errror, thread value not passed index", 0);
+        IB_LOG_ERROR ("Internal test error, thread value not passed index", 0);
         return;
     }
     idx = my_atou(argv[0]);
@@ -1476,7 +1477,7 @@ static void thr_sleep_test(uint32_t argc, uint8_t *argv[])
     thr[idx].act_sleep_time   = 0;
     
      /*
-     ** Sleep, use argc to dicate which sleep call to use for special
+     ** Sleep, use argc to dictate which sleep call to use for special
      ** test cases.
      */ 
     switch (argc)
@@ -1891,13 +1892,13 @@ thr_join_test(uint32_t argc, uint8_t *argv[])
     /* Argv[0] == thread test index */
     if (argc < 1)
     {
-        IB_LOG_ERROR ("Internal test errror, no arguments", 0);
+        IB_LOG_ERROR ("Internal test error, no arguments", 0);
         return;
     }
 
     if (!argv[0])
     {
-        IB_LOG_ERROR ("Internal test errror, thread value not passed index", 0);
+        IB_LOG_ERROR ("Internal test error, thread value not passed index", 0);
         return;
     }
     idx = my_atou(argv[0]);

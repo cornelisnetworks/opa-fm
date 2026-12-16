@@ -1,6 +1,7 @@
 /* BEGIN_ICS_COPYRIGHT5 ****************************************
 
 Copyright (c) 2015-2020, Intel Corporation
+Copyright (c) 2021-2026, Cornelis Networks
 
 Redistribution and use in source and binary forms, with or without
 modification, are permitted provided that the following conditions are met:
@@ -10,7 +11,7 @@ modification, are permitted provided that the following conditions are met:
     * Redistributions in binary form must reproduce the above copyright
       notice, this list of conditions and the following disclaimer in the
       documentation and/or other materials provided with the distribution.
-    * Neither the name of Intel Corporation nor the names of its contributors
+    * Neither the name of Cornelis Networks nor the names of its contributors
       may be used to endorse or promote products derived from this software
       without specific prior written permission.
 
@@ -416,7 +417,7 @@ mai_load_filter(Filter_t * in, struct mai_filter ** pout)
  *
  * DESCRIPTION
  *    Remove a filter buffer from a handle. If the filter is an 
- *    exclusive filter also remove it from the exlusive filter queue. 
+ *    exclusive filter also remove it from the exclusive filter queue. 
  *
  * INPUTS
  *    chanp    the handle from which the filter is being removed
@@ -485,7 +486,7 @@ mai_filter_dequeue(struct mai_fd *chanp, struct mai_filter *filt)
 	  chanp->sfilt_cnt--;
 
     /*
-     * The filter is now floating so set the paramters accordingly 
+     * The filter is now floating so set the parameters accordingly 
      */
     filt->next = NULL;
     filt->prev = NULL;
@@ -505,7 +506,7 @@ mai_filter_dequeue(struct mai_fd *chanp, struct mai_filter *filt)
  * DESCRIPTION
  *    Adds a filter buffer to  a handle. If the filter in the buffer 
  *    is an exclusive filter the buffer is  also added to the head of
- *    the exlusive filter buffer queue.
+ *    the exclusive filter buffer queue.
  *
  * INPUTS
  *    chanp    the handle to which the filter is being added

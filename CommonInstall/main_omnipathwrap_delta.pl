@@ -12,7 +12,7 @@
 #     * Redistributions in binary form must reproduce the above copyright
 #       notice, this list of conditions and the following disclaimer in the
 #       documentation and/or other materials provided with the distribution.
-#     * Neither the name of Intel Corporation nor the names of its contributors
+#     * Neither the name of Cornelis Networks nor the names of its contributors
 #       may be used to endorse or promote products derived from this software
 #       without specific prior written permission.
 #
@@ -84,9 +84,11 @@ my @Components_sles15_sp3 = ( "opa_stack",
 		@OmniPathAllComponents );
 my @Components_sles15_sp4 = ( "opa_stack",
 		@OmniPathAllComponents );
-my @Components_sles15_sp5 = ( "opa_stack",
+my @Components_sles15_sp7 = ( "opa_stack",
 		@OmniPathAllComponents );
-my @Components_sles15_sp6 = ( "opa_stack",
+my @Components_sles16 = ( "opa_stack",
+		@OmniPathAllComponents );
+my @Components_sles16_sp1 = ( "opa_stack",
 		@OmniPathAllComponents );
 my @Components_rhel74 = ( "opa_stack", "mpi_selector",
 		@OmniPathAllComponents );
@@ -112,23 +114,33 @@ my @Components_rhel85 = ( "opa_stack", "mpi_selector",
 		@OmniPathAllComponents );
 my @Components_rhel86 = ( "opa_stack", "mpi_selector",
 		@OmniPathAllComponents );
-my @Components_rhel87 = ( "opa_stack", "mpi_selector",
-		@OmniPathAllComponents );
-my @Components_rhel88 = ( "opa_stack", "mpi_selector",
-		@OmniPathAllComponents );
-my @Components_rhel89 = ( "opa_stack", "mpi_selector",
-		@OmniPathAllComponents );
 my @Components_rhel810 = ( "opa_stack", "mpi_selector",
 		@OmniPathAllComponents );
 my @Components_rhel9 = ( "opa_stack", "mpi_selector",
-		@OmniPathAllComponents );
-my @Components_rhel91 = ( "opa_stack", "mpi_selector",
 		@OmniPathAllComponents );
 my @Components_rhel92 = ( "opa_stack", "mpi_selector",
 		@OmniPathAllComponents );
 my @Components_rhel93 = ( "opa_stack", "mpi_selector",
 		@OmniPathAllComponents );
 my @Components_rhel94 = ( "opa_stack", "mpi_selector",
+		@OmniPathAllComponents );
+my @Components_rhel95 = ( "opa_stack", "mpi_selector",
+		@OmniPathAllComponents );
+my @Components_rhel96 = ( "opa_stack", "mpi_selector",
+		@OmniPathAllComponents );
+my @Components_rhel97 = ( "opa_stack", "mpi_selector",
+		@OmniPathAllComponents );
+my @Components_rhel98 = ( "opa_stack", "mpi_selector",
+		@OmniPathAllComponents );
+my @Components_rhel99 = ( "opa_stack", "mpi_selector",
+		@OmniPathAllComponents );
+my @Components_rhel10 = ( "opa_stack", "mpi_selector",
+		@OmniPathAllComponents );
+my @Components_rhel101 = ( "opa_stack", "mpi_selector",
+		@OmniPathAllComponents );
+my @Components_rhel102 = ( "opa_stack", "mpi_selector",
+		@OmniPathAllComponents );
+my @Components_rhel103 = ( "opa_stack", "mpi_selector",
 		@OmniPathAllComponents );
 
 @Components = ( );
@@ -246,7 +258,7 @@ $WrapperComponent = "opaconfig";
 					  Hidden => 0, Disabled => 0, IsOFA => 0,
 					  KernelRpms => [ ],
 					  FirmwareRpms => [ ],
-					  UserRpms => [ "opa-basic-tools", "opa-address-resolution", "opa-address-resolution-devel" ],
+					  UserRpms => [ "opa-commands-cn5k6k", "opa-commands-opa100", "opa-address-resolution", "opa-address-resolution-devel" ],
 					  DebugRpms => [ ],
 					  HasStart => 1, HasFirmware => 0, DefaultStart => 0,
 					  StartPreReq => " opa_stack ", # TBD
@@ -276,7 +288,14 @@ $WrapperComponent = "opaconfig";
 					  Hidden => 0, Disabled => 0, IsOFA => 0,
 					  KernelRpms => [ ],
 					  FirmwareRpms => [ ],
-					  UserRpms => [ "opa-fastfabric", "opa-mpi-apps", "opa-snapconfig" ],
+					  # opa-commands-opa100 carries the OPA100/Gen1 FastFabric commands
+					  # (opafastfabric, opachassisadmin, etc.) and the opaconfig installer
+					  # (absorbed from the retired opaconfig RPM).  Both oftools and fastfabric
+					  # install opa-commands-cn5k6k and opa-commands-opa100 (see
+					  # comp_oftools.pl:available_oftools and installed_oftools); fastfabric
+					  # adds opa-commands-opa100 explicitly here because fastfabric's SrcDir
+					  # differs from oftools' SrcDir.
+					  UserRpms => [ "opa-commands-cn5k6k", "opa-commands-opa100", "opa-mpi-apps", "opa-snapconfig" ],
 					  DebugRpms => [ ],
 					  HasStart => 0, HasFirmware => 0, DefaultStart => 0,
 					  StartPreReq => " opa_stack ",
@@ -577,7 +596,7 @@ my %opa_stack_rhel72_comp_info = (
 					  Hidden => 0, Disabled => 0, IsOFA => 1,
 					  KernelRpms => [ "kmod-ifs-kernel-updates" ],
 					  FirmwareRpms => [ ],
-					  UserRpms => [ "opa-scripts",
+					  UserRpms => [ "opa-commands-cn5k6k", "opa-commands-opa100",
 									#"libibumad",
 									"srptools",
 									"libibmad",
@@ -603,7 +622,7 @@ my %opa_stack_rhel73_comp_info = (
 					  Hidden => 0, Disabled => 0, IsOFA => 1,
 					  KernelRpms => [ "kmod-ifs-kernel-updates" ],
 					  FirmwareRpms => [ ],
-					  UserRpms => [ "opa-scripts",
+					  UserRpms => [ "opa-commands-cn5k6k", "opa-commands-opa100",
 									#"libibumad",
 									#"srptools",
 									#"libibmad",
@@ -627,9 +646,9 @@ my %opa_stack_rhel_comp_info = (
 					  PreReq => "", CoReq => " oftools ",
 						# TBD - HasFirmware - FW update
 					  Hidden => 0, Disabled => 0, IsOFA => 1,
-					  KernelRpms => [ "kmod-ifs-kernel-updates" ],
+					  KernelRpms => [ "kmod-opxs-kernel-updates" ],
 					  FirmwareRpms => [ ],
-					  UserRpms => [ "opa-scripts",
+					  UserRpms => [ "opa-commands-cn5k6k", "opa-commands-opa100",
 									#"libibumad",
 									#"srptools",
 									#"libibmad",
@@ -655,7 +674,7 @@ my %opa_stack_rhel74_hfi2_comp_info = (
 					  Hidden => 0, Disabled => 0, IsOFA => 1,
 					  KernelRpms => [ "hfi2" ],
 					  FirmwareRpms => [ ],
-					  UserRpms => [ "opa-scripts",
+					  UserRpms => [ "opa-commands-cn5k6k", "opa-commands-opa100",
 									#"libibumad",
 									#"srptools",
 									#"libibmad",
@@ -681,7 +700,7 @@ my %opa_stack_sles12_sp2_comp_info = (
 					  Hidden => 0, Disabled => 0, IsOFA => 1,
 					  KernelRpms => [ "ifs-kernel-updates-kmp-default" ],
 					  FirmwareRpms => [ ],
-					  UserRpms => [ "opa-scripts",
+					  UserRpms => [ "opa-commands-cn5k6k", "opa-commands-opa100",
 									#"libibumad3",
 									#"srptools",
 									#"libibmad5",
@@ -705,7 +724,7 @@ my %opa_stack_sles12_sp3_comp_info = (
 					  Hidden => 0, Disabled => 0, IsOFA => 1,
 					  KernelRpms => [ "ifs-kernel-updates-kmp-default" ],
 					  FirmwareRpms => [ ],
-					  UserRpms => [ "opa-scripts",
+					  UserRpms => [ "opa-commands-cn5k6k", "opa-commands-opa100",
 									#"libibumad3",
 									#"srptools",
 									#"libibmad5",
@@ -729,7 +748,7 @@ my %opa_stack_sles12_sp4_comp_info = (
 					  Hidden => 0, Disabled => 0, IsOFA => 1,
 					  KernelRpms => [ "ifs-kernel-updates-kmp-default" ],
 					  FirmwareRpms => [ ],
-					  UserRpms => [ "opa-scripts",
+					  UserRpms => [ "opa-commands-cn5k6k", "opa-commands-opa100",
 								],
 					  DebugRpms => [ ],
 					  HasStart => 1, HasFirmware => 0, DefaultStart => 1,
@@ -749,7 +768,7 @@ my %opa_stack_sles12_sp5_comp_info = (
 					  Hidden => 0, Disabled => 0, IsOFA => 1,
 					  KernelRpms => [ "ifs-kernel-updates-kmp-default" ],
 					  FirmwareRpms => [ ],
-					  UserRpms => [ "opa-scripts",
+					  UserRpms => [ "opa-commands-cn5k6k", "opa-commands-opa100",
 								],
 					  DebugRpms => [ ],
 					  HasStart => 1, HasFirmware => 0, DefaultStart => 1,
@@ -768,9 +787,9 @@ my %opa_stack_sles15_comp_info = (
 					  PreReq => "", CoReq => " oftools ",
 						# TBD - HasFirmware - FW update
 					  Hidden => 0, Disabled => 0, IsOFA => 1,
-					  KernelRpms => [ "ifs-kernel-updates-kmp-default" ],
+					  KernelRpms => [ "opxs-kernel-updates-kmp-default" ],
 					  FirmwareRpms => [ ],
-					  UserRpms => [ "opa-scripts",
+					  UserRpms => [ "opa-commands-cn5k6k", "opa-commands-opa100",
 									#"libibumad3",
 									#"srptools",
 									#"libibmad5",
@@ -785,6 +804,30 @@ my %opa_stack_sles15_comp_info = (
 					},
 );
 
+# for SLES16.x
+my %opa_stack_sles16_comp_info = (
+	"opa_stack" =>	{ Name => "OFA OPA Stack",
+					  DefaultInstall => $State_Install,
+					  SrcDir => file_glob("./CornelisOPX-OFA_DELTA.*"),
+					  PreReq => "", CoReq => " oftools ",
+						# TBD - HasFirmware - FW update
+					  Hidden => 0, Disabled => 0, IsOFA => 1,
+					  KernelRpms => [ "opxs-kernel-updates-kmp-default" ],
+					  FirmwareRpms => [ ],
+					  UserRpms => [ "opa-commands-cn5k6k", "opa-commands-opa100",
+									#"libibumad3",
+									#"srptools",
+									#"libibmad5",
+									#"infiniband-diags",
+								],
+					  DebugRpms => [ ],
+					  HasStart => 1, HasFirmware => 0, DefaultStart => 1,
+					  StartPreReq => "",
+					  StartComponents => [ "opa_stack", "ibacm", "rdma_ndd", "delta_srp", "delta_srpt" ],
+					  StartupScript => "opa",
+					  StartupParams => [ "ARPTABLE_TUNING" ]
+					},
+);
 
 # one of these ibacm comp_info gets appended to ComponentInfo
 # for RHEL72
@@ -1097,96 +1140,6 @@ my %intel_hfi_rhel86_comp_info = (
 					},
 );
 
-my %intel_hfi_rhel87_comp_info = (
-	"intel_hfi" =>	{ Name => "Cornelis HFI Components",
-					  DefaultInstall => $State_Install,
-					  SrcDir => file_glob("./CornelisOPX-OFA_DELTA.*"),
-					  PreReq => " opa_stack ", CoReq => " oftools ",
-						# TBD - HasFirmware - FW update
-					  Hidden => 0, Disabled => 0, IsOFA => 1,
-					  KernelRpms => [ ],
-					  FirmwareRpms => [
-									"hfi1-firmware", "hfi1-firmware_debug"
-								],
-					  UserRpms => [ #"libhfi1", "libhfi1-static",
-									"libpsm2",
-									"libpsm2-devel", "libpsm2-compat",
-									"libfabric", "libfabric-devel",
-									"libfabric-psm2", "libfabric-verbs",
-									"hfi1-diagtools-sw",
-								],
-					  DebugRpms =>  [ #"hfi1_debuginfo",
-									"hfi1-diagtools-sw-debuginfo",
-									"libpsm2-debuginfo", #"libhfi1-debuginfo"
-								],
-					  HasStart => 1, HasFirmware => 0, DefaultStart => 1,
-					  StartPreReq => " opa_stack ",
-					  StartComponents => [ "intel_hfi" ],
-					  StartupScript => "",
-					  StartupParams => [ ]
-					},
-);
-
-my %intel_hfi_rhel88_comp_info = (
-	"intel_hfi" =>	{ Name => "Cornelis HFI Components",
-					  DefaultInstall => $State_Install,
-					  SrcDir => file_glob("./CornelisOPX-OFA_DELTA.*"),
-					  PreReq => " opa_stack ", CoReq => " oftools ",
-						# TBD - HasFirmware - FW update
-					  Hidden => 0, Disabled => 0, IsOFA => 1,
-					  KernelRpms => [ ],
-					  FirmwareRpms => [
-									"hfi1-firmware", "hfi1-firmware_debug"
-								],
-					  UserRpms => [ #"libhfi1", "libhfi1-static",
-									"libpsm2",
-									"libpsm2-devel", "libpsm2-compat",
-									"libfabric", "libfabric-devel",
-									"libfabric-psm2", "libfabric-verbs",
-									"hfi1-diagtools-sw",
-								],
-					  DebugRpms =>  [ #"hfi1_debuginfo",
-									"hfi1-diagtools-sw-debuginfo",
-									"libpsm2-debuginfo", #"libhfi1-debuginfo"
-								],
-					  HasStart => 1, HasFirmware => 0, DefaultStart => 1,
-					  StartPreReq => " opa_stack ",
-					  StartComponents => [ "intel_hfi" ],
-					  StartupScript => "",
-					  StartupParams => [ ]
-					},
-);
-
-my %intel_hfi_rhel89_comp_info = (
-	"intel_hfi" =>	{ Name => "Cornelis HFI Components",
-					  DefaultInstall => $State_Install,
-					  SrcDir => file_glob("./CornelisOPX-OFA_DELTA.*"),
-					  PreReq => " opa_stack ", CoReq => " oftools ",
-						# TBD - HasFirmware - FW update
-					  Hidden => 0, Disabled => 0, IsOFA => 1,
-					  KernelRpms => [ ],
-					  FirmwareRpms => [
-									"hfi1-firmware", "hfi1-firmware_debug"
-								],
-					  UserRpms => [ #"libhfi1", "libhfi1-static",
-									"libpsm2",
-									"libpsm2-devel", "libpsm2-compat",
-									"libfabric", "libfabric-devel",
-									"libfabric-psm2", "libfabric-verbs",
-									"hfi1-diagtools-sw",
-								],
-					  DebugRpms =>  [ #"hfi1_debuginfo",
-									"hfi1-diagtools-sw-debuginfo",
-									"libpsm2-debuginfo", #"libhfi1-debuginfo"
-								],
-					  HasStart => 1, HasFirmware => 0, DefaultStart => 1,
-					  StartPreReq => " opa_stack ",
-					  StartComponents => [ "intel_hfi" ],
-					  StartupScript => "",
-					  StartupParams => [ ]
-					},
-);
-
 my %intel_hfi_rhel810_comp_info = (
 	"intel_hfi" =>	{ Name => "Cornelis HFI Components",
 					  DefaultInstall => $State_Install,
@@ -1247,7 +1200,7 @@ my %intel_hfi_rhel9_comp_info = (
 					},
 );
 
-my %intel_hfi_rhel91_comp_info = (
+my %intel_hfi_rhel92_comp_info = (
 	"intel_hfi" =>	{ Name => "Cornelis HFI Components",
 					  DefaultInstall => $State_Install,
 					  SrcDir => file_glob("./CornelisOPX-OFA_DELTA.*"),
@@ -1277,7 +1230,7 @@ my %intel_hfi_rhel91_comp_info = (
 					},
 );
 
-my %intel_hfi_rhel92_comp_info = (
+my %intel_hfi_rhel94_comp_info = (
 	"intel_hfi" =>	{ Name => "Cornelis HFI Components",
 					  DefaultInstall => $State_Install,
 					  SrcDir => file_glob("./CornelisOPX-OFA_DELTA.*"),
@@ -1337,7 +1290,247 @@ my %intel_hfi_rhel93_comp_info = (
 					},
 );
 
-my %intel_hfi_rhel94_comp_info = (
+my %intel_hfi_rhel95_comp_info = (
+	"intel_hfi" =>	{ Name => "Cornelis HFI Components",
+					  DefaultInstall => $State_Install,
+					  SrcDir => file_glob("./CornelisOPX-OFA_DELTA.*"),
+					  PreReq => " opa_stack ", CoReq => " oftools ",
+						# TBD - HasFirmware - FW update
+					  Hidden => 0, Disabled => 0, IsOFA => 1,
+					  KernelRpms => [ ],
+					  FirmwareRpms => [
+									"hfi1-firmware", "hfi1-firmware_debug"
+								],
+					  UserRpms => [ #"libhfi1", "libhfi1-static",
+									"libpsm2",
+									"libpsm2-devel", "libpsm2-compat",
+									"libfabric", "libfabric-devel",
+									"libfabric-psm2", "libfabric-verbs",
+									"hfi1-diagtools-sw",
+								],
+					  DebugRpms =>  [ #"hfi1_debuginfo",
+									"hfi1-diagtools-sw-debuginfo",
+									"libpsm2-debuginfo", #"libhfi1-debuginfo"
+								],
+					  HasStart => 1, HasFirmware => 0, DefaultStart => 1,
+					  StartPreReq => " opa_stack ",
+					  StartComponents => [ "intel_hfi" ],
+					  StartupScript => "",
+					  StartupParams => [ ]
+					},
+);
+
+my %intel_hfi_rhel96_comp_info = (
+	"intel_hfi" =>	{ Name => "Cornelis HFI Components",
+					  DefaultInstall => $State_Install,
+					  SrcDir => file_glob("./CornelisOPX-OFA_DELTA.*"),
+					  PreReq => " opa_stack ", CoReq => " oftools ",
+						# TBD - HasFirmware - FW update
+					  Hidden => 0, Disabled => 0, IsOFA => 1,
+					  KernelRpms => [ ],
+					  FirmwareRpms => [
+									"hfi1-firmware", "hfi1-firmware_debug"
+								],
+					  UserRpms => [ #"libhfi1", "libhfi1-static",
+									"libpsm2",
+									"libpsm2-devel", "libpsm2-compat",
+									"libfabric", "libfabric-devel",
+									"libfabric-psm2", "libfabric-verbs",
+									"hfi1-diagtools-sw",
+								],
+					  DebugRpms =>  [ #"hfi1_debuginfo",
+									"hfi1-diagtools-sw-debuginfo",
+									"libpsm2-debuginfo", #"libhfi1-debuginfo"
+								],
+					  HasStart => 1, HasFirmware => 0, DefaultStart => 1,
+					  StartPreReq => " opa_stack ",
+					  StartComponents => [ "intel_hfi" ],
+					  StartupScript => "",
+					  StartupParams => [ ]
+					},
+);
+
+my %intel_hfi_rhel97_comp_info = (
+	"intel_hfi" =>	{ Name => "Cornelis HFI Components",
+					  DefaultInstall => $State_Install,
+					  SrcDir => file_glob("./CornelisOPX-OFA_DELTA.*"),
+					  PreReq => " opa_stack ", CoReq => " oftools ",
+						# TBD - HasFirmware - FW update
+					  Hidden => 0, Disabled => 0, IsOFA => 1,
+					  KernelRpms => [ ],
+					  FirmwareRpms => [
+									"hfi1-firmware", "hfi1-firmware_debug"
+								],
+					  UserRpms => [ #"libhfi1", "libhfi1-static",
+									"libpsm2",
+									"libpsm2-devel", "libpsm2-compat",
+									"libfabric", "libfabric-devel",
+									"libfabric-psm2", "libfabric-verbs",
+									"hfi1-diagtools-sw",
+								],
+					  DebugRpms =>  [ #"hfi1_debuginfo",
+									"hfi1-diagtools-sw-debuginfo",
+									"libpsm2-debuginfo", #"libhfi1-debuginfo"
+								],
+					  HasStart => 1, HasFirmware => 0, DefaultStart => 1,
+					  StartPreReq => " opa_stack ",
+					  StartComponents => [ "intel_hfi" ],
+					  StartupScript => "",
+					  StartupParams => [ ]
+					},
+);
+
+my %intel_hfi_rhel98_comp_info = (
+	"intel_hfi" =>	{ Name => "Cornelis HFI Components",
+					  DefaultInstall => $State_Install,
+					  SrcDir => file_glob("./CornelisOPX-OFA_DELTA.*"),
+					  PreReq => " opa_stack ", CoReq => " oftools ",
+						# TBD - HasFirmware - FW update
+					  Hidden => 0, Disabled => 0, IsOFA => 1,
+					  KernelRpms => [ ],
+					  FirmwareRpms => [
+									"hfi1-firmware", "hfi1-firmware_debug"
+								],
+					  UserRpms => [ #"libhfi1", "libhfi1-static",
+									"libpsm2",
+									"libpsm2-devel", "libpsm2-compat",
+									"libfabric", "libfabric-devel",
+									"libfabric-psm2", "libfabric-verbs",
+									"hfi1-diagtools-sw",
+								],
+					  DebugRpms =>  [ #"hfi1_debuginfo",
+									"hfi1-diagtools-sw-debuginfo",
+									"libpsm2-debuginfo", #"libhfi1-debuginfo"
+								],
+					  HasStart => 1, HasFirmware => 0, DefaultStart => 1,
+					  StartPreReq => " opa_stack ",
+					  StartComponents => [ "intel_hfi" ],
+					  StartupScript => "",
+					  StartupParams => [ ]
+					},
+);
+
+my %intel_hfi_rhel99_comp_info = (
+	"intel_hfi" =>	{ Name => "Cornelis HFI Components",
+					  DefaultInstall => $State_Install,
+					  SrcDir => file_glob("./CornelisOPX-OFA_DELTA.*"),
+					  PreReq => " opa_stack ", CoReq => " oftools ",
+						# TBD - HasFirmware - FW update
+					  Hidden => 0, Disabled => 0, IsOFA => 1,
+					  KernelRpms => [ ],
+					  FirmwareRpms => [
+									"hfi1-firmware", "hfi1-firmware_debug"
+								],
+					  UserRpms => [ #"libhfi1", "libhfi1-static",
+									"libpsm2",
+									"libpsm2-devel", "libpsm2-compat",
+									"libfabric", "libfabric-devel",
+									"libfabric-psm2", "libfabric-verbs",
+									"hfi1-diagtools-sw",
+								],
+					  DebugRpms =>  [ #"hfi1_debuginfo",
+									"hfi1-diagtools-sw-debuginfo",
+									"libpsm2-debuginfo", #"libhfi1-debuginfo"
+								],
+					  HasStart => 1, HasFirmware => 0, DefaultStart => 1,
+					  StartPreReq => " opa_stack ",
+					  StartComponents => [ "intel_hfi" ],
+					  StartupScript => "",
+					  StartupParams => [ ]
+					},
+);
+
+my %intel_hfi_rhel10_comp_info = (
+	"intel_hfi" =>	{ Name => "Cornelis HFI Components",
+					  DefaultInstall => $State_Install,
+					  SrcDir => file_glob("./CornelisOPX-OFA_DELTA.*"),
+					  PreReq => " opa_stack ", CoReq => " oftools ",
+						# TBD - HasFirmware - FW update
+					  Hidden => 0, Disabled => 0, IsOFA => 1,
+					  KernelRpms => [ ],
+					  FirmwareRpms => [
+									"hfi1-firmware", "hfi1-firmware_debug"
+								],
+					  UserRpms => [ #"libhfi1", "libhfi1-static",
+									"libpsm2",
+									"libpsm2-devel", "libpsm2-compat",
+									"libfabric", "libfabric-devel",
+									"libfabric-psm2", "libfabric-verbs",
+									"hfi1-diagtools-sw",
+								],
+					  DebugRpms =>  [ #"hfi1_debuginfo",
+									"hfi1-diagtools-sw-debuginfo",
+									"libpsm2-debuginfo", #"libhfi1-debuginfo"
+								],
+					  HasStart => 1, HasFirmware => 0, DefaultStart => 1,
+					  StartPreReq => " opa_stack ",
+					  StartComponents => [ "intel_hfi" ],
+					  StartupScript => "",
+					  StartupParams => [ ]
+					},
+);
+
+my %intel_hfi_rhel101_comp_info = (
+	"intel_hfi" =>	{ Name => "Cornelis HFI Components",
+					  DefaultInstall => $State_Install,
+					  SrcDir => file_glob("./CornelisOPX-OFA_DELTA.*"),
+					  PreReq => " opa_stack ", CoReq => " oftools ",
+						# TBD - HasFirmware - FW update
+					  Hidden => 0, Disabled => 0, IsOFA => 1,
+					  KernelRpms => [ ],
+					  FirmwareRpms => [
+									"hfi1-firmware", "hfi1-firmware_debug"
+								],
+					  UserRpms => [ #"libhfi1", "libhfi1-static",
+									"libpsm2",
+									"libpsm2-devel", "libpsm2-compat",
+									"libfabric", "libfabric-devel",
+									"libfabric-psm2", "libfabric-verbs",
+									"hfi1-diagtools-sw",
+								],
+					  DebugRpms =>  [ #"hfi1_debuginfo",
+									"hfi1-diagtools-sw-debuginfo",
+									"libpsm2-debuginfo", #"libhfi1-debuginfo"
+								],
+					  HasStart => 1, HasFirmware => 0, DefaultStart => 1,
+					  StartPreReq => " opa_stack ",
+					  StartComponents => [ "intel_hfi" ],
+					  StartupScript => "",
+					  StartupParams => [ ]
+					},
+);
+
+my %intel_hfi_rhel102_comp_info = (
+	"intel_hfi" =>	{ Name => "Cornelis HFI Components",
+					  DefaultInstall => $State_Install,
+					  SrcDir => file_glob("./CornelisOPX-OFA_DELTA.*"),
+					  PreReq => " opa_stack ", CoReq => " oftools ",
+						# TBD - HasFirmware - FW update
+					  Hidden => 0, Disabled => 0, IsOFA => 1,
+					  KernelRpms => [ ],
+					  FirmwareRpms => [
+									"hfi1-firmware", "hfi1-firmware_debug"
+								],
+					  UserRpms => [ #"libhfi1", "libhfi1-static",
+									"libpsm2",
+									"libpsm2-devel", "libpsm2-compat",
+									"libfabric", "libfabric-devel",
+									"libfabric-psm2", "libfabric-verbs",
+									"hfi1-diagtools-sw",
+								],
+					  DebugRpms =>  [ #"hfi1_debuginfo",
+									"hfi1-diagtools-sw-debuginfo",
+									"libpsm2-debuginfo", #"libhfi1-debuginfo"
+								],
+					  HasStart => 1, HasFirmware => 0, DefaultStart => 1,
+					  StartPreReq => " opa_stack ",
+					  StartComponents => [ "intel_hfi" ],
+					  StartupScript => "",
+					  StartupParams => [ ]
+					},
+);
+
+my %intel_hfi_rhel103_comp_info = (
 	"intel_hfi" =>	{ Name => "Cornelis HFI Components",
 					  DefaultInstall => $State_Install,
 					  SrcDir => file_glob("./CornelisOPX-OFA_DELTA.*"),
@@ -1487,6 +1680,38 @@ my %intel_hfi_sles15_comp_info = (
 					},
 );
 
+# For SLES16.x that has different name for libpsm2
+my %intel_hfi_sles16_comp_info = (
+	"intel_hfi" =>	{ Name => "Cornelis HFI Components",
+					  DefaultInstall => $State_Install,
+					  SrcDir => file_glob("./CornelisOPX-OFA_DELTA.*"),
+					  PreReq => " opa_stack ", CoReq => " oftools ",
+						# TBD - HasFirmware - FW update
+					  Hidden => 0, Disabled => 0, IsOFA => 1,
+					  KernelRpms => [ ],
+					  FirmwareRpms => [
+									"hfi1-firmware", "hfi1-firmware_debug"
+								],
+					  UserRpms => [ #"libhfi1", "libhfi1-static",
+									"libpsm2-2",
+									"libpsm2-devel", "libpsm2-compat",
+									"libfabric", "libfabric-devel",
+									"libfabric-psm",
+									"libfabric-psm2", "libfabric-verbs",
+									"hfi1-diagtools-sw",
+								],
+					  DebugRpms =>  [ #"hfi1_debuginfo",
+									"hfi1-diagtools-sw-debuginfo",
+									"libpsm2-debuginfo", #"libhfi1-debuginfo"
+								],
+					  HasStart => 1, HasFirmware => 0, DefaultStart => 1,
+					  StartPreReq => " opa_stack ",
+					  StartComponents => [ "intel_hfi" ],
+					  StartupScript => "",
+					  StartupParams => [ ]
+					},
+);
+
 # for RHEL74 HFI2
 my %intel_hfi__rhel74_hfi2_comp_info = (
 	"intel_hfi" =>	{ Name => "Cornelis HFI Components",
@@ -1548,7 +1773,7 @@ my %opa_stack_dev_comp_info = (
 					  SrcDir => file_glob("./CornelisOPX-OFA_DELTA.*"),
 					  PreReq => " opa_stack ", CoReq => "",
 					  Hidden => 0, Disabled => 0, IsOFA => 1,
-					  KernelRpms => [ "ifs-kernel-updates-devel" ],
+					  KernelRpms => [ "opxs-kernel-updates-devel" ],
 					  FirmwareRpms => [ ],
 					  UserRpms => [ #"ibacm-devel",
 									#"libibumad-devel", "libibumad-static",
@@ -1769,27 +1994,11 @@ sub init_components
 						%opa_stack_dev_comp_info,
 						%opa_stack_rhel_comp_info,
 						);
-	} elsif ( "$CUR_VENDOR_VER" eq "ES87" ) {
-		@Components = ( @Components_rhel87 );
+	} elsif ( "$CUR_VENDOR_VER" eq "ES9" ) {
+		@Components = ( @Components_rhel9 );
 		@SubComponents = ( @SubComponents_newer );
 		%ComponentInfo = ( %ComponentInfo, %ibacm_comp_info,
-						%intel_hfi_rhel87_comp_info,
-						%opa_stack_dev_comp_info,
-						%opa_stack_rhel_comp_info,
-						);
-	} elsif ( "$CUR_VENDOR_VER" eq "ES88" ) {
-		@Components = ( @Components_rhel88 );
-		@SubComponents = ( @SubComponents_newer );
-		%ComponentInfo = ( %ComponentInfo, %ibacm_comp_info,
-						%intel_hfi_rhel88_comp_info,
-						%opa_stack_dev_comp_info,
-						%opa_stack_rhel_comp_info,
-						);
-	} elsif ( "$CUR_VENDOR_VER" eq "ES89" ) {
-		@Components = ( @Components_rhel89 );
-		@SubComponents = ( @SubComponents_newer );
-		%ComponentInfo = ( %ComponentInfo, %ibacm_comp_info,
-						%intel_hfi_rhel89_comp_info,
+						%intel_hfi_rhel85_comp_info,
 						%opa_stack_dev_comp_info,
 						%opa_stack_rhel_comp_info,
 						);
@@ -1798,22 +2007,6 @@ sub init_components
 		@SubComponents = ( @SubComponents_newer );
 		%ComponentInfo = ( %ComponentInfo, %ibacm_comp_info,
 						%intel_hfi_rhel810_comp_info,
-						%opa_stack_dev_comp_info,
-						%opa_stack_rhel_comp_info,
-						);
-	} elsif ( "$CUR_VENDOR_VER" eq "ES9" ) {
-		@Components = ( @Components_rhel9 );
-		@SubComponents = ( @SubComponents_newer );
-		%ComponentInfo = ( %ComponentInfo, %ibacm_comp_info,
-						%intel_hfi_rhel9_comp_info,
-						%opa_stack_dev_comp_info,
-						%opa_stack_rhel_comp_info,
-						);
-	} elsif ( "$CUR_VENDOR_VER" eq "ES91" ) {
-		@Components = ( @Components_rhel91 );
-		@SubComponents = ( @SubComponents_newer );
-		%ComponentInfo = ( %ComponentInfo, %ibacm_comp_info,
-						%intel_hfi_rhel91_comp_info,
 						%opa_stack_dev_comp_info,
 						%opa_stack_rhel_comp_info,
 						);
@@ -1838,6 +2031,78 @@ sub init_components
 		@SubComponents = ( @SubComponents_newer );
 		%ComponentInfo = ( %ComponentInfo, %ibacm_comp_info,
 						%intel_hfi_rhel94_comp_info,
+						%opa_stack_dev_comp_info,
+						%opa_stack_rhel_comp_info,
+						);
+	} elsif ( "$CUR_VENDOR_VER" eq "ES95" ) {
+		@Components = ( @Components_rhel95 );
+		@SubComponents = ( @SubComponents_newer );
+		%ComponentInfo = ( %ComponentInfo, %ibacm_comp_info,
+						%intel_hfi_rhel95_comp_info,
+						%opa_stack_dev_comp_info,
+						%opa_stack_rhel_comp_info,
+						);
+	} elsif ( "$CUR_VENDOR_VER" eq "ES96" ) {
+		@Components = ( @Components_rhel96 );
+		@SubComponents = ( @SubComponents_newer );
+		%ComponentInfo = ( %ComponentInfo, %ibacm_comp_info,
+						%intel_hfi_rhel96_comp_info,
+						%opa_stack_dev_comp_info,
+						%opa_stack_rhel_comp_info,
+						);
+	} elsif ( "$CUR_VENDOR_VER" eq "ES97" ) {
+		@Components = ( @Components_rhel97 );
+		@SubComponents = ( @SubComponents_newer );
+		%ComponentInfo = ( %ComponentInfo, %ibacm_comp_info,
+						%intel_hfi_rhel97_comp_info,
+						%opa_stack_dev_comp_info,
+						%opa_stack_rhel_comp_info,
+						);
+	} elsif ( "$CUR_VENDOR_VER" eq "ES98" ) {
+		@Components = ( @Components_rhel98 );
+		@SubComponents = ( @SubComponents_newer );
+		%ComponentInfo = ( %ComponentInfo, %ibacm_comp_info,
+						%intel_hfi_rhel98_comp_info,
+						%opa_stack_dev_comp_info,
+						%opa_stack_rhel_comp_info,
+						);
+	} elsif ( "$CUR_VENDOR_VER" eq "ES99" ) {
+		@Components = ( @Components_rhel99 );
+		@SubComponents = ( @SubComponents_newer );
+		%ComponentInfo = ( %ComponentInfo, %ibacm_comp_info,
+						%intel_hfi_rhel99_comp_info,
+						%opa_stack_dev_comp_info,
+						%opa_stack_rhel_comp_info,
+						);
+	} elsif ( "$CUR_VENDOR_VER" eq "ES10" ) {
+		@Components = ( @Components_rhel10 );
+		@SubComponents = ( @SubComponents_newer );
+		%ComponentInfo = ( %ComponentInfo, %ibacm_comp_info,
+						%intel_hfi_rhel10_comp_info,
+						%opa_stack_dev_comp_info,
+						%opa_stack_rhel_comp_info,
+						);
+	} elsif ( "$CUR_VENDOR_VER" eq "ES101" ) {
+		@Components = ( @Components_rhel101 );
+		@SubComponents = ( @SubComponents_newer );
+		%ComponentInfo = ( %ComponentInfo, %ibacm_comp_info,
+						%intel_hfi_rhel101_comp_info,
+						%opa_stack_dev_comp_info,
+						%opa_stack_rhel_comp_info,
+						);
+	} elsif ( "$CUR_VENDOR_VER" eq "ES102" ) {
+		@Components = ( @Components_rhel102 );
+		@SubComponents = ( @SubComponents_newer );
+		%ComponentInfo = ( %ComponentInfo, %ibacm_comp_info,
+						%intel_hfi_rhel102_comp_info,
+						%opa_stack_dev_comp_info,
+						%opa_stack_rhel_comp_info,
+						);
+	} elsif ( "$CUR_VENDOR_VER" eq "ES103" ) {
+		@Components = ( @Components_rhel103 );
+		@SubComponents = ( @SubComponents_newer );
+		%ComponentInfo = ( %ComponentInfo, %ibacm_comp_info,
+						%intel_hfi_rhel103_comp_info,
 						%opa_stack_dev_comp_info,
 						%opa_stack_rhel_comp_info,
 						);
@@ -1881,21 +2146,29 @@ sub init_components
 						%opa_stack_dev_comp_info,
 						%opa_stack_sles15_comp_info,
 						);
-	} elsif ( "$CUR_VENDOR_VER" eq "ES155" ) {
-		@Components = ( @Components_sles15_sp5 );
+	} elsif ( "$CUR_VENDOR_VER" eq "ES157" ) {
+		@Components = ( @Components_sles15_sp7 );
 		@SubComponents = ( @SubComponents_newer );
 		%ComponentInfo = ( %ComponentInfo, %ibacm_comp_info,
 						%intel_hfi_sles15_comp_info,
 						%opa_stack_dev_comp_info,
 						%opa_stack_sles15_comp_info,
 						);
-	} elsif ( "$CUR_VENDOR_VER" eq "ES156" ) {
-		@Components = ( @Components_sles15_sp6 );
+	} elsif ( "$CUR_VENDOR_VER" eq "ES16" ) {
+		@Components = ( @Components_sles16 );
 		@SubComponents = ( @SubComponents_newer );
 		%ComponentInfo = ( %ComponentInfo, %ibacm_comp_info,
-						%intel_hfi_sles15_comp_info,
+						%intel_hfi_sles16_comp_info,
 						%opa_stack_dev_comp_info,
-						%opa_stack_sles15_comp_info,
+						%opa_stack_sles16_comp_info,
+						);
+	} elsif ( "$CUR_VENDOR_VER" eq "ES161" ) {
+		@Components = ( @Components_sles16_sp1 );
+		@SubComponents = ( @SubComponents_newer );
+		%ComponentInfo = ( %ComponentInfo, %ibacm_comp_info,
+						%intel_hfi_sles16_comp_info,
+						%opa_stack_dev_comp_info,
+						%opa_stack_sles16_comp_info,
 						);
 	} else {
 		# unknown or unsupported distro, leave lists empty
@@ -1914,7 +2187,8 @@ sub init_components
 sub available_opaconfig
 {
 	my $srcdir=$ComponentInfo{'opaconfig'}{'SrcDir'};
-	return (rpm_resolve("$srcdir/*/opaconfig", "any"));
+	# opaconfig RPM was absorbed into opa-commands-opa100; resolve against that package
+	return (rpm_resolve("$srcdir/*/opa-commands-opa100", "any"));
 }
 
 sub installed_opaconfig
@@ -1931,7 +2205,8 @@ sub installed_version_opaconfig
 sub media_version_opaconfig
 {
 	my $srcdir = $ComponentInfo{'opaconfig'}{'SrcDir'};
-	my $rpm = rpm_resolve("$srcdir/RPMS/*/opaconfig", "any");
+	# opaconfig RPM was absorbed into opa-commands-opa100; resolve against that package
+	my $rpm = rpm_resolve("$srcdir/RPMS/*/opa-commands-opa100", "any");
 	my $version = rpm_query_version_release($rpm);
 	return dot_version("$version");
 }
@@ -1978,7 +2253,8 @@ sub install_opaconfig
 	rpm_uninstall_matches("opameta_", "opameta_", "", "");
 
 	# New Install Code
-	my $rpmfile = rpm_resolve("$srcdir/RPMS/*/opaconfig", "any");
+	# opaconfig RPM was absorbed into opa-commands-opa100; install that package
+	my $rpmfile = rpm_resolve("$srcdir/RPMS/*/opa-commands-opa100", "any");
 	rpm_run_install($rpmfile, "any", " -U ");
 	# New Install Code
 
@@ -2053,7 +2329,7 @@ sub Usage
 	} else {
 #		printf STDERR "Usage: $0 [-r root] [-v|-vv] [-F|-u|-s|-e comp] [-E comp] [-D comp]\n";
 #		printf STDERR "          [--fwupdate asneeded|always] [--user_queries|--no_user_queries] [--answer keyword=value]\n";
-		printf STDERR "Usage: $0 [-v|-vv] [-u|-s|-e comp] [-E comp] [-D comp]\n";
+		printf STDERR "Usage: $0 [-G] [-v|-vv] [-u|-s|-e comp] [-E comp] [-D comp]\n";
 		printf STDERR "          [--user_queries|--no_user_queries] [--answer keyword=value]\n";
 	}
 	printf STDERR "               or\n";

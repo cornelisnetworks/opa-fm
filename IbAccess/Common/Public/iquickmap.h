@@ -1,6 +1,7 @@
 /* BEGIN_ICS_COPYRIGHT3 ****************************************
 
 Copyright (c) 2015-2020, Intel Corporation
+Copyright (c) 2021-2026, Cornelis Networks
 
 Redistribution and use in source and binary forms, with or without
 modification, are permitted provided that the following conditions are met:
@@ -10,7 +11,7 @@ modification, are permitted provided that the following conditions are met:
     * Redistributions in binary form must reproduce the above copyright
       notice, this list of conditions and the following disclaimer in the
       documentation and/or other materials provided with the distribution.
-    * Neither the name of Intel Corporation nor the names of its contributors
+    * Neither the name of Cornelis Networks nor the names of its contributors
       may be used to endorse or promote products derived from this software
       without specific prior written permission.
 
@@ -302,7 +303,7 @@ typedef int
 *	function provided by users as a parameter to the cl_qmap_init and
 *	some other functions.
 *
-*	Comparision must be consistent.  Eg.
+*	Comparison must be consistent.  Eg.
 *		if key1 < key2
 *		then key2 > key1
 *	
@@ -346,7 +347,7 @@ typedef int
 *	function provided by users as a parameter to cl_qmap_get_item_compare
 *	and some other functions.
 *
-*	Comparision must be consistent.  Eg.
+*	Comparison must be consistent.  Eg.
 *		if item < key
 *		then key > item
 *	
@@ -522,7 +523,7 @@ cl_qmap_set_obj(
 /*
 * PARAMETERS
 *	p_map_obj
-*		[in] Pointer to a map object stucture whose object pointer
+*		[in] Pointer to a map object structure whose object pointer
 *		is to be set.
 *
 *	p_object
@@ -555,7 +556,7 @@ cl_qmap_obj(
 /*
 * PARAMETERS
 *	p_map_obj
-*		[in] Pointer to a map object stucture whose object pointer to return.
+*		[in] Pointer to a map object structure whose object pointer to return.
 *
 * RETURN VALUE
 *	Returns the value of the object pointer stored in the map object.
@@ -659,7 +660,7 @@ cl_qmap_end(
 *	cl_qmap_end is useful for determining the validity of map items returned
 *	by cl_qmap_head, cl_qmap_tail, cl_qmap_next, or cl_qmap_prev.  If the map
 *	item pointer returned by any of these functions compares to the end, the
-*	end of the map was encoutered.
+*	end of the map was encountered.
 *	When using cl_qmap_head or cl_qmap_tail, this condition indicates that
 *	the map is empty.
 *
@@ -803,7 +804,7 @@ cl_qmap_prev(
 * RETURN VALUES
 *	Pointer to the map item with the next lower key value in a quick map.
 *
-*	Pointer to the map end if the specifid item was the first item in
+*	Pointer to the map end if the specified item was the first item in
 *	the quick map.
 *
 * SEE ALSO
@@ -837,7 +838,7 @@ cl_qmap_insert(
 *		object added to list
 *
 *	p_item
-*		[in] Pointer to a cl_map_item_t stucture to insert into the quick map.
+*		[in] Pointer to a cl_map_item_t structure to insert into the quick map.
 *
 * RETURN VALUE
 *	Pointer to the item in the map with the specified key.  If insertion
@@ -924,7 +925,7 @@ cl_qmap_get_compare(
 * 		[in] function to compare keys.  Keys of objects in map will
 * 		be key1 argument.  key provided as argument to cl_qmap_get_compare
 * 		will be used as key2 argument.  Function must be semantically
-* 		same comparision as key_compare function of map.
+* 		same comparison as key_compare function of map.
 * RETURN VALUES
 *	Pointer to the map item with the desired key value.
 *
@@ -969,7 +970,7 @@ cl_qmap_get_item_compare(
 * 		[in] function to compare items to key.  objects in map will
 * 		be item argument.  key provided as argument to cl_qmap_get_item_compare
 * 		will be used as key argument.  Function must be semantically
-* 		same comparision as key_compare function of map.
+* 		same comparison as key_compare function of map.
 * RETURN VALUES
 *	Pointer to the map item with the desired key value.
 *
@@ -1083,7 +1084,7 @@ cl_qmap_remove_compare(
 * 		[in] function to compare keys.  Keys of objects in map will
 * 		be key1 argument.  key provided as argument to cl_qmap_remove_compare
 * 		will be used as key2 argument.  Function must be semantically
-* 		same comparision as key_compare function of map.
+* 		same comparison as key_compare function of map.
 * RETURN VALUES
 *	Pointer to the removed map item if it was found.
 *
@@ -1211,7 +1212,7 @@ cl_qmap_delta(
 *	Items are evaluated based on their keys.  Items that exist in both
 *	p_map1 and p_map2 remain in their respective maps.  Items that
 *	exist only p_map1 are moved to p_old.  Likewise, items that exist only
-*	in p_map2 are moved to p_new.  This function can be usefull in evaluating
+*	in p_map2 are moved to p_new.  This function can be useful in evaluating
 *	changes between two maps.
 *
 *	Both maps pointed to by p_new and p_old must be empty on input.  This

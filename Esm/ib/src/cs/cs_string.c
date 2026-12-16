@@ -1,6 +1,7 @@
 /* BEGIN_ICS_COPYRIGHT5 ****************************************
 
 Copyright (c) 2015-2017, Intel Corporation
+Copyright (c) 2021-2026, Cornelis Networks
 
 Redistribution and use in source and binary forms, with or without
 modification, are permitted provided that the following conditions are met:
@@ -10,7 +11,7 @@ modification, are permitted provided that the following conditions are met:
     * Redistributions in binary form must reproduce the above copyright
       notice, this list of conditions and the following disclaimer in the
       documentation and/or other materials provided with the distribution.
-    * Neither the name of Intel Corporation nor the names of its contributors
+    * Neither the name of Cornelis Networks nor the names of its contributors
       may be used to endorse or promote products derived from this software
       without specific prior written permission.
 
@@ -1367,7 +1368,7 @@ cs_strtoi64 (const char *nptr, int64_t return_error)
 //   cs_parse_gid
 //
 // DESCRIPTION
-//   Converts an asci representation of a GID in hex of the format:
+//   Converts an ASCII representation of a GID in hex of the format:
 //     (0[xX])?[[:hex:]]{32}
 //   into a Gid_t. Returns VSTATUS_OK upon success.
 //
@@ -1433,7 +1434,7 @@ cs_parse_gid(const char * str, Gid_t gid)
 *    len - Pointer to the remaining length.  Will be decremented by
 *      the number of bytes written.
 *    fmt - printf-style format string.
-*    ... - pritnf-style format string arguments.
+*    ... - printf-style format string arguments.
 *
 * OUTPUTS
 *    Returns the return value of printf.

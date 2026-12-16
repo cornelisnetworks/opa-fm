@@ -1,6 +1,7 @@
 /* BEGIN_ICS_COPYRIGHT4 ****************************************
 
 Copyright (c) 2015-2017, Intel Corporation
+Copyright (c) 2021-2026, Cornelis Networks
 
 Redistribution and use in source and binary forms, with or without
 modification, are permitted provided that the following conditions are met:
@@ -10,7 +11,7 @@ modification, are permitted provided that the following conditions are met:
     * Redistributions in binary form must reproduce the above copyright
       notice, this list of conditions and the following disclaimer in the
       documentation and/or other materials provided with the distribution.
-    * Neither the name of Intel Corporation nor the names of its contributors
+    * Neither the name of Cornelis Networks nor the names of its contributors
       may be used to endorse or promote products derived from this software
       without specific prior written permission.
 
@@ -83,7 +84,7 @@ extern "C" {
 #define CMM_LAP_USER_LEN			168
 #define CMM_APR_USER_LEN			148
 #define CMM_REJ_ADD_INFO_LEN		72	/* Additional reject info length */
-#define CMM_SIDR_RESP_ADD_INFO_LEN	72	/* Additional Error Infomation length */
+#define CMM_SIDR_RESP_ADD_INFO_LEN	72	/* Additional Error Information length */
 #define CMM_APR_ADD_INFO_LEN		72	/* Additional Alt Path Resp info len */
 
 typedef enum {
@@ -524,7 +525,7 @@ typedef struct _CM_MAD {
 /*
  * based on value of FailoverAccepted in Rep, does remote endpoint
  * support failover.  This can be inconclusive if REQ did not provide an
- * alternate path, it which case its likely the REP will accept it,
+ * alternate path, it which case it's likely the REP will accept it,
  * but that doesn't mean the remote endpoint supports failover.
  */
 static __inline

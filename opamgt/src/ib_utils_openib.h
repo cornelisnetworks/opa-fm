@@ -1,6 +1,7 @@
 /* BEGIN_ICS_COPYRIGHT3 ****************************************
 
 Copyright (c) 2015-2017, Intel Corporation
+Copyright (c) 2021-2026, Cornelis Networks
 
 Redistribution and use in source and binary forms, with or without
 modification, are permitted provided that the following conditions are met:
@@ -10,7 +11,7 @@ modification, are permitted provided that the following conditions are met:
     * Redistributions in binary form must reproduce the above copyright
       notice, this list of conditions and the following disclaimer in the
       documentation and/or other materials provided with the distribution.
-    * Neither the name of Intel Corporation nor the names of its contributors
+    * Neither the name of Cornelis Networks nor the names of its contributors
       may be used to endorse or promote products derived from this software
       without specific prior written permission.
 
@@ -72,7 +73,7 @@ OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 
 
 /**
- * Initailize global elements to be used for queries and access to OFED stack.    
+ * Initialize global elements to be used for queries and access to OFED stack.    
  * 
  * There are 3 different ways to call init, all 3 have the same effect - 
  *   they initialize all the global vars to be used later for oib
@@ -169,7 +170,7 @@ extern FSTATUS omgt_query_ca_by_guid_alloc(IN  EUI64 CaGuid,OUT IB_CA_ATTRIBUTES
 extern FSTATUS omgt_query_ca_by_guid(IN EUI64 CaGuid, OUT IB_CA_ATTRIBUTES *CaAttributes );
 
 /**
- * Function to register a list of managment classes with the umad OFED
+ * Function to register a list of management classes with the umad OFED
  * library.  
  * 
  * To use with omgt_send_rcv_mad, and the umad OFED library.
@@ -180,7 +181,7 @@ extern FSTATUS omgt_query_ca_by_guid(IN EUI64 CaGuid, OUT IB_CA_ATTRIBUTES *CaAt
  * If the class is already registered, a warning is printed, but the 
  * call succeeds.
  * 
- * @param  *mgmt_classes pointer to a list of managment classes to be registered.
+ * @param  *mgmt_classes pointer to a list of management classes to be registered.
  *						 The list is terminated by a record that has 0 for the 
  *						 base_version.
  * 
@@ -193,7 +194,7 @@ typedef struct {
 	int	class;			// MCLASS_SUBN_ADM, STL_SA_CLASS, etc...
 	int	classVersion;	// IB_BM_CLASS_VERSION, STL_SA_CLASS_VERSION, etc...
 	int useMethods;		// if Nonzero, use the methods list instead of the defaults.
-	int isResp;			// nonzero if registering for rx respones
+	int isResp;			// nonzero if registering for rx responses
 	int isTrap;			// nonzero if registering for rx Traps
 	int isReport;		// nonzero if registering for rx reports
 	int stackRMPP;		// nonzero if OFED-style rmpp support is desired.
@@ -209,7 +210,7 @@ typedef struct {
 /** =========================================================================
  * As we remove the above functionality from the external interface we will
  * want this functionality to remain available via internal header file.
- * Move that functionaltiy here to protect against further ussage and we can
+ * Move that functionality here to protect against further ussage and we can
  * rename this file after the conversion.
  */
 

@@ -1,6 +1,7 @@
 /* BEGIN_ICS_COPYRIGHT7 ****************************************
 
 Copyright (c) 2015-2020, Intel Corporation
+Copyright (c) 2021-2026, Cornelis Networks
 
 Redistribution and use in source and binary forms, with or without
 modification, are permitted provided that the following conditions are met:
@@ -10,7 +11,7 @@ modification, are permitted provided that the following conditions are met:
     * Redistributions in binary form must reproduce the above copyright
       notice, this list of conditions and the following disclaimer in the
       documentation and/or other materials provided with the distribution.
-    * Neither the name of Intel Corporation nor the names of its contributors
+    * Neither the name of Cornelis Networks nor the names of its contributors
       may be used to endorse or promote products derived from this software
       without specific prior written permission.
 
@@ -143,35 +144,20 @@ fail:
 
 
 
-/* get path records between 2 ports
+/* issue a PathRecord query and check the results
  * caller must omgt_free_query_result_buffer(*ppQueryResults);
  */
-FSTATUS GetPaths(struct omgt_port *port,
-				 PortData *portp1, 
-				 PortData *portp2,
+static FSTATUS GetPathsQuery(struct omgt_port *port, OMGT_QUERY *query,
 				 PQUERY_RESULT_VALUES *ppQueryResults)
 {
-	OMGT_QUERY query;
 	FSTATUS status;
 
-	*ppQueryResults = NULL;
-
-	if (! portp1->PortGUID || ! portp2->PortGUID)
-		return FINVALID_PARAMETER;	// not directly accessible ports
-
-	memset(&query, 0, sizeof(query));	// initialize reserved fields
-	query.InputType = InputTypePortGuidPair;
-	query.InputValue.IbPathRecord.PortGuidPair.SourcePortGuid = portp1->PortGUID;
-	query.InputValue.IbPathRecord.PortGuidPair.SharedSubnetPrefix = portp1->PortInfo.SubnetPrefix;
-	query.InputValue.IbPathRecord.PortGuidPair.DestPortGuid = portp2->PortGUID;
-	query.OutputType 	= OutputTypePathRecord;
-
 	DBGPRINT("Query: Input=%s, Output=%s\n",
-				   		iba_sd_query_input_type_msg(query.InputType),
-					   	iba_sd_query_result_type_msg(query.OutputType));
+				iba_sd_query_input_type_msg(query->InputType),
+				iba_sd_query_result_type_msg(query->OutputType));
 
 	// this call is synchronous
-	status = omgt_query_sa(port, &query, ppQueryResults);
+	status = omgt_query_sa(port, query, ppQueryResults);
 
 	if (! *ppQueryResults)
 	{
@@ -218,6 +204,62 @@ fail:
 	goto done;
 }
 
+/* get path records between 2 ports
+ * caller must omgt_free_query_result_buffer(*ppQueryResults);
+ */
+FSTATUS GetPaths(struct omgt_port *port,
+				 PortData *portp1,
+				 PortData *portp2,
+				 PQUERY_RESULT_VALUES *ppQueryResults)
+{
+	OMGT_QUERY query;
+
+	*ppQueryResults = NULL;
+
+	if (! portp1->PortGUID || ! portp2->PortGUID)
+		return FINVALID_PARAMETER;	// not directly accessible ports
+
+	memset(&query, 0, sizeof(query));	// initialize reserved fields
+	query.InputType = InputTypePortGuidPair;
+	query.InputValue.IbPathRecord.PortGuidPair.SourcePortGuid = portp1->PortGUID;
+	query.InputValue.IbPathRecord.PortGuidPair.SharedSubnetPrefix = portp1->PortInfo.SubnetPrefix;
+	query.InputValue.IbPathRecord.PortGuidPair.DestPortGuid = portp2->PortGUID;
+	query.OutputType 	= OutputTypePathRecord;
+
+	return GetPathsQuery(port, &query, ppQueryResults);
+}
+
+/* get path records between 2 endpoints, either of which may be a VPort.
+ * A VPort is addressed by its own GID (subnet prefix of the owning physical
+ * port + VPortGUID) so the SA resolves it as an Annex A18 VPort endpoint.
+ * caller must omgt_free_query_result_buffer(*ppQueryResults);
+ */
+FSTATUS GetPathsVPort(struct omgt_port *port,
+				 PortData *portp1, VPortData *vp1,
+				 PortData *portp2, VPortData *vp2,
+				 PQUERY_RESULT_VALUES *ppQueryResults)
+{
+	OMGT_QUERY query;
+
+	if (! vp1 && ! vp2)
+		return GetPaths(port, portp1, portp2, ppQueryResults);
+
+	*ppQueryResults = NULL;
+
+	if (! portp1->PortGUID || ! portp2->PortGUID)
+		return FINVALID_PARAMETER;	// not directly accessible ports
+
+	memset(&query, 0, sizeof(query));	// initialize reserved fields
+	query.InputType = InputTypeGidPair;
+	query.InputValue.IbPathRecord.GidPair.SourceGid.Type.Global.SubnetPrefix = portp1->PortInfo.SubnetPrefix;
+	query.InputValue.IbPathRecord.GidPair.SourceGid.Type.Global.InterfaceID = vp1 ? vp1->VPortGUID : portp1->PortGUID;
+	query.InputValue.IbPathRecord.GidPair.DestGid.Type.Global.SubnetPrefix = portp2->PortInfo.SubnetPrefix;
+	query.InputValue.IbPathRecord.GidPair.DestGid.Type.Global.InterfaceID = vp2 ? vp2->VPortGUID : portp2->PortGUID;
+	query.OutputType 	= OutputTypePathRecord;
+
+	return GetPathsQuery(port, &query, ppQueryResults);
+}
+
 static void DisplayTraceRecord(STL_TRACE_RECORD *pTraceRecord, int indent)
 {
     fprintf(g_verbose_file, "%*sIDGeneration: 0x%04x\n",
@@ -233,14 +275,22 @@ static void DisplayTraceRecord(STL_TRACE_RECORD *pTraceRecord, int indent)
 }
 
 
-FSTATUS GetTraceRoute(struct omgt_port *port,
+/*
+ * Issue the SA TraceRecord query.  When quiet is set, failures are not printed
+ * so the caller can retry with a different identity; the SA MadStatus (if any)
+ * is returned via pMadStatus.
+ */
+static FSTATUS GetTraceRouteQuery(struct omgt_port *port,
 					  IB_PATH_RECORD *pathp,
-					  PQUERY_RESULT_VALUES *ppQueryResults)
+					  PQUERY_RESULT_VALUES *ppQueryResults,
+					  boolean quiet, uint32 *pMadStatus)
 {
 	OMGT_QUERY query;
 	FSTATUS status;
 
 	*ppQueryResults = NULL;
+	if (pMadStatus)
+		*pMadStatus = 0;
 
 	memset(&query, 0, sizeof(query));	// initialize reserved fields
 	query.InputType = InputTypePathRecord;
@@ -261,15 +311,28 @@ FSTATUS GetTraceRoute(struct omgt_port *port,
 
 	if (! *ppQueryResults)
 	{
-		fprintf(stderr, "%*sSA TraceRecord query Failed: %s\n", 0, "", iba_fstatus_msg(status));
+		if (!quiet)
+			fprintf(stderr, "%*sSA TraceRecord query Failed: %s\n", 0, "", iba_fstatus_msg(status));
 		goto fail;
 	} else if ((*ppQueryResults)->Status != FSUCCESS) {
-		fprintf(stderr, "%*sSA TraceRecord query Failed: %s MadStatus 0x%x: %s\n", 0, "",
+		if (pMadStatus)
+			*pMadStatus = (*ppQueryResults)->MadStatus;
+		if (!quiet)
+			fprintf(stderr, "%*sSA TraceRecord query Failed: %s MadStatus 0x%x: %s\n", 0, "",
 				iba_fstatus_msg((*ppQueryResults)->Status),
 			   	(*ppQueryResults)->MadStatus, iba_sd_mad_status_msg((*ppQueryResults)->MadStatus));
 		goto fail;
 	} else if ((*ppQueryResults)->ResultDataSize == 0) {
-		fprintf(stderr, "%*sNo Trace Records Data Returned\n", 0, "");
+		if (pMadStatus)
+			*pMadStatus = (*ppQueryResults)->MadStatus;
+		if (!quiet) {
+			if ((*ppQueryResults)->MadStatus)
+				fprintf(stderr, "%*sNo Trace Records Data Returned (MadStatus 0x%x: %s)\n", 0, "",
+					(*ppQueryResults)->MadStatus,
+					iba_sd_mad_status_msg((*ppQueryResults)->MadStatus));
+			else
+				fprintf(stderr, "%*sNo Trace Records Data Returned\n", 0, "");
+		}
 		status = FNOT_FOUND;
 		goto fail;
 	} else {
@@ -279,7 +342,8 @@ FSTATUS GetTraceRoute(struct omgt_port *port,
 					   				iba_sd_mad_status_msg((*ppQueryResults)->MadStatus));
 		DBGPRINT("%d Bytes Returned\n", (*ppQueryResults)->ResultDataSize);
 		if (p->NumTraceRecords == 0) {
-			fprintf(stderr, "%*sNo Trace Records Found\n", 0, "");
+			if (!quiet)
+				fprintf(stderr, "%*sNo Trace Records Found\n", 0, "");
 			status = FNOT_FOUND;
 			goto fail;
 		}
@@ -302,6 +366,64 @@ fail:
 		*ppQueryResults = NULL;
 	}
 	goto done;
+}
+
+FSTATUS GetTraceRoute(struct omgt_port *port,
+					  IB_PATH_RECORD *pathp,
+					  PQUERY_RESULT_VALUES *ppQueryResults)
+{
+	return GetTraceRouteQuery(port, pathp, ppQueryResults, FALSE, NULL);
+}
+
+/*
+ * Trace the route for a path whose endpoint(s) may be VPorts (IBTA A18).
+ * The VPort identity (VPort LID/GID) is tried first.  If the SA cannot trace
+ * it, retry with the identity of the owning physical port: a VPort's LID is
+ * routed out the same egress as its physical port, so that trace shows the
+ * same links.  A note is printed so the substitution is never silent.
+ */
+FSTATUS GetTraceRouteVPort(struct omgt_port *port, FabricData_t *fabricp,
+					  PortData *portp1, PortData *portp2,
+					  IB_PATH_RECORD *pathp,
+					  PQUERY_RESULT_VALUES *ppQueryResults)
+{
+	VPortData *vp1 = NULL;
+	VPortData *vp2 = NULL;
+	IB_PATH_RECORD physPath;
+	FSTATUS status;
+	uint32 madStatus = 0;
+
+	if (portp1 && pathp->SLID)
+		vp1 = FindVPortLid(fabricp, pathp->SLID);
+	if (portp2 && pathp->DLID)
+		vp2 = FindVPortLid(fabricp, pathp->DLID);
+	if (vp1 && vp1->physPortp != portp1)
+		vp1 = NULL;
+	if (vp2 && vp2->physPortp != portp2)
+		vp2 = NULL;
+	if (!vp1 && !vp2)
+		return GetTraceRoute(port, pathp, ppQueryResults);
+
+	status = GetTraceRouteQuery(port, pathp, ppQueryResults, TRUE, &madStatus);
+	if (status == FSUCCESS)
+		return status;
+
+	physPath = *pathp;
+	if (vp1) {
+		physPath.SLID = portp1->PortInfo.LID;
+		physPath.SGID.Type.Global.InterfaceID = portp1->PortGUID;
+	}
+	if (vp2) {
+		physPath.DLID = portp2->PortInfo.LID;
+		physPath.DGID.Type.Global.InterfaceID = portp2->PortGUID;
+	}
+	fprintf(stderr, "opareport: note: SA could not trace the VPort path (SLID 0x%x DLID 0x%x"
+			"%s%s); showing the route of the owning physical port (SLID 0x%x DLID 0x%x)\n",
+			pathp->SLID, pathp->DLID,
+			madStatus ? ", MadStatus " : "",
+			madStatus ? iba_sd_mad_status_msg(madStatus) : "",
+			physPath.SLID, physPath.DLID);
+	return GetTraceRoute(port, &physPath, ppQueryResults);
 }
 
 /*
@@ -336,7 +458,7 @@ fail:
 
 /* obtain and append to pPoint the trace route information for the given path
  * between the given pair of ports.
- * The ports are provided to aid in tranversing
+ * The ports are provided to aid in traversing
  * the PortData and NodeData records and as an easy way to verify the
  * concistency of the trace route query results against our previous
  * port, node and link record queries.
@@ -1640,7 +1762,7 @@ static FSTATUS GetPortCableInfoDirect(struct omgt_port *port,
 	if (! IsCableInfoAvailable(&portp->PortInfo))
 		return FSUCCESS;
 
-	//Data in Low address space of Cable info is also accesed for Cable Health Report
+	//Data in Low address space of Cable info is also accessed for Cable Health Report
 	if(fabricp->flags & FF_CABLELOWPAGE)
 		startAddr = STL_CIB_STD_LOW_PAGE_ADDR;
 	else
@@ -2220,6 +2342,137 @@ fail:
 	status = FERROR;
 	goto done;
 }
+
+/*
+ * Query SMA directly for all HFI Congestion Control Exchange Records for given LID
+ */
+static FSTATUS GetHFICongestionControlExchangeDirect(struct omgt_port *port,
+					FabricData_t *fabricp,
+					PortData *portp,
+					STL_LID lid)
+{
+	FSTATUS status = FERROR;
+	NodeData *nodep = portp->nodep;
+	STL_HFI_CONGESTION_CONTROL_EXCHANGE *pHFICongestionControlExchange = NULL;
+	uint32_t size = sizeof(STL_HFI_CONGESTION_CONTROL_EXCHANGE);	
+	pHFICongestionControlExchange = (STL_HFI_CONGESTION_CONTROL_EXCHANGE*)MemoryAllocate2AndClear(size, IBA_MEM_FLAG_PREMPTABLE, MYTAG);
+	if (pHFICongestionControlExchange == NULL) {
+		fprintf(stderr, "SMA Get(STL_HFI_CONGESTION_CONTROL_EXCHANGE) failed to allocate memory size = %d\n", size);
+		goto fail;
+	}
+	status = SmaGetHFICongestionControlExchange(port, lid, 0, NULL, pHFICongestionControlExchange);
+	if (status != FSUCCESS) {
+		if (status == FUNAVAILABLE) {
+			DBGPRINT("%*sSMA Get(GetHFICongestionControlExchangeDirect %u)"
+				" Failed to LID 0x%x Node 0x%016"PRIx64
+				" Name: %.*s: %s\n", 0, "", 0, lid,
+				nodep->NodeInfo.NodeGUID,
+				STL_NODE_DESCRIPTION_ARRAY_SIZE,
+				(char*)nodep->NodeDesc.NodeString, iba_fstatus_msg(status));
+		} else {
+			fprintf(stderr, "%*sSMA Get(GetHFICongestionControlExchangeDirect %u)"
+				" Failed to LID 0x%x Node 0x%016"PRIx64
+				" Name: %.*s: %s\n", 0, "", 0, lid,
+				nodep->NodeInfo.NodeGUID,
+				STL_NODE_DESCRIPTION_ARRAY_SIZE,
+				(char*)nodep->NodeDesc.NodeString, iba_fstatus_msg(status));
+		}
+		portp->isValidHfiCongCtrlExch = FALSE;
+		goto fail;
+	}
+	/* copy HFI cong control exchange data into portp */
+	portp->isValidHfiCongCtrlExch = TRUE;
+	memcpy(&portp->hfiCongCtrlExchange, pHFICongestionControlExchange, sizeof(pHFICongestionControlExchange));
+	MemoryDeallocate(pHFICongestionControlExchange);
+	return FSUCCESS;
+
+fail:
+	if (pHFICongestionControlExchange)
+		MemoryDeallocate(pHFICongestionControlExchange);
+
+	return FERROR;
+}
+
+
+/*
+ * Query SA directly for all HFI Congestion Control Exchange for given LID
+ */
+static FSTATUS GetHFICongestionControlExchange(struct omgt_port *port,
+				FabricData_t *fabricp,
+				PortData *portp,
+				STL_LID lid)
+{
+	OMGT_QUERY query;
+	FSTATUS status;
+	PQUERY_RESULT_VALUES pQueryResults = NULL;
+	STL_HFI_CONGESTION_CONTROL_EXCHANGE_RECORD *pHFICongestionControlExchangeRecord = NULL;
+	int i = 0;
+	int entry = 0;
+	int offset = 0;
+
+	memset(&query, 0, sizeof(query)); // initialize reserved fields
+	query.InputType	= InputTypeLid;
+	query.InputValue.HFICongControlExchgRecord.Lid = lid;
+	query.OutputType = OutputTypeStlHfiCongControlExchRecord;
+
+	DBGPRINT("Query: Input=%s, Output=%s\n",
+						iba_sd_query_input_type_msg(query.InputType),
+						iba_sd_query_result_type_msg(query.OutputType));
+
+	// this call is synchronous
+	status = omgt_query_sa(port, &query, &pQueryResults);
+	if (! pQueryResults)
+	{
+		DBGPRINT(  "%*sSA HFI Congestion Control Exchange query Failed: %s\n", 0, "", iba_fstatus_msg(status));
+		goto fail;
+	} else if (pQueryResults->Status != FSUCCESS) {
+		DBGPRINT(  "%*sSA HFI Congestion Control Exchange query Failed: %s MadStatus 0x%x: %s\n", 0, "",
+				iba_fstatus_msg(pQueryResults->Status),
+				pQueryResults->MadStatus, iba_sd_mad_status_msg(pQueryResults->MadStatus));
+		goto fail;
+	} else if (pQueryResults->ResultDataSize == 0) {
+		/* Congestion control might not be enabled so DBGPRINT */
+		DBGPRINT( "%*sNo SA HFI Congestion Control Excchange Records Returned\n", 0, "");
+		status = FNOT_FOUND;
+		goto done;
+	} else {
+		DBGPRINT( "MadStatus 0x%x: %s\n", pQueryResults->MadStatus,
+						iba_sd_mad_status_msg(pQueryResults->MadStatus));
+		if(pQueryResults->MadStatus != MAD_STATUS_SUCCESS){
+			portp->isValidHfiCongCtrlExch = FALSE; //TODO need to define a Global value for consistent use
+		}else{
+			portp->isValidHfiCongCtrlExch = TRUE; //TODO need to define a Global value for consistent use
+		}
+	}
+
+	STL_HFI_CONGESTION_CONTROL_EXCHANGE_RECORD_RESULTS *p = (STL_HFI_CONGESTION_CONTROL_EXCHANGE_RECORD_RESULTS*)pQueryResults->QueryResult;
+
+	if(p->NumHFICongControlExchangeRecords ==0){
+		DBGPRINT( "GetHFICongestionControlExchange  received only 0 HFI_CONGESTION_CONTROL_EXCHANGE data.r\n");
+		status = FNOT_FOUND;
+	}
+	else if(p->NumHFICongControlExchangeRecords >1){
+		DBGPRINT("GetHFICongestionControlExchange only supports fetching single HFI_CONGESTION_CONTROL_EXCHANGE data. But found more than one data. Error\n");
+		goto fail;
+	}
+	pHFICongestionControlExchangeRecord = &p->HFICongestionControlExchangeRecords[0];
+	memcpy(&portp->hfiCongCtrlExchange, &pHFICongestionControlExchangeRecord->hfiCongestionControlExchangeData, sizeof(STL_HFI_CONGESTION_CONTROL_EXCHANGE));
+
+done:
+	// omgt_query_sa will have allocated a result buffer
+	// we must free the buffer when we are done with it
+	if (pQueryResults)
+		omgt_free_query_result_buffer(pQueryResults);
+	return status;
+
+fail:
+	status = FERROR;
+	goto done;
+}
+
+
+
+
 /*
  * Query SMA directly for all HFI Congestion Control Table Records for given LID
  */
@@ -2310,6 +2563,222 @@ fail:
 }
 
 
+
+static FSTATUS GetTelemetryExchangeDirect(struct omgt_port *port, FabricData_t *fabric, PortData *portp, STL_LID lid)
+{
+	FSTATUS status = FERROR;
+	NodeData *nodep = portp->nodep;
+	STL_SWITCH_TELEMETRY_EXCHANGE *pTelemE = NULL;
+	uint32_t size = sizeof(STL_SWITCH_TELEMETRY_EXCHANGE);	
+	pTelemE = (STL_SWITCH_TELEMETRY_EXCHANGE*)MemoryAllocate2AndClear(size, IBA_MEM_FLAG_PREMPTABLE, MYTAG);
+	if (pTelemE == NULL) {
+		fprintf(stderr, "SMA Get(STL_SWITCH_TELEMETRY_EXCHANGE) failed to allocate memory size = %d\n", size);
+		goto fail;
+	}
+	status = SmaGetPortTelemExch(port, lid, 0, NULL, portp->PortNum, 0, pTelemE);
+	if (status != FSUCCESS) { 
+		fprintf(stderr, "%*sSMA Get(GetTelemExchangeDirect %u)"
+			" Failed to LID 0x%x Node 0x%016"PRIx64
+			" Name: %.*s: %s\n", 0, "", 0, lid,
+			nodep->NodeInfo.NodeGUID,
+			STL_NODE_DESCRIPTION_ARRAY_SIZE,
+			(char*)nodep->NodeDesc.NodeString, iba_fstatus_msg(status));
+		goto fail;
+	}
+
+	memcpy(&portp->swTelemExgTxPort, &pTelemE->TelemetryTxPort[0], sizeof(STL_SWITCH_TELEM_EXG_TX_PORT_BLK));
+	memcpy(&nodep->swTelemExgConfig, &pTelemE->TelemetryConfig, sizeof(STL_SWITCH_TELEM_EXG_CONFIG));
+	memcpy(&portp->swTelemExgMonitor, &pTelemE->TelemetryMonitor, sizeof(STL_SWITCH_TELEM_EXG_MONITOR));
+	MemoryDeallocate(pTelemE);
+	return FSUCCESS;
+
+fail:
+	if (pTelemE)
+		MemoryDeallocate(pTelemE);
+
+	return FERROR;
+}
+
+static FSTATUS GetTelemetryExchangeSA(struct omgt_port *port, FabricData_t *fabric, STL_LID lid)
+{
+	OMGT_QUERY query;
+	PQUERY_RESULT_VALUES pQueryResults = NULL;
+	FSTATUS status = FSUCCESS;
+	STL_SWITCH_TELEMETRY_EXCHANGE_RECORD* telemRecord = NULL;
+
+	/* Query all BCT records... */
+	memset(&query, 0, sizeof(query));
+	query.InputType = InputTypeLid;
+	query.InputValue.SwTelemExcgRecord.Lid = lid;
+	query.OutputType 	= OutputTypeStlSwitchTelemExchRecord;
+
+	DBGPRINT("Query: Input=%s, Output=%s\n",
+				iba_sd_query_input_type_msg(query.InputType),
+				iba_sd_query_result_type_msg(query.OutputType));
+
+	status = omgt_query_sa(port, &query, &pQueryResults);
+	if (! pQueryResults)
+	{
+		fprintf(stderr, "%*sSA SwTelemExchRecord query Failed: %s\n", 0, "",
+					iba_fstatus_msg(status));
+		status = FERROR;
+	} else if (pQueryResults->Status != FSUCCESS) {
+		fprintf(stderr, "%*sSA SwTelemExchRecord query Failed: %s MadStatus 0x%x: %s\n", 0, "",
+				iba_fstatus_msg(pQueryResults->Status),
+				pQueryResults->MadStatus, iba_sd_mad_status_msg(pQueryResults->MadStatus));
+		status = FERROR;
+	} else if (pQueryResults->ResultDataSize == 0) {
+		DBGPRINT("%*sNo SwTelemExchRecord Records Returned\n", 0, "");
+	} else {
+		int i;
+		STL_SWITCH_TELEMETRY_EXCHANGE_RECORD_RESULTS *result =
+			((STL_SWITCH_TELEMETRY_EXCHANGE_RECORD_RESULTS*)pQueryResults->QueryResult);
+		STL_SWITCH_TELEMETRY_EXCHANGE_RECORD *pTelemRecords;
+		uint32_t numRecords;
+
+		DBGPRINT("MadStatus 0x%x: %s\n", pQueryResults->MadStatus,
+					iba_sd_mad_status_msg(pQueryResults->MadStatus));
+		DBGPRINT("%d Bytes Returned\n", pQueryResults->ResultDataSize);
+
+		numRecords = result->NumRecords;
+		pTelemRecords = result->Records;
+
+		/* ... and place them within the fabric structure */
+		for (i=0; i<numRecords; i++)
+		{
+			PortData *port = FindLid(fabric, pTelemRecords[i].RID.LID);
+
+			if (!port)
+				continue;
+
+			if (port->nodep->NodeInfo.NodeType == STL_NODE_SW)
+				port = FindNodePort(port->nodep, pTelemRecords[i].RID.Port);
+
+			if (!port)
+				continue;
+
+			memcpy(&port->nodep->swTelemExgConfig, &pTelemRecords[i].TelemetryConfig,
+				sizeof(port->nodep->swTelemExgConfig));
+			memcpy(&port->swTelemExgMonitor, &pTelemRecords[i].TelemetryMonitor,
+				sizeof(port->swTelemExgMonitor));
+			memcpy(&port->swTelemExgTxPort, &pTelemRecords[i].TelemetryExchange,
+				sizeof(port->swTelemExgTxPort));
+
+		}
+	}
+
+	// omgt_query_port_fabric will have allocated a result buffer
+	// we must free the buffer when we are done with it
+	if (pQueryResults)
+		omgt_free_query_result_buffer(pQueryResults);
+
+	return status;
+}
+
+static FSTATUS GetSwitchCongestionExchangeDirect(struct omgt_port *port,
+					FabricData_t *fabricp,
+					PortData *portp,
+					STL_LID lid)
+{
+	FSTATUS status = FERROR;
+	NodeData *nodep = portp->nodep;
+	STL_SWITCH_CONGESTION_EXCHANGE *pSwCongExch = NULL;
+	uint32_t size = sizeof(STL_SWITCH_CONGESTION_EXCHANGE);
+
+	pSwCongExch = (STL_SWITCH_CONGESTION_EXCHANGE *)MemoryAllocate2AndClear(
+		size, IBA_MEM_FLAG_PREMPTABLE, MYTAG);
+	if (pSwCongExch == NULL) {
+		fprintf(stderr, "SMA Get(STL_SWITCH_CONGESTION_EXCHANGE) failed to allocate memory size = %d\n", size);
+		goto fail;
+	}
+
+	status = SmaGetSwitchCongestionExchange(port, lid, 0, NULL,
+		portp->PortNum, pSwCongExch);
+	if (status != FSUCCESS) {
+		fprintf(stderr, "%*sSMA Get(GetSwitchCongestionExchangeDirect %u)"
+			" Failed to LID 0x%x Node 0x%016"PRIx64
+			" Name: %.*s: %s\n", 0, "", portp->PortNum, lid,
+			nodep->NodeInfo.NodeGUID,
+			STL_NODE_DESCRIPTION_ARRAY_SIZE,
+			(char*)nodep->NodeDesc.NodeString, iba_fstatus_msg(status));
+		goto fail;
+	}
+
+	if (!portp->pCongExchange &&
+	    FSUCCESS != PortDataAllocateCongExchange(fabricp, portp))
+		goto fail;
+
+	memcpy(portp->pCongExchange, &pSwCongExch->Congestion[0],
+		sizeof(STL_SWITCH_CONG_EXG_BLK));
+	MemoryDeallocate(pSwCongExch);
+	return FSUCCESS;
+
+fail:
+	if (pSwCongExch)
+		MemoryDeallocate(pSwCongExch);
+	return FERROR;
+}
+
+static FSTATUS GetSwitchCongestionExchangeSA(struct omgt_port *port,
+					FabricData_t *fabricp,
+					STL_LID lid)
+{
+	OMGT_QUERY query;
+	PQUERY_RESULT_VALUES pQueryResults = NULL;
+	FSTATUS status = FSUCCESS;
+
+	memset(&query, 0, sizeof(query));
+	query.InputType = InputTypeLid;
+	query.InputValue.SwCongExcgRecord.Lid = lid;
+	query.OutputType = OutputTypeStlSwitchCongExchRecord;
+
+	DBGPRINT("Query: Input=%s, Output=%s\n",
+		iba_sd_query_input_type_msg(query.InputType),
+		iba_sd_query_result_type_msg(query.OutputType));
+
+	status = omgt_query_sa(port, &query, &pQueryResults);
+	if (!pQueryResults) {
+		fprintf(stderr, "%*sSA SwCongExchRecord query Failed: %s\n", 0, "",
+			iba_fstatus_msg(status));
+		status = FERROR;
+	} else if (pQueryResults->Status != FSUCCESS) {
+		fprintf(stderr, "%*sSA SwCongExchRecord query Failed: %s MadStatus 0x%x: %s\n", 0, "",
+			iba_fstatus_msg(pQueryResults->Status),
+			pQueryResults->MadStatus, iba_sd_mad_status_msg(pQueryResults->MadStatus));
+		status = FERROR;
+	} else if (pQueryResults->ResultDataSize == 0) {
+		DBGPRINT("%*sNo SwCongExchRecord Records Returned\n", 0, "");
+	} else {
+		uint32_t i;
+		STL_SWITCH_CONGESTION_EXCHANGE_RECORD_RESULTS *result =
+			(STL_SWITCH_CONGESTION_EXCHANGE_RECORD_RESULTS *)pQueryResults->QueryResult;
+		uint32_t numRecords = result->NumRecords;
+
+		DBGPRINT("MadStatus 0x%x: %s\n", pQueryResults->MadStatus,
+			iba_sd_mad_status_msg(pQueryResults->MadStatus));
+		DBGPRINT("%d Bytes Returned\n", pQueryResults->ResultDataSize);
+
+		for (i = 0; i < numRecords; i++) {
+			PortData *recp = FindLid(fabricp, result->Records[i].RID.LID);
+			if (!recp)
+				continue;
+			if (recp->nodep->NodeInfo.NodeType == STL_NODE_SW)
+				recp = FindNodePort(recp->nodep, result->Records[i].RID.Port);
+			if (!recp)
+				continue;
+			if (!recp->pCongExchange &&
+			    FSUCCESS != PortDataAllocateCongExchange(fabricp, recp))
+				continue;
+			memcpy(recp->pCongExchange, &result->Records[i].CongestionExchange,
+				sizeof(STL_SWITCH_CONG_EXG_BLK));
+		}
+	}
+
+	if (pQueryResults)
+		omgt_free_query_result_buffer(pQueryResults);
+	return status;
+}
+
 /* query all NodeInfo Records on fabric connected to given HFI port
  * and put results into fabricp->AllNodes
  */
@@ -2365,6 +2834,7 @@ static FSTATUS GetAllNodes(struct omgt_port *port,
 			if (!nodep) {
 				goto fail;
 			}
+
 			if (new_node && fabricp->flags & FF_SMADIRECT) {
 				// replace node record data with actual SMA data
 				(void)GetNodeRecordDirect(port, portGuid, fabricp, nodep, p->NodeRecords[i].RID.LID);
@@ -2398,13 +2868,32 @@ static FSTATUS GetAllNodes(struct omgt_port *port,
 				PortData *portp = PARENT_STRUCT(q, PortData, NodePortsEntry);
 				/* For switches only address switch port 0 */
 				if (nodep->NodeInfo.NodeType == STL_NODE_SW && portp->PortNum) continue;
-				if (!portp->nodep->CongestionInfo.ControlTableCap) continue;
+
+				if (!portp->nodep->CongestionInfo.ControlTableCap ||
+					(nodep->NodeInfo.NodeType == STL_NODE_FI && portp->pCongestionControlTableEntries)) {
+					// No entries in the HFI Congestion Control table. Or,
+					// a port on a multiple port HFI has already been processed.
+					continue;
+				}
+
 				if (PortDataAllocateCongestionControlTableEntries(fabricp, portp)) goto fail;
 
 				if (fabricp->flags & FF_SMADIRECT)
 					GetHFICongestionControlTableDirect(port, fabricp, portp, p->NodeRecords[i].RID.LID);
 				else
 					GetHFICongestionControlTable(port, fabricp, portp, p->NodeRecords[i].RID.LID);
+			}
+
+			/* Get HFI Congestion Control Exchange. */
+			for (q = cl_qmap_head(&nodep->Ports); q != cl_qmap_end(&nodep->Ports); q = cl_qmap_next(q)) {
+				PortData *portp = PARENT_STRUCT(q, PortData, NodePortsEntry);
+				if (nodep->NodeInfo.NodeType == STL_NODE_SW ) continue;  //skip all switch ports
+				if (fabricp->flags & FF_SMADIRECT){
+					FSTATUS queryStatus = GetHFICongestionControlExchangeDirect(port, fabricp, portp, p->NodeRecords[i].RID.LID);
+				}
+				else{
+					FSTATUS queryStatus = GetHFICongestionControlExchange(port, fabricp, portp, p->NodeRecords[i].RID.LID);
+				}				
 			}
 
 
@@ -2421,6 +2910,47 @@ static FSTATUS GetAllNodes(struct omgt_port *port,
 						(void)GetNodeSwitchInfoDirect(port, nodep, p->NodeRecords[i].RID.LID);
 					} else {
 						(void)GetNodeSwitchInfo(port, nodep, p->NodeRecords[i].RID.LID);
+					}
+				}
+			}
+
+			/* Must be after the new_node block above so that pSwitchInfo is
+			 * populated before IsTelemetryExchangeSupported is checked.
+			 * The SA path queries by switch LID and populates all ports in
+			 * one response, so it is called once per switch node. The Direct
+			 * (SMA MAD) path is port-scoped and requires a per-port loop. */
+			if (nodep->NodeInfo.NodeType == STL_NODE_SW &&
+			    nodep->pSwitchInfo &&
+			    nodep->pSwitchInfo->SwitchInfoData.CapabilityMask.s.IsTelemetryExchangeSupported) {
+				if (fabricp->flags & FF_SMADIRECT) {
+					for (q = cl_qmap_head(&nodep->Ports); q != cl_qmap_end(&nodep->Ports); q = cl_qmap_next(q)) {
+						PortData *portp = PARENT_STRUCT(q, PortData, NodePortsEntry);
+						if (!portp || portp->PortNum == 0) continue;
+						GetTelemetryExchangeDirect(port, fabricp, portp, p->NodeRecords[i].RID.LID);
+					}
+				} else {
+					GetTelemetryExchangeSA(port, fabricp, p->NodeRecords[i].RID.LID);
+				}
+			}
+
+			if (nodep->NodeInfo.NodeType == STL_NODE_SW &&
+			    nodep->pSwitchInfo &&
+			    nodep->pSwitchInfo->SwitchInfoData.CapabilityMask.s.IsCongestionExchangeSupported) {
+				if (fabricp->flags & FF_SMADIRECT) {
+					for (q = cl_qmap_head(&nodep->Ports); q != cl_qmap_end(&nodep->Ports); q = cl_qmap_next(q)) {
+						PortData *portp = PARENT_STRUCT(q, PortData, NodePortsEntry);
+						if (!portp || portp->PortNum == 0) continue;
+						GetSwitchCongestionExchangeDirect(port, fabricp, portp, p->NodeRecords[i].RID.LID);
+					}
+				} else {
+					GetSwitchCongestionExchangeSA(port, fabricp, p->NodeRecords[i].RID.LID);
+					for (q = cl_qmap_head(&nodep->Ports); q != cl_qmap_end(&nodep->Ports); q = cl_qmap_next(q)) {
+						PortData *portp = PARENT_STRUCT(q, PortData, NodePortsEntry);
+						if (!portp || portp->PortNum == 0) continue;
+						if (!portp->pCongExchange) {
+							if (FSUCCESS != PortDataAllocateCongExchange(fabricp, portp))
+								continue;
+						}
 					}
 				}
 			}
@@ -2511,6 +3041,303 @@ done:
 
 fail:
 	status = FERROR;
+	goto done;
+}
+
+/* Issue one NoInput GetTable query for an Annex A18 record type.
+ * Returns NULL, with debug-only logging and no stderr output, on NO_RECORDS,
+ * an unsupported attribute (older FM), or any SA error. */
+static PQUERY_RESULT_VALUES VirtQuery(struct omgt_port *port, QUERY_RESULT_TYPE type)
+{
+	OMGT_QUERY query;
+	PQUERY_RESULT_VALUES pQueryResults = NULL;
+	FSTATUS status;
+
+	memset(&query, 0, sizeof(query));
+	query.InputType = InputTypeNoInput;
+	query.OutputType = type;
+
+	status = omgt_query_sa(port, &query, &pQueryResults);
+	if (!pQueryResults || pQueryResults->Status != FSUCCESS
+			|| pQueryResults->ResultDataSize == 0) {
+		DBGPRINT("SA %s query unavailable: %s\n",
+			iba_sd_query_result_type_msg(type),
+			iba_fstatus_msg(pQueryResults ? pQueryResults->Status : status));
+		if (pQueryResults)
+			omgt_free_query_result_buffer(pQueryResults);
+		return NULL;
+	}
+	return pQueryResults;
+}
+
+/* Decide which physical port (the "anchor") a VNodeRecord belongs to, based
+ * on SA emission order. STL_VNODE_RECORD.RID carries no physical-port
+ * identity, so the association is an implicit contract with the SA: records
+ * for one physical port are contiguous, start with VPortIndex 0 (whose
+ * VPortLID is the physical port's LID), and have strictly ascending
+ * VPortIndex within the port's VPortIndexCap.
+ *
+ * The contract is enforced strictly. Any record that breaks it (an index>0
+ * record with no group, a non-ascending or out-of-range index, a VPort0 that
+ * does not resolve to a virtualization-enabled HFI port, or a second group
+ * for a port that already had one, as with interleaved A/vp0, B/vp0, A/vp1)
+ * returns FALSE and the caller discards the whole dataset rather than guess a
+ * parent. checkDup is only meaningful in the counting pass, where
+ * MaxVPorts==0 means "group not yet started" for the anchor. */
+static boolean VirtResolveAnchor(FabricData_t *fabricp, const STL_VNODE_RECORD *r,
+		PortData **pAnchor, uint16 *lastIdx, boolean checkDup)
+{
+	PortData *anchor = *pAnchor;
+
+	if (r->RID.VPortIndex == 0) {
+		anchor = FindLidPort(fabricp, r->RID.VPortLID, 0);
+		if (!anchor || !anchor->pVirt || anchor->nodep->NodeInfo.NodeType != STL_NODE_FI)
+			return FALSE;
+		if (checkDup && anchor->pVirt->MaxVPorts != 0)
+			return FALSE;
+	} else if (!anchor || r->RID.VPortIndex <= *lastIdx
+			|| r->RID.VPortIndex > anchor->pVirt->VirtInfo.VPortIndexCap
+			|| r->RID.VPortIndex > anchor->pVirt->VirtInfo.VPortIndexTop) {
+		/* VPortIndexTop is the highest index in use on the port, so a record
+		 * above it cannot belong to this port; this catches records that
+		 * were attached to the wrong group by interleaving or truncation. */
+		return FALSE;
+	}
+	*lastIdx = r->RID.VPortIndex;
+	*pAnchor = anchor;
+	return TRUE;
+}
+
+/* Join key for matching VPortInfo/VPortGUIDInfo records to their VNode record. */
+static uint64 VirtJoinKey(uint32 vportLid, uint16 vportIndex)
+{
+	return ((uint64)vportLid << 16) | vportIndex;
+}
+
+static FSTATUS GetAllVirtualization(struct omgt_port *port, FabricData_t *fabricp, int quiet)
+{
+	PQUERY_RESULT_VALUES qVI = NULL, qVN = NULL, qVP = NULL, qVG = NULL;
+	FSTATUS status = FSUCCESS;
+	/* All query result buffers remain owned until the common done path. */
+	uint32 i;
+	uint32 orphans = 0;
+	cl_qmap_t join;		/* (VPortLID,VPortIndex) -> VPortData; local, intrusive, no teardown needed */
+	STL_VIRTUALIZATION_INFO_RECORD_RESULTS *virtInfoRecords;
+	STL_VIRTUALIZATION_INFO_RECORD *virtInfoRecord;
+	STL_VNODE_RECORD_RESULTS *vNodeRecords;
+	STL_VPORT_INFO_RECORD_RESULTS *vPortInfoRecords;
+	STL_VPORT_GUID_INFO_RECORD_RESULTS *vPortGuidRecords;
+	STL_VPORT_GUID_INFO_RECORD *vPortGuidRecord;
+	PortData *pp;
+	STL_VNODE_RECORD *vNodeRecord;
+	STL_VPORT_INFO_RECORD *vPortInfoRecord;
+	VirtData *v;
+	VPortData *vp;
+	cl_map_item_t *m;
+	int fill;
+	PortData *anchor;
+	uint16 lastIdx;
+
+	if (!quiet) ProgressPrint(FALSE, "Getting All Virtualization Records...");
+	cl_qmap_init(&join, NULL);
+
+	/* Pass 1: VirtualizationInfoRecord. Allocate pVirt on each physical HFI
+	 * port that has virtualization enabled (RID.LID is the physical LID). */
+	qVI = VirtQuery(port, OutputTypeStlVirtualizationInfoRecord);
+	if (!qVI)
+		goto done;
+	virtInfoRecords = (STL_VIRTUALIZATION_INFO_RECORD_RESULTS *)qVI->QueryResult;
+	for (i = 0; i < virtInfoRecords->NumVirtualizationInfoRecords; i++) {
+		virtInfoRecord = &virtInfoRecords->VirtualizationInfoRecords[i];
+		pp = FindLidPort(fabricp, virtInfoRecord->RID.LID, 0);
+
+		if (!pp || pp->nodep->NodeInfo.NodeType != STL_NODE_FI || pp->pVirt) {
+			orphans++;
+			continue;
+		}
+		pp->pVirt = (VirtData *)MemoryAllocate2AndClear(sizeof(VirtData),
+						IBA_MEM_FLAG_PREMPTABLE, MYTAG);
+		if (!pp->pVirt)
+			goto nomem;
+		pp->pVirt->VirtInfo = virtInfoRecord->VirtualizationInfo;
+	}
+
+	/* Pass 2: VNodeRecord, grouped by SA emission order (see VirtResolveAnchor).
+	 * fill==0 counts VPorts per anchor into MaxVPorts; fill==1 allocates
+	 * VPorts[MaxVPorts] and fills it. Both sub-passes use the same anchor
+	 * logic, so their counts always agree. */
+	qVN = VirtQuery(port, OutputTypeStlVNodeRecord);
+	if (!qVN) {
+		/* Pass 1 may already have installed pVirt (VirtualizationInfo only).
+		 * Without VNodeRecords that is a half-populated view with zero
+		 * VPorts, so report failure and let the done path discard it. */
+		status = FERROR;
+		goto done;
+	}
+	vNodeRecords = (STL_VNODE_RECORD_RESULTS *)qVN->QueryResult;
+
+	for (fill = 0; fill <= 1; fill++) {
+		anchor = NULL;
+		lastIdx = 0;
+
+		for (i = 0; i < vNodeRecords->NumVNodeRecords; i++) {
+			vNodeRecord = &vNodeRecords->VNodeRecords[i];
+
+			/* Strict: a record that cannot be attributed to a physical port
+			 * with certainty invalidates the whole VNodeRecord dataset. The
+			 * counting pass (fill==0) sees every record first, so a
+			 * discontinuity is caught before any VPorts array is built. */
+			if (!VirtResolveAnchor(fabricp, vNodeRecord, &anchor, &lastIdx, !fill)) {
+				fprintf(stderr, "%s: VNodeRecord %u (VPortIndex %u, VPortLID 0x%x) breaks the "
+						"SA record ordering contract; ignoring all virtualization data\n",
+						g_Top_cmdname, i, vNodeRecord->RID.VPortIndex,
+						vNodeRecord->RID.VPortLID);
+				status = FERROR;
+				goto done;
+			}
+			v = anchor->pVirt;
+			if (!fill) {
+				v->MaxVPorts++;
+				continue;
+			}
+			if (!v->VPorts) {
+				v->VPorts = (VPortData *)MemoryAllocate2AndClear(
+						v->MaxVPorts * sizeof(VPortData),
+						IBA_MEM_FLAG_PREMPTABLE, MYTAG);
+				if (!v->VPorts)
+					goto nomem;
+			}
+			if (v->NumVPorts >= v->MaxVPorts) {
+				orphans++;
+				continue;
+			}
+			vp = &v->VPorts[v->NumVPorts++];
+			vp->physPortp = anchor;
+			vp->VPortGUID = vNodeRecord->RID.VPortGUID;
+			vp->VPortLID = vNodeRecord->RID.VPortLID;
+			vp->VPortIndex = vNodeRecord->RID.VPortIndex;
+			vp->VNodeInfo = vNodeRecord->VNodeInfo;
+			vp->VNodeDesc = vNodeRecord->VNodeDescription;
+			/* Key by (VPortLID, VPortIndex), not VPortGUID: VPorts of one port
+			 * can legitimately never share a (LID, index) pair, while a
+			 * misconfigured VF driver can report the same PortGUID for every
+			 * VPort, which would make a GUID key collapse them into one. */
+			if (cl_qmap_insert(&join, VirtJoinKey(vp->VPortLID, vp->VPortIndex),
+					&vp->JoinEntry) != &vp->JoinEntry) {
+				/* cl_qmap_insert() returns the existing item and leaves the
+				 * map unchanged when the key is already present.  Two records
+				 * with the same (VPortLID, VPortIndex) cannot be told apart by
+				 * the joins below, so treat it like the other SA record
+				 * contract violations and discard the virtualization data
+				 * rather than attach VPortInfo/GUID records to the wrong VPort. */
+				fprintf(stderr, "%s: VNodeRecord %u (VPortIndex %u, VPortLID 0x%x) duplicates "
+						"an earlier VPort (LID, index) pair; ignoring all virtualization data\n",
+						g_Top_cmdname, i, vNodeRecord->RID.VPortIndex,
+						vNodeRecord->RID.VPortLID);
+				status = FERROR;
+				goto done;
+			}
+		}
+	}
+
+	/* Pass 3: VPortInfoRecord, joined by VPortGUID and checked by VPortIndex. */
+	qVP = VirtQuery(port, OutputTypeStlVPortInfoRecord);
+	if (qVP) {
+		vPortInfoRecords = (STL_VPORT_INFO_RECORD_RESULTS *)qVP->QueryResult;
+
+		for (i = 0; i < vPortInfoRecords->NumVPortInfoRecords; i++) {
+			vPortInfoRecord = &vPortInfoRecords->VPortInfoRecords[i];
+			m = cl_qmap_get(&join, VirtJoinKey(vPortInfoRecord->RID.VPortLID,
+					vPortInfoRecord->RID.VPortIndex));
+
+			if (m == cl_qmap_end(&join))
+				continue;
+			vp = PARENT_STRUCT(m, VPortData, JoinEntry);
+			if (vp->VPortGUID != vPortInfoRecord->RID.VPortGUID)
+				continue;
+			vp->VPortInfo = vPortInfoRecord->VPortInfo;
+			vp->hasVPortInfo = 1;
+		}
+	}
+
+	/* Pass 4: VPortGUIDInfoRecord (optional), joined by VPortGUID and checked
+	 * by VPortIndex. One record per 8-entry GUID block. */
+	qVG = VirtQuery(port, OutputTypeStlVPortGUIDInfoRecord);
+	if (qVG) {
+		vPortGuidRecords = (STL_VPORT_GUID_INFO_RECORD_RESULTS *)qVG->QueryResult;
+
+		for (i = 0; i < vPortGuidRecords->NumVPortGUIDInfoRecords; i++) {
+			uint8 blk;
+
+			vPortGuidRecord = &vPortGuidRecords->VPortGUIDInfoRecords[i];
+			m = cl_qmap_get(&join, VirtJoinKey(vPortGuidRecord->RID.VPortLID,
+					vPortGuidRecord->RID.VPortIndex));
+
+			if (m == cl_qmap_end(&join))
+				continue;
+			vp = PARENT_STRUCT(m, VPortData, JoinEntry);
+			if (vp->VPortGUID != vPortGuidRecord->RID.VPortGUID)
+				continue;
+			blk = vPortGuidRecord->RID.BlockNum;
+			if (blk >= 32)	/* 32 blocks of 8 GUIDs is the architected maximum */
+				continue;
+			if (!vp->pGuidBlocks) {
+				/* GUIDCap entries need (GUIDCap+7)/8 blocks; without VPortInfo
+				 * fall back to the architected maximum.  A18 makes 1 the
+				 * minimum GUIDCap, so a reported GUIDCap of 0 is treated as 1
+				 * (one block) rather than as "unknown" (32 blocks, 2 KiB per
+				 * VPort). */
+				uint8 nblk = 32;
+
+				if (vp->hasVPortInfo) {
+					uint32 guidCap = vp->VPortInfo.GUIDCap ? vp->VPortInfo.GUIDCap : 1;
+
+					nblk = (uint8)((guidCap + STL_VPORT_GUID_INFO_BLOCK_SIZE - 1)
+							/ STL_VPORT_GUID_INFO_BLOCK_SIZE);
+				}
+				if (nblk > 32)
+					nblk = 32;
+				vp->pGuidBlocks = (STL_VPORT_GUID_INFO *)MemoryAllocate2AndClear(
+						nblk * sizeof(STL_VPORT_GUID_INFO),
+						IBA_MEM_FLAG_PREMPTABLE, MYTAG);
+				if (!vp->pGuidBlocks)
+					goto nomem;
+				vp->NumGuidBlocks = nblk;
+			}
+			if (blk >= vp->NumGuidBlocks)
+				continue;
+			vp->pGuidBlocks[blk] = vPortGuidRecord->VPortGUIDInfo;
+			vp->GuidBlockMask |= (1U << blk);
+		}
+	}
+
+done:
+	/* The phase is optional: discard partial data if the VNodeRecord query
+	 * failed after VirtualizationInfo was installed, or on allocation
+	 * failure.  The VPortInfo/VPortGUIDInfo queries are enrichment only (an
+	 * absent record just leaves hasVPortInfo/GuidBlockMask clear), so their
+	 * absence does not discard the VPort list. */
+	if (status != FSUCCESS) {
+		LIST_ITEM *listItem;
+
+		for (listItem = QListHead(&fabricp->AllPorts); listItem != NULL;
+				listItem = QListNext(&fabricp->AllPorts, listItem)) {
+			PortData *portp = (PortData *)QListObj(listItem);
+
+			PortDataFreeVirtData(fabricp, portp);
+		}
+	}
+	DBGPRINT("Annex A18 virtualization records ignored: %u\n", orphans);
+	if (!quiet) ProgressPrint(TRUE, "Done Getting All Virtualization Records");
+	if (qVI) omgt_free_query_result_buffer(qVI);
+	if (qVN) omgt_free_query_result_buffer(qVN);
+	if (qVP) omgt_free_query_result_buffer(qVP);
+	if (qVG) omgt_free_query_result_buffer(qVG);
+	return status;
+
+nomem:
+	fprintf(stderr, "%s: Unable to allocate memory\n", g_Top_cmdname);
+	status = FINSUFFICIENT_MEMORY;
 	goto done;
 }
 
@@ -3002,6 +3829,20 @@ void copySCSCTable(int *ix_rec_scsc, STL_SC_MAPPING_TABLE_RECORD_RESULTS *pSCSCR
 	}
 }
 
+void copySitSCVLtTable(int *ix_rec_sitscvlt, STL_SIT_SC2VLT_MAPPING_TABLE_RECORD_RESULTS *pSitSCVLtRR,
+	STL_SIT_SC2VLT_MAPPING_TABLE_RECORD **pSitSCVLtR_2, PortData *portp)
+{
+	for ( ; ((*ix_rec_sitscvlt) < pSitSCVLtRR->NumSitSCVLtTableRecords) &&
+		((*pSitSCVLtR_2)->RID.LID == portp->EndPortLID) &&
+		((*pSitSCVLtR_2)->RID.InputPort == portp->PortNum);
+		(*ix_rec_sitscvlt)++, (*pSitSCVLtR_2)++ )
+	{
+		uint8 outport;
+		outport = (*pSitSCVLtR_2)->RID.OutputPort;
+		QOSDataAddSitSCVLTMap(portp, outport, (STL_SIT_SCVLTMAP *)&((*pSitSCVLtR_2)->SitSC2VLtMap));
+	}
+}
+
 void copyVLArbTable(int *ix_rec_vla, STL_VLARB_TABLE *pQOSVLARB, STL_VLARBTABLE_RECORD_RESULTS *pVLATRR, STL_VLARBTABLE_RECORD **pVLATR_2, PortData *portp)
 {
 	int ix, ix_2;
@@ -3018,6 +3859,21 @@ void copyVLArbTable(int *ix_rec_vla, STL_VLARB_TABLE *pQOSVLARB, STL_VLARBTABLE_
 	}
 }
 
+void copyBWArbTable(int *ix_rec_bwa, STL_BW_ARB_TABLE *pQOSBWARB, STL_BW_ARBTABLE_RECORD_RESULTS *pBWATRR, STL_BW_ARBTABLE_RECORD **pBWATR_2, PortData *portp)
+{
+	int ix, ix_2;
+	for ( ix = 0; ((*ix_rec_bwa) < pBWATRR->NumBwArbTableRecords) &&
+		(ix < STL_BWARB_NUM_SECTIONS) &&
+		((*pBWATR_2)->RID.LID == portp->EndPortLID) &&
+		((*pBWATR_2)->RID.OutputPortNum == portp->PortNum);
+		(*ix_rec_bwa)++, ix++, (*pBWATR_2)++)
+	{
+		for (ix_2 = 0; ix_2 < STL_MAX_BW_GROUPS; ix_2++)
+		{
+			pQOSBWARB[ix].BwGroup[ix_2] = (*pBWATR_2)->BwArbTable.BwGroup[ix_2];
+		}
+	}
+}
 
 void copyPKeyTable(int *ix_rec_pk, STL_PKEY_ELEMENT **pPKEY, STL_PKEYTABLE_RECORD_RESULTS *pPKTRR, STL_P_KEY_TABLE_RECORD **pPKTR_2, PortData *portp, uint16 pkey_cap)
 {
@@ -3051,6 +3907,8 @@ static FSTATUS GetAllPortVLInfoSA(struct omgt_port *port,
 	int ix_node, ix_port;
 	int ix_rec_scsc = 0, ix_rec_slsc = 0, ix_rec_scsl = 0, ix_rec_scvlr = 0, ix_rec_scvlt = 0,
 		ix_rec_scvlnt = 0, ix_rec_vla = 0, ix_rec_pk = 0;
+	int ix_rec_sitscvlt = 0;
+	int	ix_rec_bwa= 0;
 
 	cl_map_item_t *p, *p2;
 	NodeData *nodep;
@@ -3061,6 +3919,7 @@ static FSTATUS GetAllPortVLInfoSA(struct omgt_port *port,
 	STL_SCVLMAP *pQOSSCVLt;
 	STL_SCVLMAP *pQOSSCVLnt;
 	STL_VLARB_TABLE *pQOSVLARB;
+	STL_BW_ARB_TABLE *pQOSBWARB;
 	STL_PKEY_ELEMENT *pPKEY;
 	int num_nodes = cl_qmap_count(&fabricp->AllNodes);
 
@@ -3070,7 +3929,9 @@ static FSTATUS GetAllPortVLInfoSA(struct omgt_port *port,
 	PQUERY_RESULT_VALUES	pQueryResultsSCVLrMap = NULL;
 	PQUERY_RESULT_VALUES	pQueryResultsSCVLtMap = NULL;
 	PQUERY_RESULT_VALUES	pQueryResultsSCVLntMap = NULL;
+	PQUERY_RESULT_VALUES	pQueryResultsSitSCVLtMap = NULL;
 	PQUERY_RESULT_VALUES	pQueryResultsVLArb = NULL;
+	PQUERY_RESULT_VALUES	pQueryResultsBWArb = NULL;
 	PQUERY_RESULT_VALUES	pQueryResultsPKey = NULL;
 	STL_SC_MAPPING_TABLE_RECORD_RESULTS	*pSCSCRR = NULL;
 	STL_SC_MAPPING_TABLE_RECORD	*pSCSCR = NULL, *pSCSCR_2 = NULL;
@@ -3084,8 +3945,12 @@ static FSTATUS GetAllPortVLInfoSA(struct omgt_port *port,
 	STL_SC2PVL_T_MAPPING_TABLE_RECORD	*pSCVLtR = NULL, *pSCVLtR_2 = NULL;
 	STL_SC2PVL_NT_MAPPING_TABLE_RECORD_RESULTS *pSCVLntRR = NULL;
 	STL_SC2PVL_NT_MAPPING_TABLE_RECORD *pSCVLntR = NULL, *pSCVLntR_2 = NULL;
+	STL_SIT_SC2VLT_MAPPING_TABLE_RECORD_RESULTS	*pSitSCVLtRR = NULL;
+	STL_SIT_SC2VLT_MAPPING_TABLE_RECORD	*pSitSCVLtR = NULL, *pSitSCVLtR_2 = NULL;
 	STL_VLARBTABLE_RECORD_RESULTS	*pVLATRR = NULL;
 	STL_VLARBTABLE_RECORD	*pVLATR = NULL, *pVLATR_2 = NULL;
+	STL_BW_ARBTABLE_RECORD_RESULTS	*pBWATRR = NULL;
+	STL_BW_ARBTABLE_RECORD	*pBWATR = NULL, *pBWATR_2 = NULL;
 	STL_PKEYTABLE_RECORD_RESULTS	*pPKTRR = NULL;
 	STL_P_KEY_TABLE_RECORD	*pPKTR = NULL, *pPKTR_2 = NULL;
 
@@ -3320,6 +4185,45 @@ static FSTATUS GetAllPortVLInfoSA(struct omgt_port *port,
 		iba_sd_mad_status_msg(pQueryResultsVLArb->MadStatus));
 	DBGPRINT("%d Bytes Returned\n", pQueryResultsVLArb->ResultDataSize);
 
+	// Query all BWArb Table records
+	memset(&query, 0, sizeof(query));	// initialize reserved fields
+	query.InputType 	= InputTypeNoInput;
+	query.OutputType 	= OutputTypeStlBwArbTableRecord;
+	pQueryResultsBWArb = NULL;
+	pBWATRR = NULL;
+
+	DBGPRINT("Query: Input=%s, Output=%s\n",
+		iba_sd_query_input_type_msg(query.InputType),
+		iba_sd_query_result_type_msg(query.OutputType));
+
+	// this call is synchronous
+	status = omgt_query_sa(port, &query, &pQueryResultsBWArb);
+	if (! pQueryResultsBWArb)
+	{
+		fprintf( stderr, "%*sSA BWArb query Failed: %s\n", 0, "",
+			iba_fstatus_msg(status) );
+		goto fail;
+
+	} else if (pQueryResultsBWArb->Status != FSUCCESS) {
+		fprintf( stderr,
+			"%*sSA BWArb query Failed: %s MadStatus 0x%x: %s\n", 0, "",
+			iba_fstatus_msg(pQueryResultsBWArb->Status),
+			pQueryResultsBWArb->MadStatus,
+			iba_sd_mad_status_msg(pQueryResultsBWArb->MadStatus) );
+		goto fail;
+	}
+
+	pBWATRR = (STL_BW_ARBTABLE_RECORD_RESULTS*)pQueryResultsBWArb->QueryResult;
+	if (!pQueryResultsBWArb->ResultDataSize) {
+		pBWATR = NULL;
+
+	} else {
+		pBWATR = pBWATRR->BwArbTableRecords;
+	}
+
+	DBGPRINT("MadStatus 0x%x: %s\n", pQueryResultsBWArb->MadStatus,
+		iba_sd_mad_status_msg(pQueryResultsBWArb->MadStatus));
+	DBGPRINT("%d Bytes Returned\n", pQueryResultsBWArb->ResultDataSize);
 
 	// Query all PKey Table records
 	memset(&query, 0, sizeof(query));	// initialize reserved fields
@@ -3417,6 +4321,43 @@ static FSTATUS GetAllPortVLInfoSA(struct omgt_port *port,
 			} else {
 				pSCSCR = pSCSCRR->SCSCRecords;
 			}
+
+			 // Query all SC Mapping Table records
+			memset(&query, 0, sizeof(query));
+			query.InputType		= InputTypeLid;
+			query.OutputType	= OutputTypeStlSitSCVLtTableRecord;
+			query.InputValue.SitScVltTableRecord.Lid = nodep->pSwitchInfo->RID.LID;
+			pQueryResultsSitSCVLtMap = NULL;
+			pSitSCVLtRR = NULL;
+
+			DBGPRINT("Query: Input=%s, Output=%s\n",
+				iba_sd_query_input_type_msg(query.InputType),
+				iba_sd_query_result_type_msg(query.OutputType));
+
+			// this call is synchronous
+			status = omgt_query_sa(port, &query, &pQueryResultsSitSCVLtMap);
+			if (!pQueryResultsSitSCVLtMap)
+			{
+				fprintf(stderr, "%*sSA SitSCVLt Map query for LID 0x%X Failed: %s\n", 0, "",
+					query.InputValue.SitScVltTableRecord.Lid, iba_fstatus_msg(status));
+				goto fail;
+			} else if (pQueryResultsSitSCVLtMap->Status != FSUCCESS) {
+				fprintf(stderr,
+					"%*sSA SitSCVLt Map query for LID 0x%X Failed: %s MadStatus 0x%x: %s\n", 0, "",
+					query.InputValue.SitScVltTableRecord.Lid,
+					iba_fstatus_msg(pQueryResultsSitSCVLtMap->Status),
+					pQueryResultsSitSCVLtMap->MadStatus,
+					iba_sd_mad_status_msg(pQueryResultsSitSCVLtMap->MadStatus));
+				goto fail;
+			}
+			pSitSCVLtRR = (STL_SIT_SC2VLT_MAPPING_TABLE_RECORD_RESULTS*)pQueryResultsSitSCVLtMap->QueryResult;
+			if (pQueryResultsSitSCVLtMap->ResultDataSize == 0) {
+				fprintf(stderr, "%*sNo SitSCVLt Map Records returned for LID 0x%X\n", 0, "",
+					query.InputValue.SitScVltTableRecord.Lid);
+				pSitSCVLtR = NULL;
+			} else {
+				pSitSCVLtR = pSitSCVLtRR->SitSCVLtRecords;
+			}
 			
 		}
 
@@ -3461,6 +4402,27 @@ static FSTATUS GetAllPortVLInfoSA(struct omgt_port *port,
 						}
 					}
 				}	// End of for ( ix_rec = 0, pQOSSCSC = portp->pQOS->SC2SCMap
+
+				// switch external ports have SC Mapping tables
+				if ( (pSitSCVLtR_2) && (pSitSCVLtR_2->RID.LID == portp->EndPortLID) && (pSitSCVLtR_2->RID.InputPort == portp->PortNum) )
+				{
+					copySitSCVLtTable(&ix_rec_sitscvlt, pSitSCVLtRR, &pSitSCVLtR_2, portp);
+				} else {
+					for ( ix_rec_sitscvlt = 0, pSitSCVLtR_2 = pSitSCVLtR;
+						(ix_rec_sitscvlt < pSitSCVLtRR->NumSitSCVLtTableRecords) && pSitSCVLtR_2;
+						ix_rec_sitscvlt++, pSitSCVLtR_2++ )
+					{
+						if ( (pSitSCVLtR_2->RID.LID == portp->EndPortLID) &&
+							(pSitSCVLtR_2->RID.InputPort == portp->PortNum) )
+						{
+							// Assume all the records for a given port are contiguous.
+							// Add SC Mapping Table data to PortData
+							copySitSCVLtTable(&ix_rec_sitscvlt, pSitSCVLtRR, &pSitSCVLtR_2, portp);
+							break;
+						}
+					} // End of for
+				}
+
 			} else {
 				// HFIs and switch port 0 have SL2SC and SC2SL tables
 				// Find first SLSC record
@@ -3602,8 +4564,37 @@ static FSTATUS GetAllPortVLInfoSA(struct omgt_port *port,
 							}
 						}	// End of for ( ix_rec = 0, pQOSVLARB = portp->pQOS->u.VLArbTable
 					}
+				} else {
+					int bwMeter;
+					if (getBwMeter(portp, &bwMeter))
+						goto fail;
+
+					if (bwMeter) {
+						pQOSBWARB = portp->pQOS->u.BwArbTable;
+						if ( (pBWATR_2) && (pBWATR_2->RID.LID == portp->EndPortLID) &&
+							 (pBWATR_2->RID.OutputPortNum == portp->PortNum) )
+						{
+							copyBWArbTable(&ix_rec_bwa, pQOSBWARB, pBWATRR, &pBWATR_2, portp);
+						} else {
+							// Process BW Arb Table data
+							// Find first BW Arb record
+							for ( ix_rec_bwa = 0, pQOSBWARB = portp->pQOS->u.BwArbTable, pBWATR_2 = pBWATR;
+								  (ix_rec_bwa < pBWATRR->NumBwArbTableRecords) && pBWATR_2;
+								  ix_rec_bwa++, pBWATR_2++ )
+							{
+								if ( (pBWATR_2->RID.LID == portp->EndPortLID) &&
+									 (pBWATR_2->RID.OutputPortNum == portp->PortNum) )
+								{
+									// Add BW Arb Table data to PortData
+									copyBWArbTable(&ix_rec_bwa, pQOSBWARB, pBWATRR, &pBWATR_2, portp);
+									break;
+								}
+							}	// End of for ( ix_rec = 0, pQOSBWARB = portp->pQOS->u.BwArbTable
+						}
+					}
 				}
 			}
+
 			// Process P_Key data
 			if ((status = PortDataAllocatePartitionTable(fabricp, portp)) != FSUCCESS)
 				break;
@@ -3651,6 +4642,8 @@ done:
 		omgt_free_query_result_buffer(pQueryResultsSCVLntMap);
 	if (pQueryResultsVLArb)
 		omgt_free_query_result_buffer(pQueryResultsVLArb);
+	if (pQueryResultsBWArb)
+		omgt_free_query_result_buffer(pQueryResultsBWArb);
 	if (pQueryResultsPKey)
 		omgt_free_query_result_buffer(pQueryResultsPKey);
 
@@ -3677,6 +4670,7 @@ static FSTATUS GetAllPortVLInfoDirect(struct omgt_port *port,
 	NodeData *nodep;
 	PortData *portp;
 	STL_VLARB_TABLE *pQOSVLARB;
+	STL_BW_ARB_TABLE *pQOSBWARB;
 	STL_PKEY_ELEMENT *pPKEY;
 	int num_nodes = cl_qmap_count(&fabricp->AllNodes);
 	uint8 in_port;
@@ -3862,6 +4856,28 @@ static FSTATUS GetAllPortVLInfoDirect(struct omgt_port *port,
 							pQOSVLARB[block] = VLArbTable;
 						}
 					}
+				} else {
+					int bwMeter;
+					if (getBwMeter(portp, &bwMeter))
+						return FERROR;
+
+					if (bwMeter) {
+						for ( block = 0, pQOSBWARB = portp->pQOS->u.BwArbTable;
+							  block < STL_BWARB_NUM_SECTIONS;
+							  block++ )
+						{
+							STL_BW_ARB_TABLE BWArbTable;
+							status = SmaGetBWArb(port, portp->EndPortLID, 0, NULL, out_port, block, 0, &BWArbTable);
+							if (status != FSUCCESS) {
+								fprintf(stderr, "%*sSMA Get(BWArbTable %u %u) Failed to LID 0x%x Node 0x%016"PRIx64" Name: %.*s: %s\n", 0, "",
+									block, out_port, portp->EndPortLID, nodep->NodeInfo.NodeGUID, STL_NODE_DESCRIPTION_ARRAY_SIZE,
+									(char*)nodep->NodeDesc.NodeString, iba_fstatus_msg(status));
+							} else {
+								// Add BWArb data to PortData
+								pQOSBWARB[block] = BWArbTable;
+							}
+						}
+					}
 				}
 			}
 
@@ -3975,6 +4991,19 @@ static FSTATUS CopyMulticastFDBBlock( NodeData *pNode, STL_PORTMASK *pDestFwdTbl
 	return (FSUCCESS);
 }
 
+/* Returns non-zero if the switch is operating in linear FGAR/SDR mode.
+ * Such switches support hierarchical attributes (Control, TableControl,
+ * TableSelect) but route via the linear FDB rather than the hierarchical FDB.
+ * Uses switch-reported AdaptiveRouting fields rather than the SM fabric-wide
+ * AR configuration checked by sm_IsLftFgarEnable().
+ */
+static int SwitchIsLinearFgar(const STL_SWITCH_INFO *si)
+{
+	return (si->RoutingMode.Supported & STL_ROUTE_HIERARCHICAL) &&
+		si->AdaptiveRouting.s.Enable &&
+		si->AdaptiveRouting.s.FineGrained;
+}
+
 /* query all forwarding DBs on switch nodes in fabric from SA
  */
 static FSTATUS GetAllFDBsSA(struct omgt_port *port, FabricData_t *fabricp, Point *focus, int quiet)
@@ -3987,16 +5016,33 @@ static FSTATUS GetAllFDBsSA(struct omgt_port *port, FabricData_t *fabricp, Point
 	OMGT_QUERY query;
 	PQUERY_RESULT_VALUES	pQueryResultsLinearFDB = NULL;
 	PQUERY_RESULT_VALUES	pQueryResultsMulticastFDB = NULL;
+	PQUERY_RESULT_VALUES    pQueryResultsHierarchicalFDB = NULL;
+	PQUERY_RESULT_VALUES    pQueryResultsHierTableCont = NULL;
+	PQUERY_RESULT_VALUES    pQueryResultsHierCont = NULL;
+	PQUERY_RESULT_VALUES    pQueryResultsHierTableSelect = NULL;
+	PQUERY_RESULT_VALUES    pQueryResultsHierOverride = NULL;
 	PQUERY_RESULT_VALUES	pQueryResultsPGT = NULL;
 	PQUERY_RESULT_VALUES	pQueryResultsPGFT = NULL;
+	PQUERY_RESULT_VALUES	pQueryResultsBwArb = NULL;
 
 	STL_MULTICAST_FORWARDING_TABLE_RECORD	*pMFR;
 	STL_LINEAR_FDB_RECORD_RESULTS		*pLFRR=NULL;
 	STL_MCAST_FDB_RECORD_RESULTS	*pMFRR;
+	STL_HIERARCHICAL_FDB_RECORD_RESULTS *pHFRR = NULL;
+	STL_HIERARCHICAL_TABLE_CONTROL_RECORD_RESULTS *pHTCRR = NULL;
+	STL_HIERARCHICAL_CONTROL_RECORD_RESULTS *pHCRR = NULL;
+	STL_HIERARCHICAL_TABLE_SELECT_RECORD_RESULTS *pHTSRR = NULL;
+	STL_HIERARCHICAL_OVERRIDE_RECORD_RESULTS *pHORR = NULL;
+	STL_HIERARCHICAL_BCAM_OVERRIDE_RECORD_RESULTS *pHBORR = NULL;
 	STL_PORT_GROUP_TABLE_RECORD_RESULTS *pPGTRR = NULL;
 	STL_PORT_GROUP_FORWARDING_TABLE_RECORD_RESULTS *pPGFTRR = NULL;
+	STL_BW_ARBTABLE_RECORD_RESULTS	*pBW = NULL;
 	uint32	linearFDBSize = 0;
 	uint32	multicastFDBSize = 0;
+	uint32  hierarchicalFDBSize = 0;
+	uint32  hierarchicalTableControlSize = 0;
+	uint32  hierarchicalTableSelectSize = 0;
+	uint32  hierarchicalOverrideSize = 0;
 	uint16	portGroupSize = 0;
 	uint32	pgftSize = 0;
 
@@ -4015,6 +5061,7 @@ static FSTATUS GetAllFDBsSA(struct omgt_port *port, FabricData_t *fabricp, Point
 
 		// Process switch nodes
 		if (nodep->NodeInfo.NodeType == STL_NODE_SW) {
+			PortData *portp = PARENT_STRUCT(cl_qmap_head(&nodep->Ports), PortData, NodePortsEntry);
 
 			if (nodep->pSwitchInfo->SwitchInfoData.RoutingMode.Enabled == STL_ROUTE_LINEAR)
 			{
@@ -4062,7 +5109,8 @@ static FSTATUS GetAllFDBsSA(struct omgt_port *port, FabricData_t *fabricp, Point
 				}	// End of else
 			}
 
-			if(nodep->pSwitchInfo->SwitchInfoData.AdaptiveRouting.s.Enable) {
+			// No need to get this information if we are not in adaptive routing nor if PortGroupTop is 0
+			if(nodep->pSwitchInfo->SwitchInfoData.AdaptiveRouting.s.Enable && nodep->pSwitchInfo->SwitchInfoData.PortGroupTop) {
 				// Query Port Group records
 				memset(&query, 0, sizeof(query));	// initialize reserved fields
 				query.InputType 	= InputTypeLid;
@@ -4145,6 +5193,193 @@ static FSTATUS GetAllFDBsSA(struct omgt_port *port, FabricData_t *fabricp, Point
 				}
 			}
 
+			if (nodep->pSwitchInfo->SwitchInfoData.RoutingMode.Enabled == STL_ROUTE_HIERARCHICAL ||
+				SwitchIsLinearFgar(&nodep->pSwitchInfo->SwitchInfoData)) {
+				if (nodep->pSwitchInfo->SwitchInfoData.RoutingMode.Enabled == STL_ROUTE_HIERARCHICAL) {
+					// Query HierarchicalFDB records
+					memset(&query, 0, sizeof(query));   // initialize reserved fields
+					query.InputType 	= InputTypeLid;
+					query.InputValue.HftRecord.Lid = nodep->pSwitchInfo->RID.LID;
+					query.OutputType 	= OutputTypeStlHftRecord;
+
+					DBGPRINT("Query: Input=%s, Output=%s\n",
+						iba_sd_query_input_type_msg(query.InputType),
+						iba_sd_query_result_type_msg(query.OutputType));
+
+					// this call is synchronous
+					status = omgt_query_sa(port, &query, &pQueryResultsHierarchicalFDB);
+					if (! pQueryResultsHierarchicalFDB)
+					{
+						fprintf( stderr, "%*sSA HierarchicalFDB query for LID 0x%X Failed: %s\n", 0, "",
+							query.InputValue.HftRecord.Lid, iba_fstatus_msg(status) );
+					} else if (pQueryResultsHierarchicalFDB->Status != FSUCCESS) {
+						fprintf( stderr,
+							"%*sSA HierarchicalFDB query for LID 0x%X Failed: %s MadStatus 0x%x: %s\n",
+							0, "", query.InputValue.HftRecord.Lid,
+							iba_fstatus_msg(pQueryResultsHierarchicalFDB->Status),
+							pQueryResultsHierarchicalFDB->MadStatus,
+							iba_sd_mad_status_msg(pQueryResultsHierarchicalFDB->MadStatus) );
+					} else if (pQueryResultsHierarchicalFDB->ResultDataSize == 0) {
+						fprintf(stderr, "%*sNo HierarchicalFDB Records Returned\n", 0, "");
+					} else {
+						pHFRR = (STL_HIERARCHICAL_FDB_RECORD_RESULTS*)pQueryResultsHierarchicalFDB->QueryResult;
+						hierarchicalFDBSize = (pHFRR->NumHierarchicalFDBRecords);
+
+						DBGPRINT("MadStatus 0x%x: %s\n", pQueryResultsHierarchicalFDB->MadStatus,
+							iba_sd_mad_status_msg(pQueryResultsHierarchicalFDB->MadStatus));
+						DBGPRINT("%d Bytes Returned\n", pQueryResultsHierarchicalFDB->ResultDataSize);
+					}   // End of else
+				} // End of if RoutingMode.Enabled == STL_ROUTE_HIERARCHICAL (HierarchicalFDB)
+
+				// Query HierarchicalTableControl records
+				memset(&query, 0, sizeof(query));   // initialize reserved fields
+				query.InputType 	= InputTypeLid;
+				query.InputValue.HftTblCtrlRecord.Lid = nodep->pSwitchInfo->RID.LID;
+				query.OutputType 	= OutputTypeStlHftTableControlRecord;
+
+				DBGPRINT("Query: Input=%s, Output=%s\n",
+					iba_sd_query_input_type_msg(query.InputType),
+					iba_sd_query_result_type_msg(query.OutputType));
+
+				// this call is synchronous
+				status = omgt_query_sa(port, &query, &pQueryResultsHierTableCont);
+				if (! pQueryResultsHierTableCont)
+				{
+					fprintf( stderr, "%*sSA HierarchicalTableControl query for LID 0x%X Failed: %s\n", 0, "",
+						query.InputValue.HftTblCtrlRecord.Lid, iba_fstatus_msg(status) );
+				} else if (pQueryResultsHierTableCont->Status != FSUCCESS) {
+					fprintf( stderr,
+						"%*sSA HierarchicalTableControl query for LID 0x%X Failed: %s MadStatus 0x%x: %s\n",
+						0, "", query.InputValue.HftTblCtrlRecord.Lid,
+						iba_fstatus_msg(pQueryResultsHierTableCont->Status),
+						pQueryResultsHierTableCont->MadStatus,
+						iba_sd_mad_status_msg(pQueryResultsHierTableCont->MadStatus) );
+				} else if (pQueryResultsHierTableCont->ResultDataSize == 0) {
+					fprintf(stderr, "%*sNo HierarchicalTableControl Records Returned\n", 0, "");
+				} else {
+					pHTCRR = (STL_HIERARCHICAL_TABLE_CONTROL_RECORD_RESULTS*)pQueryResultsHierTableCont->QueryResult;
+					hierarchicalTableControlSize = (pHTCRR->NumHierarchicalTableControlRecords);
+
+					DBGPRINT("MadStatus 0x%x: %s\n", pQueryResultsHierTableCont->MadStatus,
+						iba_sd_mad_status_msg(pQueryResultsHierTableCont->MadStatus));
+					DBGPRINT("%d Bytes Returned\n", pQueryResultsHierTableCont->ResultDataSize);
+				}   // End of else
+
+				// Query HierarchicalControl records
+				memset(&query, 0, sizeof(query));   // initialize reserved fields
+				query.InputType 	= InputTypeLid;
+				query.InputValue.HftCtrlRecord.Lid = nodep->pSwitchInfo->RID.LID;
+				query.OutputType 	= OutputTypeStlHftControlRecord;
+
+				DBGPRINT("Query: Input=%s, Output=%s\n",
+					iba_sd_query_input_type_msg(query.InputType),
+					iba_sd_query_result_type_msg(query.OutputType));
+
+				// this call is synchronous
+				status = omgt_query_sa(port, &query, &pQueryResultsHierCont);
+				if (! pQueryResultsHierCont)
+				{
+					fprintf( stderr, "%*sSA HierarchicalControl query for LID 0x%X Failed: %s\n", 0, "",
+						query.InputValue.HftCtrlRecord.Lid, iba_fstatus_msg(status) );
+				} else if (pQueryResultsHierCont->Status != FSUCCESS) {
+					fprintf( stderr,
+						"%*sSA HierarchicalControl query for LID 0x%X Failed: %s MadStatus 0x%x: %s\n",
+						0, "", query.InputValue.HftCtrlRecord.Lid,
+						iba_fstatus_msg(pQueryResultsHierCont->Status),
+						pQueryResultsHierCont->MadStatus,
+						iba_sd_mad_status_msg(pQueryResultsHierCont->MadStatus) );
+				} else if (pQueryResultsHierCont->ResultDataSize == 0) {
+					fprintf(stderr, "%*sNo HierarchicalControl Records Returned\n", 0, "");
+				} else {
+					pHCRR = (STL_HIERARCHICAL_CONTROL_RECORD_RESULTS*)pQueryResultsHierCont->QueryResult;
+
+					DBGPRINT("MadStatus 0x%x: %s\n", pQueryResultsHierCont->MadStatus,
+						iba_sd_mad_status_msg(pQueryResultsHierCont->MadStatus));
+					DBGPRINT("%d Bytes Returned\n", pQueryResultsHierCont->ResultDataSize);
+				}   // End of else
+
+				// Query HierarchicalTableSelect records
+				memset(&query, 0, sizeof(query));   // initialize reserved fields
+				query.InputType 	= InputTypeLid;
+				query.InputValue.HftTblSelRecord.Lid = nodep->pSwitchInfo->RID.LID;
+				query.OutputType 	= OutputTypeStlHftTableSelectRecord;
+
+				DBGPRINT("Query: Input=%s, Output=%s\n",
+					iba_sd_query_input_type_msg(query.InputType),
+					iba_sd_query_result_type_msg(query.OutputType));
+
+				// this call is synchronous
+				status = omgt_query_sa(port, &query, &pQueryResultsHierTableSelect);
+				if (! pQueryResultsHierTableSelect)
+				{
+					fprintf( stderr, "%*sSA HierarchicalTableSelect query for LID 0x%X Failed: %s\n", 0, "",
+						query.InputValue.HftTblSelRecord.Lid, iba_fstatus_msg(status) );
+				} else if (pQueryResultsHierTableSelect->Status != FSUCCESS) {
+					fprintf( stderr,
+						"%*sSA HierarchicalTableSelect query for LID 0x%X Failed: %s MadStatus 0x%x: %s\n",
+						0, "", query.InputValue.HftTblSelRecord.Lid,
+						iba_fstatus_msg(pQueryResultsHierTableSelect->Status),
+						pQueryResultsHierTableSelect->MadStatus,
+						iba_sd_mad_status_msg(pQueryResultsHierTableSelect->MadStatus) );
+				} else if (pQueryResultsHierTableSelect->ResultDataSize == 0) {
+					fprintf(stderr, "%*sNo HierarchicalTableSelect Records Returned\n", 0, "");
+				} else {
+					pHTSRR = (STL_HIERARCHICAL_TABLE_SELECT_RECORD_RESULTS*)pQueryResultsHierTableSelect->QueryResult;
+					hierarchicalTableSelectSize = (pHTSRR->NumHierarchicalTableSelectRecords);
+
+					DBGPRINT("MadStatus 0x%x: %s\n", pQueryResultsHierTableSelect->MadStatus,
+						iba_sd_mad_status_msg(pQueryResultsHierTableSelect->MadStatus));
+					DBGPRINT("%d Bytes Returned\n", pQueryResultsHierTableSelect->ResultDataSize);
+				}   // End of else
+
+				if (nodep->pSwitchInfo->SwitchInfoData.RoutingMode.Enabled == STL_ROUTE_HIERARCHICAL) {
+					// Query HierarchicalOverride records
+					memset(&query, 0, sizeof(query));   // initialize reserved fields
+					query.InputType 	= InputTypeLid;
+					query.InputValue.HftOverrideRecord.Lid = nodep->pSwitchInfo->RID.LID;
+					if (nodep->pSwitchInfo->SwitchInfoData.CapabilityMask.s.IsBcamOverrideSupported)
+						query.OutputType    = OutputTypeStlHftBcamOverrideRecord;
+					else
+						query.OutputType 	= OutputTypeStlHftOverrideRecord;
+
+					DBGPRINT("Query: Input=%s, Output=%s\n",
+						iba_sd_query_input_type_msg(query.InputType),
+						iba_sd_query_result_type_msg(query.OutputType));
+
+					// this call is synchronous
+					status = omgt_query_sa(port, &query, &pQueryResultsHierOverride);
+					if (! pQueryResultsHierOverride)
+					{
+						fprintf( stderr, "%*sSA HierarchicalOverride query for LID 0x%X Failed: %s\n", 0, "",
+							query.InputValue.HftOverrideRecord.Lid, iba_fstatus_msg(status) );
+					} else if (pQueryResultsHierOverride->Status != FSUCCESS) {
+						fprintf( stderr,
+							"%*sSA HierarchicalOverride query for LID 0x%X Failed: %s MadStatus 0x%x: %s\n",
+							0, "", query.InputValue.HftOverrideRecord.Lid,
+							iba_fstatus_msg(pQueryResultsHierOverride->Status),
+							pQueryResultsHierOverride->MadStatus,
+							iba_sd_mad_status_msg(pQueryResultsHierOverride->MadStatus) );
+					} else if (pQueryResultsHierOverride->ResultDataSize == 0) {
+						fprintf(stderr, "%*sNo HierarchicalOverride Records Returned\n", 0, "");
+					} else {
+						if (nodep->pSwitchInfo->SwitchInfoData.CapabilityMask.s.IsBcamOverrideSupported) {
+							pHBORR = (STL_HIERARCHICAL_BCAM_OVERRIDE_RECORD_RESULTS*)pQueryResultsHierOverride->QueryResult;
+							hierarchicalOverrideSize = (pHBORR->NumHierarchicalBcamOverrideRecords);
+
+							DBGPRINT("MadStatus 0x%x: %s\n", pQueryResultsHierOverride->MadStatus,
+								iba_sd_mad_status_msg(pQueryResultsHierOverride->MadStatus));
+							DBGPRINT("%d Bytes Returned\n", pQueryResultsHierOverride->ResultDataSize);
+						} else {
+							pHORR = (STL_HIERARCHICAL_OVERRIDE_RECORD_RESULTS*)pQueryResultsHierOverride->QueryResult;
+							hierarchicalOverrideSize = (pHORR->NumHierarchicalOverrideRecords);
+
+							DBGPRINT("MadStatus 0x%x: %s\n", pQueryResultsHierOverride->MadStatus,
+								iba_sd_mad_status_msg(pQueryResultsHierOverride->MadStatus));
+							DBGPRINT("%d Bytes Returned\n", pQueryResultsHierOverride->ResultDataSize);
+						}
+					}   // End of else
+				} // End of if RoutingMode.Enabled == STL_ROUTE_HIERARCHICAL (HierarchicalOverride)
+			} // End of if RoutingMode.Enabled == HIERARCHICAL || SwitchIsLinearFgar
 
 			// Query MulticastFDB records
 			memset(&query, 0, sizeof(query));	// initialize reserved fields
@@ -4186,6 +5421,47 @@ static FSTATUS GetAllFDBsSA(struct omgt_port *port, FabricData_t *fabricp, Point
 
 			}	// End of else
 
+			int bwMeter = 0;
+			if (portp) {
+				if (getBwMeter(portp, &bwMeter))
+					return FERROR;
+			}
+
+			// Query BW Group records
+			if (portp && bwMeter) {
+				memset(&query, 0, sizeof(query));	// initialize reserved fields
+				query.InputType 	= InputTypeStlLidInternal;
+				query.InputValue.BwArbTableRecord.Lid = nodep->pSwitchInfo->RID.LID;
+				query.OutputType 	= OutputTypeStlBwArbTableRecord;
+
+				DBGPRINT("Query: Input=%s, Output=%s\n",
+					iba_sd_query_input_type_msg(query.InputType),
+					iba_sd_query_result_type_msg(query.OutputType));
+
+				// this call is synchronous
+				status = omgt_query_sa(port, &query, &pQueryResultsBwArb);
+				if (! pQueryResultsBwArb)
+				{
+					fprintf( stderr, "%*sSA BW query for LID 0x%X Failed: %s\n", 0, "",
+						query.InputValue.BwArbTableRecord.Lid, iba_fstatus_msg(status) );
+				} else if (pQueryResultsBwArb->Status != FSUCCESS) {
+					fprintf( stderr,
+						"%*sSA BW query for LID 0x%X Failed: %s MadStatus 0x%x: %s\n",
+						0, "", query.InputValue.BwArbTableRecord.Lid,
+						iba_fstatus_msg(pQueryResultsBwArb->Status),
+						pQueryResultsBwArb->MadStatus,
+						iba_sd_mad_status_msg(pQueryResultsBwArb->MadStatus) );
+				} else if (pQueryResultsBwArb->ResultDataSize == 0) {
+					fprintf(stderr, "%*sNo BW Arb Records Returned\n", 0, "");
+				} else {
+					pBW =
+					(STL_BW_ARBTABLE_RECORD_RESULTS*)pQueryResultsBwArb->QueryResult;
+					DBGPRINT("MadStatus 0x%x: %s\n", pQueryResultsBwArb->MadStatus,
+						iba_sd_mad_status_msg(pQueryResultsBwArb->MadStatus));
+					DBGPRINT("%d Bytes Returned\n", pQueryResultsBwArb->ResultDataSize);
+
+				}	// End of else
+			}
 
 
 			//
@@ -4236,6 +5512,158 @@ static FSTATUS GetAllFDBsSA(struct omgt_port *port, FabricData_t *fabricp, Point
 				}
 			}
 
+			if ((status == FSUCCESS) && hierarchicalFDBSize) {
+				STL_HIERARCHICAL_FORWARDING_TABLE_RECORD	*pHFR = pHFRR->HierarchicalFDBRecords;
+				uint8_t tableNum;
+				uint16_t tableSize;
+				uint16_t blockNum;
+				int blk;
+				for (ix = 0; ix < pHFRR->NumHierarchicalFDBRecords; ix++) {
+					tableNum = pHFR[ix].RID.Table;
+					blockNum = pHFR[ix].RID.BlockNum;
+					tableSize = (blockNum + pHFR[ix].RID.Blocks) * OPORTS_PER_BLOCK;
+
+					STL_HFT_DATA *hftp;
+					for (hftp=nodep->switchp->Hft[STL_HFT_ROUTE_DATA]; hftp; hftp=hftp->next) {
+						if(hftp->TableNum != tableNum) continue;
+						if(!StlCommonPortsInMasks(pHFR[ix].PortSelectMask, hftp->Ports)) continue;
+
+						memcpy(hftp->Ports, pHFR[ix].PortSelectMask, sizeof(STL_PORTMASK)*STL_MAX_PORTMASK);
+						for (blk = 0; blk < pHFR[ix].RID.Blocks; blk++)
+							memcpy(&hftp->Hft.Routes[blockNum+blk],
+								&pHFR[ix].Hft[blk],
+								sizeof(STL_HFT_BLK));
+
+						if (tableSize > hftp->TableSize)
+							hftp->TableSize = tableSize;
+						break;
+					}
+					if (!hftp) {
+						if (NodeDataAllocateHftData(fabricp, nodep, STL_HFT_ROUTE_DATA, tableNum) == FSUCCESS) {
+							hftp = nodep->switchp->Hft[STL_HFT_ROUTE_DATA];
+							hftp->TableSize = tableSize;
+							memcpy(hftp->Ports, pHFR[ix].PortSelectMask, sizeof(STL_PORTMASK)*STL_MAX_PORTMASK);
+							for (blk = 0; blk < pHFR[ix].RID.Blocks; blk++)
+								memcpy(&hftp->Hft.Routes[blockNum+blk], &pHFR[ix].Hft[blk], sizeof(STL_HFT_BLK));
+						}
+					}
+				}
+			}
+
+			if ((status == FSUCCESS) && hierarchicalTableControlSize) {
+				STL_HIERARCHICAL_TABLE_CONTROL_RECORD *pHTCR = pHTCRR->HierarchicalTableControlRecords;
+				uint8_t tableNum;
+				for (ix = 0; ix < pHTCRR->NumHierarchicalTableControlRecords; ix++) {
+					tableNum = pHTCR[ix].RID.Table & 0xf;
+
+					STL_HFT_DATA *hftp;
+					for (hftp=nodep->switchp->Hft[STL_HFT_TABLE_CONTROL_DATA]; hftp; hftp=hftp->next) {
+						if(hftp->TableNum != tableNum) continue;
+						if(!StlCommonPortsInMasks(pHTCR[ix].HftTableControl.PortSelectMask, hftp->Ports)) continue;
+
+						memcpy(hftp->Ports, pHTCR[ix].HftTableControl.PortSelectMask, sizeof(STL_PORTMASK)*STL_MAX_PORTMASK);
+						memcpy(hftp->Hft.TableControl, &pHTCR[ix].HftTableControl.HftTableControl, sizeof(STL_HFT_TBL_CONTROL));
+						hftp->TableSize = (pHTCR[ix].HftTableControl.HftTableControl.FDBTop+1)*OPORTS_PER_FDB_ENTRY;
+						break;
+					}
+					if (!hftp) {
+						if (NodeDataAllocateHftData(fabricp, nodep, STL_HFT_TABLE_CONTROL_DATA, tableNum) == FSUCCESS) {
+							hftp=nodep->switchp->Hft[STL_HFT_TABLE_CONTROL_DATA];
+							memcpy(hftp->Ports, pHTCR[ix].HftTableControl.PortSelectMask, sizeof(STL_PORTMASK)*STL_MAX_PORTMASK);
+							memcpy(hftp->Hft.TableControl, &pHTCR[ix].HftTableControl.HftTableControl, sizeof(STL_HFT_TBL_CONTROL));
+							hftp->TableSize = (pHTCR[ix].HftTableControl.HftTableControl.FDBTop+1)*OPORTS_PER_FDB_ENTRY;
+						}
+					}
+				}
+			}
+
+			if ((status == FSUCCESS) && pHCRR) {
+				// one record returned for internal switch table
+				if (pHCRR->NumHierarchicalControlRecords > 0) {
+					if (NodeDataAllocateHftData(fabricp, nodep, STL_HFT_CONTROL_DATA, 0) == FSUCCESS) {
+						memcpy(nodep->switchp->Hft[STL_HFT_CONTROL_DATA]->Hft.Control,
+							&pHCRR->HierarchicalControlRecords->HftControl,
+							sizeof(STL_HIERARCHICAL_CONTROL));
+						nodep->switchp->Hft[STL_HFT_CONTROL_DATA]->TableSize=pHCRR->NumHierarchicalControlRecords;
+					}
+				}
+			}
+
+			if ((status == FSUCCESS) && hierarchicalTableSelectSize) {
+				STL_HIERARCHICAL_TABLE_SELECT_RECORD *pHTSR = pHTSRR->HierarchicalTableSelectRecords;
+				uint16_t entryNum=0;
+				for ( ix = 0; ix < pHTSRR->NumHierarchicalTableSelectRecords; ix++, pHTSR++ ) {
+					entryNum = pHTSR[ix].RID.EntryNum & 0x3ff;
+					memcpy(&nodep->switchp->Hft[STL_HFT_SELECT_DATA]->Hft.Select[entryNum], pHTSR[ix].HftSelect,
+								sizeof(STL_HFT_SELECT)*STL_SA_HFT_SELECTS_PER_RECORD);
+					nodep->switchp->Hft[STL_HFT_SELECT_DATA]->TableSize=entryNum+pHTSR[ix].Entries;
+				}
+			}
+
+			if ((status == FSUCCESS) && hierarchicalOverrideSize) {
+				if (nodep->pSwitchInfo->SwitchInfoData.CapabilityMask.s.IsBcamOverrideSupported) {
+					STL_HIERARCHICAL_BCAM_OVERRIDE_RECORD *pHBOR = pHBORR->HierarchicalBcamOverrideRecords;
+					uint16_t entries;
+					int entry;
+
+					for (ix = 0; ix < pHBORR->NumHierarchicalBcamOverrideRecords; ix++) {
+						entries = pHBOR[ix].RID.Entries;
+
+						STL_HFT_DATA *hftp;
+						for (hftp=nodep->switchp->Hft[STL_HFT_BCAM_OVERRIDE_DATA]; hftp; hftp=hftp->next) {
+							if(!StlCommonPortsInMasks(pHBOR[ix].PortSelectMask, hftp->Ports)) continue;
+
+							memcpy(hftp->Ports, pHBOR[ix].PortSelectMask, sizeof(STL_PORTMASK)*STL_MAX_PORTMASK);
+							for (entry = 0; entry<entries; entry++)
+								memcpy(&hftp->Hft.BcamOverrides[entry],
+									&pHBOR[ix].Overrides[entry],
+									sizeof(STL_HFT_BCAM_OVERRIDE));
+							hftp->TableSize = entries;
+							break;
+						}
+						if (!hftp) {
+							if (NodeDataAllocateHftData(fabricp, nodep, STL_HFT_BCAM_OVERRIDE_DATA, 0) == FSUCCESS) {
+								hftp=nodep->switchp->Hft[STL_HFT_BCAM_OVERRIDE_DATA];
+								memcpy(hftp->Ports, pHBOR[ix].PortSelectMask, sizeof(STL_PORTMASK)*STL_MAX_PORTMASK);
+								for (entry = 0; entry < entries; entry++)
+									memcpy(&hftp->Hft.BcamOverrides[entry], &pHBOR[ix].Overrides[entry], sizeof(STL_HFT_BCAM_OVERRIDE));
+								hftp->TableSize = entries;
+							}
+						}
+					}
+				} else {
+					STL_HIERARCHICAL_OVERRIDE_RECORD *pHOR = pHORR->HierarchicalOverrideRecords;
+					uint16_t entries;
+					int entry;
+
+					for (ix = 0; ix < pHORR->NumHierarchicalOverrideRecords; ix++) {
+						entries = pHOR[ix].RID.Entries;
+
+						STL_HFT_DATA *hftp;
+						for (hftp=nodep->switchp->Hft[STL_HFT_OVERRIDE_DATA]; hftp; hftp=hftp->next) {
+							if(!StlCommonPortsInMasks(pHOR[ix].PortSelectMask, hftp->Ports)) continue;
+
+							memcpy(hftp->Ports, pHOR[ix].PortSelectMask, sizeof(STL_PORTMASK)*STL_MAX_PORTMASK);
+							for (entry = 0; entry<entries; entry++)
+								memcpy(&hftp->Hft.Overrides[entry],
+									&pHOR[ix].Overrides[entry],
+									sizeof(STL_HFT_OVERRIDE));
+							hftp->TableSize = entries;
+							break;
+						}
+						if (!hftp) {
+							if (NodeDataAllocateHftData(fabricp, nodep, STL_HFT_OVERRIDE_DATA, 0) == FSUCCESS) {
+								hftp=nodep->switchp->Hft[STL_HFT_OVERRIDE_DATA];
+								memcpy(hftp->Ports, pHOR[ix].PortSelectMask, sizeof(STL_PORTMASK)*STL_MAX_PORTMASK);
+								for (entry = 0; entry < entries; entry++)
+									memcpy(&hftp->Hft.Overrides[entry], &pHOR[ix].Overrides[entry], sizeof(STL_HFT_OVERRIDE));
+								hftp->TableSize = entries;
+							}
+						}
+					}
+				}
+
+			}
 
 			if ((status == FSUCCESS) && multicastFDBSize) {
 				uint32	blockNum;
@@ -4255,6 +5683,14 @@ static FSTATUS GetAllFDBsSA(struct omgt_port *port, FabricData_t *fabricp, Point
 				}	// End of for ( ix = 0, pMFR = pMFRR->MCastFDBRecords
 			}
 
+			if ((status == FSUCCESS) && pBW) {
+				// one record returned for internal switch table
+				if (pBW->NumBwArbTableRecords > 0 && nodep->switchp->pQOS) {
+					memcpy(&nodep->switchp->pQOS->BwArbTable,
+						&pBW->BwArbTableRecords->BwArbTable,
+						sizeof(STL_BW_ARB_TABLE));
+				}
+			}
 
 
 			// Free query results buffers
@@ -4263,6 +5699,30 @@ static FSTATUS GetAllFDBsSA(struct omgt_port *port, FabricData_t *fabricp, Point
 				pQueryResultsMulticastFDB = NULL;
 			}
 
+			if (pQueryResultsHierarchicalFDB) {
+				omgt_free_query_result_buffer(pQueryResultsHierarchicalFDB);
+				pQueryResultsHierarchicalFDB = NULL;
+			}
+
+			if(pQueryResultsHierTableCont) {
+				omgt_free_query_result_buffer(pQueryResultsHierTableCont);
+				pQueryResultsHierTableCont = NULL;
+			}
+
+			if(pQueryResultsHierCont) {
+				omgt_free_query_result_buffer(pQueryResultsHierCont);
+				pQueryResultsHierCont = NULL;
+			}
+
+			if(pQueryResultsHierTableSelect) {
+				omgt_free_query_result_buffer(pQueryResultsHierTableSelect);
+				pQueryResultsHierTableSelect = NULL;
+			}
+
+			if(pQueryResultsHierOverride) {
+				omgt_free_query_result_buffer(pQueryResultsHierOverride);
+				pQueryResultsHierOverride = NULL;
+			}
 
 			if (pQueryResultsLinearFDB) {
 				omgt_free_query_result_buffer(pQueryResultsLinearFDB);
@@ -4279,6 +5739,10 @@ static FSTATUS GetAllFDBsSA(struct omgt_port *port, FabricData_t *fabricp, Point
 				pQueryResultsPGFT = NULL;
 			}
 
+			if (pQueryResultsBwArb) {
+				omgt_free_query_result_buffer(pQueryResultsBwArb);
+				pQueryResultsBwArb = NULL;
+			}
 
 
 		}	// End of if (nodep->NodeInfo.NodeType == STL_NODE_SW
@@ -4376,7 +5840,8 @@ static FSTATUS GetAllFDBsDirect(struct omgt_port *port, FabricData_t *fabricp, P
 				}
 			}
 
-			if (nodep->pSwitchInfo->SwitchInfoData.AdaptiveRouting.s.Enable) {
+			// No need to get this information if we are not in adaptive routing nor if PortGroupTop is 0
+			if (nodep->pSwitchInfo->SwitchInfoData.AdaptiveRouting.s.Enable && nodep->pSwitchInfo->SwitchInfoData.PortGroupTop) {
 				// Query Port Group FDB records
 				pgFDBSize = MIN(nodep->pSwitchInfo->SwitchInfoData.LinearFDBTop+1,
 								nodep->pSwitchInfo->SwitchInfoData.PortGroupFDBCap ?
@@ -4417,8 +5882,257 @@ static FSTATUS GetAllFDBsDirect(struct omgt_port *port, FabricData_t *fabricp, P
 				}
 			}
 
+			// HierarchicalData
+			if ((fabricp->flags & FF_HFTDIRECT) ||
+				nodep->pSwitchInfo->SwitchInfoData.RoutingMode.Enabled == STL_ROUTE_HIERARCHICAL ||
+				SwitchIsLinearFgar(&nodep->pSwitchInfo->SwitchInfoData)) {
+				uint8_t table, pt, nextPort, k;
+				uint16 maxBlock, blk, numBlocks, entry, numEntries, nextEntry;
+				STL_HFT_DATA *hftp;
 
+				if (nodep->NodeInfo.NumPorts > MAX_STL_PORTS) {
+					fprintf(stderr, "%*sNode 0x%016"PRIx64" Name: %.*s exceeded %d port limit, skipping HFT query\n",
+						0, "", nodep->NodeInfo.NodeGUID, STL_NODE_DESCRIPTION_ARRAY_SIZE,
+						(char*)nodep->NodeDesc.NodeString, MAX_STL_PORTS);
+					continue;
+				}
 
+				// HierarchicalControl
+				STL_HIERARCHICAL_CONTROL hierControl;
+				FSTATUS hierControlStatus = SmaGetHierarchicalControl(port, lid, 0, NULL, &hierControl);
+				if (hierControlStatus != FSUCCESS)
+				{
+					fprintf(stderr, "%*sSMA Get(HierControl) Failed to LID 0x%08x Node 0x%016"PRIx64" Name: %.*s: %s\n", 0, "", lid,
+						nodep->NodeInfo.NodeGUID, STL_NODE_DESCRIPTION_ARRAY_SIZE,
+						(char*)nodep->NodeDesc.NodeString, iba_fstatus_msg(hierControlStatus));
+				} else {
+					if (!nodep->switchp->Hft[STL_HFT_CONTROL_DATA])
+						NodeDataAllocateHftData(fabricp, nodep, STL_HFT_CONTROL_DATA, 0);
+
+					if (nodep->switchp->Hft[STL_HFT_CONTROL_DATA]) {
+						memcpy(nodep->switchp->Hft[STL_HFT_CONTROL_DATA]->Hft.Control,
+								&hierControl, sizeof(STL_HIERARCHICAL_CONTROL));
+						nodep->switchp->Hft[STL_HFT_CONTROL_DATA]->TableSize=hierControl.SelectTop;
+					} else {
+						fprintf(stderr, "HierarchicalControl memory not allocated for LID 0x%08x\n", lid);
+					}
+
+					maxBlock = MIN(hierControl.SelectTop+1, nodep->pSwitchInfo->SwitchInfoData.HierarchicalSelectCap);
+					if (!maxBlock) {
+						// Not configured?
+						maxBlock = 1;
+					}
+
+					// HierarchicalTableSelect
+					for (blk=0; blk<maxBlock; blk+=STL_NUM_HFT_SELECTS_PER_DRSMP) {
+						numBlocks = MIN(STL_NUM_HFT_SELECTS_PER_DRSMP, maxBlock-blk);
+						STL_HIERARCHICAL_TABLE_SELECT *pHierTblSelect = malloc(
+							sizeof(STL_HFT_SELECT)*numBlocks);
+						if(!pHierTblSelect) {
+							fprintf(stderr, "HierarchicalTableSelect memory not allocated for LID 0x%08x\n", lid);
+							continue;
+						}
+
+						status = SmaGetHierarchicalTableSelect(port, lid, 0, NULL, blk, numBlocks, pHierTblSelect);
+						if (status != FSUCCESS) {
+							fprintf(stderr, "%*sSMA Get(HierTableSelect %u %u) Failed to LID 0x%08x Node 0x%016"PRIx64" Name: %.*s: %s\n", 0, "", blk, numBlocks, lid,
+								nodep->NodeInfo.NodeGUID, STL_NODE_DESCRIPTION_ARRAY_SIZE,
+								(char*)nodep->NodeDesc.NodeString, iba_fstatus_msg(status));
+						} else {
+							if (!nodep->switchp->Hft[STL_HFT_SELECT_DATA])
+								NodeDataAllocateHftData(fabricp, nodep, STL_HFT_SELECT_DATA, 0);
+
+							if (nodep->switchp->Hft[STL_HFT_SELECT_DATA]) {
+								memcpy(&nodep->switchp->Hft[STL_HFT_SELECT_DATA]->Hft.Select[blk],
+									pHierTblSelect->HftSelect, sizeof(STL_HFT_SELECT)*numBlocks);
+								nodep->switchp->Hft[STL_HFT_SELECT_DATA]->TableSize=maxBlock;
+							} else {
+								fprintf(stderr, "HierarchicalTableSelect memory not allocated for LID 0x%08x\n", lid);
+							}
+						}
+						free(pHierTblSelect);
+					}
+				}
+
+				if (hierControlStatus == FSUCCESS &&
+					nodep->pSwitchInfo->SwitchInfoData.RoutingMode.Enabled == STL_ROUTE_HIERARCHICAL) {
+					// HierarchicalOverride — only applicable in full hierarchical routing mode
+					if (hierControl.s.IsOverrideEnabled) {
+						for(pt=0; pt <= nodep->NodeInfo.NumPorts; pt=nextPort) {
+							nextPort = pt+1;
+							for(entry=0; entry < nodep->pSwitchInfo->SwitchInfoData.HierarchicalOverrideCap; entry=nextEntry) {
+								nextEntry = entry+1;
+								numEntries = MIN(STL_NUM_HFT_OVERRIDES_PER_DRSMP,
+										nodep->pSwitchInfo->SwitchInfoData.HierarchicalOverrideCap-entry);
+
+								STL_HIERARCHICAL_OVERRIDE *pHierOverride = malloc(
+									sizeof(STL_HIERARCHICAL_OVERRIDE) + (numEntries-1)*sizeof(STL_HFT_OVERRIDE));
+								if (!pHierOverride) {
+									fprintf(stderr, "HierarchicalOverride memory not allocated for LID 0x%08x\n", lid);
+									continue;
+								}
+								status = SmaGetHierarchicalOverride(port, lid, 0, NULL, pt, entry, numEntries, pHierOverride);
+								if (status != FSUCCESS) {
+									fprintf(stderr, "%*sSMA Get(HierOverride %u %u %u) Failed to LID 0x%08x Node 0x%016"PRIx64" Name: %.*s: %s\n", 0, "", pt, entry, numEntries, lid,
+										nodep->NodeInfo.NodeGUID, STL_NODE_DESCRIPTION_ARRAY_SIZE,
+										(char*)nodep->NodeDesc.NodeString, iba_fstatus_msg(status));
+									free(pHierOverride);
+									continue;
+								}
+								nextPort = StlGetNextUnusedPortInPortMask(pHierOverride->SamePortsMask, pt);
+
+								for (hftp=nodep->switchp->Hft[STL_HFT_OVERRIDE_DATA]; hftp; hftp=hftp->next) {
+									if (!StlCommonPortsInMasks(pHierOverride->SamePortsMask, hftp->Ports))    continue;
+
+									memcpy(hftp->Ports, pHierOverride->SamePortsMask, sizeof(STL_PORTMASK)*STL_MAX_PORTMASK);
+									for (k=0; k<numEntries; k++)
+										memcpy(&hftp->Hft.Overrides[entry+k],
+											&pHierOverride->HftOverride[k],
+											sizeof(STL_HFT_OVERRIDE));
+									if(entry+numEntries > hftp->TableSize)
+										hftp->TableSize = entry+numEntries;
+									break;
+								}
+								if (!hftp) {
+									if (NodeDataAllocateHftData(fabricp, nodep, STL_HFT_OVERRIDE_DATA, 0) == FSUCCESS) {
+										hftp=nodep->switchp->Hft[STL_HFT_OVERRIDE_DATA];
+										memcpy(hftp->Ports, pHierOverride->SamePortsMask, sizeof(STL_PORTMASK)*STL_MAX_PORTMASK);
+										for (k=0; k<numEntries; k++)
+											memcpy(&hftp->Hft.Overrides[entry+k],
+												&pHierOverride->HftOverride[k],
+												sizeof(STL_HFT_OVERRIDE));
+										if(entry+numEntries > hftp->TableSize)
+											hftp->TableSize = entry+numEntries;
+									}
+								}
+
+								if(!pHierOverride->HftOverride[entry+numEntries-1].s.Valid) {
+									free(pHierOverride);
+									break;
+								}
+								nextEntry = pHierOverride->HftOverride[entry+numEntries-1].Index;
+								free(pHierOverride);
+							}
+						}
+					} // End of if (hierControl.s.IsOverrideEnabled)
+				} // End of if RoutingMode.Enabled == STL_ROUTE_HIERARCHICAL (HierarchicalOverride)
+
+				// HierarchicalTableControl — applicable in both full hierarchical and linear FGAR modes
+				for(table=0; table<=nodep->pSwitchInfo->SwitchInfoData.HierarchicalRouteTableCap-1; table++) {
+					// Start at port 1 as there is no entry for port 0 for table control
+					for(pt=1; pt <= nodep->NodeInfo.NumPorts; pt=nextPort) {
+						nextPort=pt+1;
+
+						// HierarchicalTableControl
+						STL_HIERARCHICAL_TABLE_CONTROL hierTblControl;
+						status = SmaGetHierarchicalTableControl(port, lid, 0, NULL, pt, table, &hierTblControl);
+						if (status != FSUCCESS) {
+							fprintf(stderr, "%*sSMA Get(HierTableControl %u %u) Failed to LID 0x%08x Node 0x%016"PRIx64" Name: %.*s: %s\n", 0, "", pt, table, lid,
+								nodep->NodeInfo.NodeGUID, STL_NODE_DESCRIPTION_ARRAY_SIZE,
+								(char*)nodep->NodeDesc.NodeString, iba_fstatus_msg(status));
+							continue;
+						}
+
+						for (hftp=nodep->switchp->Hft[STL_HFT_TABLE_CONTROL_DATA]; hftp; hftp=hftp->next) {
+							if (hftp->TableNum != table) continue;
+							if (!StlCommonPortsInMasks(hierTblControl.SamePortsMask, hftp->Ports))    continue;
+
+							memcpy(hftp->Ports, hierTblControl.SamePortsMask, sizeof(STL_PORTMASK)*STL_MAX_PORTMASK);
+							memcpy(hftp->Hft.TableControl, &hierTblControl.HftTableControl, sizeof(STL_HFT_TBL_CONTROL));
+							break;
+						}
+						if (!hftp) {
+							if (NodeDataAllocateHftData(fabricp, nodep, STL_HFT_TABLE_CONTROL_DATA, table) == FSUCCESS) {
+								hftp=nodep->switchp->Hft[STL_HFT_TABLE_CONTROL_DATA];
+								memcpy(hftp->Ports, hierTblControl.SamePortsMask, sizeof(STL_PORTMASK)*STL_MAX_PORTMASK);
+								memcpy(hftp->Hft.TableControl, &hierTblControl.HftTableControl, sizeof(STL_HFT_TBL_CONTROL));
+							}
+						}
+
+						if (nodep->pSwitchInfo->SwitchInfoData.RoutingMode.Enabled == STL_ROUTE_HIERARCHICAL) {
+							// HierarchicalFDBTable — only applicable in full hierarchical routing mode
+							int fdbtop = (hierTblControl.HftTableControl.FDBTop+1)*OPORTS_PER_FDB_ENTRY;
+							maxBlock = MIN(fdbtop, nodep->pSwitchInfo->SwitchInfoData.HierarchicalFDBCap) / OPORTS_PER_BLOCK;
+							if (MIN(fdbtop, nodep->pSwitchInfo->SwitchInfoData.HierarchicalFDBCap) % OPORTS_PER_BLOCK)
+								maxBlock++;
+							if (!maxBlock) {
+								// Table is unused, continue to next group of ports
+								nextPort = StlGetNextUnusedPortInPortMask(hierTblControl.SamePortsMask, pt);
+								continue;
+							}
+
+							for (hftp=nodep->switchp->Hft[STL_HFT_ROUTE_DATA]; hftp; hftp=hftp->next){
+								if (hftp->TableNum != table)    continue;
+								if (!StlIsPortInPortMask(hftp->Ports, pt))    continue;
+
+								hftp->TableSize = maxBlock * OPORTS_PER_BLOCK;
+								break;
+							}
+							if(!hftp) {
+								if (NodeDataAllocateHftData(fabricp, nodep, STL_HFT_ROUTE_DATA, table) == FSUCCESS) {
+									hftp = nodep->switchp->Hft[STL_HFT_ROUTE_DATA];
+									hftp->TableSize = maxBlock * OPORTS_PER_BLOCK;
+								} else {
+									fprintf(stderr, "Failed to allocate NodeData for HierarchicalFDB\n");
+									continue;
+								}
+							}
+
+							for (blk = 0; blk < maxBlock; blk += STL_NUM_HFT_BLOCKS_PER_DRSMP) {
+								uint16_t numBlocks = MIN(STL_NUM_HFT_BLOCKS_PER_DRSMP, maxBlock - blk);
+								STL_HIERARCHICAL_FORWARDING_TABLE *pHierFDB = malloc(
+									sizeof(STL_HIERARCHICAL_FORWARDING_TABLE) + (numBlocks-1)*sizeof(STL_HFT_BLK));
+								if (!pHierFDB) {
+									fprintf(stderr, "HierarchicalFDB memory not allocate for LID 0x%08x\n", lid);
+									continue;
+								}
+
+								status = SmaGetHierarchicalFDBTable(port, lid, 0, NULL, pt, table, blk, numBlocks, pHierFDB);
+								if (status != FSUCCESS){
+									fprintf(stderr, "%*sSMA Get(HierFDB %u %u %u %u) Failed to LID 0x%08x Node 0x%016"PRIx64" Name: %.*s: %s\n", 0, "", pt, table, blk, numBlocks, lid,
+										nodep->NodeInfo.NodeGUID, STL_NODE_DESCRIPTION_ARRAY_SIZE,
+										(char*)nodep->NodeDesc.NodeString, iba_fstatus_msg(status));
+									free(pHierFDB);
+									continue;
+								}
+
+								// Add HierarchicalFDB data to switch data
+								memcpy(hftp->Ports, pHierFDB->SamePortsMask, sizeof(STL_PORTMASK)*STL_MAX_PORTMASK);
+								memcpy(&hftp->Hft.Routes[blk], &pHierFDB->HftBlock, numBlocks*sizeof(STL_HFT_BLK));
+
+								nextPort = StlGetNextUnusedPortInPortMask(pHierFDB->SamePortsMask, pt);
+								free(pHierFDB);
+							} // End of for (blk = 0; blk < maxBlock; blk += STL_NUM_HFT_BLOCKS_PER_DRSMP)
+						} // End of if RoutingMode.Enabled == STL_ROUTE_HIERARCHICAL (HierarchicalFDBTable)
+
+						// Advance group of ports for FGAR mode (no FDB table to drive nextPort update)
+						else {
+							nextPort = StlGetNextUnusedPortInPortMask(hierTblControl.SamePortsMask, pt);
+						}
+					} // End of for(pt=1; pt <= nodep->NodeInfo.NumPorts; pt=nextPort)
+				} // End of for(table=0; table<=HierarchicalRouteTableCap-1; table++)
+			} // End of if RoutingMode.Enabled == HIERARCHICAL || SwitchIsLinearFgar
+
+			PortData *portp = PARENT_STRUCT(cl_qmap_head(&nodep->Ports), PortData, NodePortsEntry);
+
+			int bwMeter = 0;
+			if (portp) {
+				if (getBwMeter(portp, &bwMeter))
+					return FERROR;
+			}
+
+			if (portp && bwMeter) {
+				STL_BW_ARB_TABLE BWArbTable;
+				status = SmaGetBWArb(port, lid, 0, NULL, 0, STL_BWARB_BW_GROUP, 1, &BWArbTable);
+				if (status != FSUCCESS) {
+					fprintf(stderr, "%*sSMA Get(BWArbTable) Failed to LID 0x%x Node 0x%016"PRIx64" Name: %.*s: %s\n", 0, "",
+							lid, nodep->NodeInfo.NodeGUID, STL_NODE_DESCRIPTION_ARRAY_SIZE,
+							(char*)nodep->NodeDesc.NodeString, iba_fstatus_msg(status));
+				} else {
+					// Add BWArb data to switch data
+					memcpy(&nodep->switchp->pQOS->BwArbTable, &BWArbTable, sizeof(BWArbTable));
+				}
+			}
 
 		}	// End of if (nodep->NodeInfo.NodeType == STL_NODE_SW
 
@@ -4660,6 +6374,9 @@ FSTATUS Sweep(EUI64 portGuid, FabricData_t *fabricp, FabricFlags_t fflags,  Swee
 		goto done;
 	if (FSUCCESS != (fstatus = GetAllLinks(omgt_port_session, portGuid, fabricp, quiet)))
 		goto done;
+	/* Optional Annex A18 data. Never fails the sweep: an older FM, a fabric
+	 * without virtualization, or any SA error simply leaves pVirt NULL. */
+	(void)GetAllVirtualization(omgt_port_session, fabricp, quiet);
 	if (FSUCCESS != (fstatus = GetAllCables(omgt_port_session, portGuid, fabricp, quiet)))
 		goto done;
 	if (flags & SWEEP_SM) {

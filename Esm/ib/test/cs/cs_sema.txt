@@ -385,7 +385,7 @@ Copyright (c) 2001-2002, VIEO Inc.  All rights reserved.
     3.  Description:  Verify VSTATUS_AGAIN is returned, if thread making the
         call is interrupted.
 
-        a.  Create a sempahore with an initial count of 0.  Create multiple
+        a.  Create a semaphore with an initial count of 0.  Create multiple
             threads which block, while attempting to decrement the semaphore.
             Kill one of the threads waiting on the semaphore.  Call should
             return a VSTATUS_AGAIN error code.

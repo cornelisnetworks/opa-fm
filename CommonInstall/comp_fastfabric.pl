@@ -2,6 +2,7 @@
 # BEGIN_ICS_COPYRIGHT8 ****************************************
 #
 # Copyright (c) 2015-2020, Intel Corporation
+# Copyright (c) 2021-2026, Cornelis Networks
 #
 # Redistribution and use in source and binary forms, with or without
 # modification, are permitted provided that the following conditions are met:
@@ -11,7 +12,7 @@
 #     * Redistributions in binary form must reproduce the above copyright
 #       notice, this list of conditions and the following disclaimer in the
 #       documentation and/or other materials provided with the distribution.
-#     * Neither the name of Intel Corporation nor the names of its contributors
+#     * Neither the name of Cornelis Networks nor the names of its contributors
 #       may be used to endorse or promote products derived from this software
 #       without specific prior written permission.
 #
@@ -50,19 +51,26 @@ sub get_rpms_dir_fastfabric
 sub available_fastfabric
 {
 	my $srcdir=$ComponentInfo{'fastfabric'}{'SrcDir'};
+	# opa-fastfabric was split into opa-commands-cn5k6k (CN5000/CN6000) and
+	# opa-commands-opa100 (OPA100/Gen1). Both must be present on media.
 	return ((rpm_resolve("$srcdir/RPMS/*/opa-mpi-apps", "any") ne "") &&
-			(rpm_resolve("$srcdir/RPMS/*/opa-fastfabric", "any") ne ""));
+			(rpm_resolve("$srcdir/RPMS/*/opa-commands-cn5k6k", "any") ne "") &&
+			(rpm_resolve("$srcdir/RPMS/*/opa-commands-opa100", "any") ne ""));
 }
 
 sub installed_fastfabric
 {
-	return rpm_is_installed("opa-fastfabric", "any");
+	# opa-fastfabric was split into opa-commands-cn5k6k and opa-commands-opa100;
+	# both must be present for a complete installation.
+	return (rpm_is_installed("opa-commands-cn5k6k", "any") &&
+			rpm_is_installed("opa-commands-opa100", "any"));
 }
 
 # only called if installed_fastfabric is true
 sub installed_version_fastfabric
 {
-	my $version = rpm_query_version_release_pkg("opa-fastfabric");
+	# Both packages are versioned together; query cn5k6k as the primary.
+	my $version = rpm_query_version_release_pkg("opa-commands-cn5k6k");
 	return dot_version("$version");
 }
 
@@ -70,7 +78,7 @@ sub installed_version_fastfabric
 sub media_version_fastfabric
 {
 	my $srcdir=$ComponentInfo{'fastfabric'}{'SrcDir'};
-	my $rpmfile = rpm_resolve("$srcdir/RPMS/*/opa-fastfabric", "any");
+	my $rpmfile = rpm_resolve("$srcdir/RPMS/*/opa-commands-cn5k6k", "any");
 	my $version= rpm_query_version_release("$rpmfile");
 	# assume media properly built with matching versions for all rpms
 	return dot_version("$version");

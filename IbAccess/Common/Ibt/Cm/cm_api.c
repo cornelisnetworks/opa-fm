@@ -1,6 +1,7 @@
 /* BEGIN_ICS_COPYRIGHT4 ****************************************
 
 Copyright (c) 2015, Intel Corporation
+Copyright (c) 2021-2026, Cornelis Networks
 
 Redistribution and use in source and binary forms, with or without
 modification, are permitted provided that the following conditions are met:
@@ -10,7 +11,7 @@ modification, are permitted provided that the following conditions are met:
     * Redistributions in binary form must reproduce the above copyright
       notice, this list of conditions and the following disclaimer in the
      documentation and/or other materials provided with the distribution.
-    * Neither the name of Intel Corporation nor the names of its contributors
+    * Neither the name of Cornelis Networks nor the names of its contributors
       may be used to endorse or promote products derived from this software
       without specific prior written permission.
 
@@ -312,7 +313,7 @@ CmDestroy(
 
 	_DBG_ENTER_LVL(_DBG_LVL_FUNC_TRACE, CmDestroy);
 
-	// If there are oustanding callbacks, wait till those callbacks return
+	// If there are outstanding callbacks, wait till those callbacks return
 	if (AtomicRead(&gCM->TotalCallbackRefCnt))
 	{
 		_DBG_WARNING(("<cm 0x%p> *** There are still outstanding callbacks in the queue <ref cnt %d> ***\n", _DBG_PTR(gCM), AtomicRead(&gCM->TotalCallbackRefCnt)));
@@ -941,7 +942,7 @@ iba_cm_destroy_cep(IB_HANDLE hCEP)
 	case CMS_DREQ_SENT:
 	case CMS_TIMEWAIT:
 		//
-		// We cant destroy the object until timewait expires.
+		// We can't destroy the object until timewait expires.
 		//
 		_DBG_INFO(("<cep 0x%p> *** CEP object marked for destruction *** <lcid 0x%x rcid 0x%x %s>.\n", 
 					_DBG_PTR(pCEP), pCEP->LocalCommID, pCEP->RemoteCommID,
@@ -1288,7 +1289,7 @@ FSTATUS iba_cm_prepare_request(
 	Info->Request.PathInfo.bSubnetLocal = ! IsGlobalRoute(Path);
 	Info->Request.PathInfo.Path = *Path;
 	if (AltPath && AltPath->SLID) {
-		// we could let the Alt Path verify be defered to the iba_cm_connect
+		// we could let the Alt Path verify be deferred to the iba_cm_connect
 		// however its better to check it now so the client can
 		// consider different path choices
 		Status = iba_find_ca_gid2(&AltPath->SGID, Info->Request.CEPInfo.CaGUID,
@@ -2098,8 +2099,8 @@ FSTATUS iba_cm_prepare_rts(
 	}
 	// If allowed for Active these states are ok, probably wouldn't want to
 	// allow CMS_LAP_SENT, CMS_MRA_LAP_RCVD
-	// uncomment REP tests below to allow the RTS transtion anytime after
-	// sending the REP, however it is prefered to not move to RTS until
+	// uncomment REP tests below to allow the RTS transition anytime after
+	// sending the REP, however it is preferred to not move to RTS until
 	// the RTU is received
 	if (pCEP->State != CMS_ESTABLISHED && pCEP->State != CMS_LAP_RCVD
 		&& pCEP->State != CMS_MRA_LAP_SENT
@@ -3005,7 +3006,7 @@ void CopyCepPathToPathInfo(OUT CM_CEP_PATHINFO *pPathInfo,
 // compare Path information from a LoadAltPath to the given
 // CEP Path (can be pCEP->PrimaryPath or pCEP->AlternatePath)
 // Context of path assumes Local is Source
-// we focus on parameters which truely indicate a different path
+// we focus on parameters which truly indicate a different path
 // returns 0 on match, 1 on no match
 int CompareCepPathToPathInfo(IN const CM_CEP_PATH *pCepPath,
 				IN const CM_CEP_PATHINFO *pPathInfo)
@@ -3233,7 +3234,7 @@ uint32 GenerateStartPSN()
 // CepLocalEndPointCompare - is used to insert cep entries into the LocalEndPointMap and
 // is the primary key_compare function for the LocalEndPointMap
 //
-// Coallating order is:
+// Collating order is:
 // Local QPN
 // Local EECN
 // Local CaGUID
@@ -3308,7 +3309,7 @@ CepAddrLocalEndPointCompare(uint64 key1, uint64 key2)
 // CepRemoteEndPointCompare - is used to insert cep entries into the RemoteEndPointMap and
 // is the primary key_compare function for the RemoteEndPointMap
 //
-// Coallating order is:
+// Collating order is:
 // Remote QPN
 // Remote EECN
 // Remote CaGUID

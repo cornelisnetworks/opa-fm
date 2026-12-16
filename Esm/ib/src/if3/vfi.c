@@ -1,6 +1,7 @@
 /* BEGIN_ICS_COPYRIGHT2 ****************************************
 
 Copyright (c) 2015-2020, Intel Corporation
+Copyright (c) 2021-2026, Cornelis Networks
 
 Redistribution and use in source and binary forms, with or without
 modification, are permitted provided that the following conditions are met:
@@ -10,7 +11,7 @@ modification, are permitted provided that the following conditions are met:
     * Redistributions in binary form must reproduce the above copyright
       notice, this list of conditions and the following disclaimer in the
       documentation and/or other materials provided with the distribution.
-    * Neither the name of Intel Corporation nor the names of its contributors
+    * Neither the name of Cornelis Networks nor the names of its contributors
       may be used to endorse or promote products derived from this software
       without specific prior written permission.
 
@@ -113,7 +114,7 @@ vfi_GetPortGuid(ManagerInfo_t * fp, uint32_t gididx)
         return VSTATUS_ILLPARM;
     }
     
-    // initialize the commom mad header fields of the SA MAD
+    // initialize the common mad header fields of the SA MAD
     memset((void *)(&mad), 0, sizeof(mad)); 
     
     MAD_SET_METHOD_TYPE(&mad, SUBN_ADM_GET); 
@@ -195,7 +196,7 @@ vfi_MngrDelService(ManagerInfo_t * mi, VFI_SERVICE_RECORD * service, uint32_t ma
     // initialize SA MAD header fields    
     SA_MAD_SET_HEADER(&mad, SM_KEY, mask); 
     
-    // initialize the commom mad header fields of the SA MAD
+    // initialize the common mad header fields of the SA MAD
     MAD_SET_METHOD_TYPE(&mad, SUBN_ADM_DELETE); 
     MAD_SET_VERSION_INFO(&mad, IB_BASE_VERSION, MCLASS_SUBN_ADM, IB_SUBN_ADM_CLASS_VERSION); 
     MAD_SET_ATTRIB_ID(&mad, SA_ATTRIB_SERVICE_RECORD); 
@@ -325,7 +326,7 @@ vfi_MngrQueryService(ManagerInfo_t * mi, VFI_SERVICE_RECORD * service,
     // initialize SA MAD header fields    
     SA_MAD_SET_HEADER(&mad, SM_KEY, mask); 
     
-    // initialize the commom mad header fields of the SA MAD
+    // initialize the common mad header fields of the SA MAD
     MAD_SET_METHOD_TYPE(&mad, SUBN_ADM_GETTABLE); 
     MAD_SET_VERSION_INFO(&mad, IB_BASE_VERSION, MCLASS_SUBN_ADM, IB_SUBN_ADM_CLASS_VERSION); 
     MAD_SET_ATTRIB_ID(&mad, SA_ATTRIB_SERVICE_RECORD); 
@@ -405,7 +406,7 @@ vfi_MngrQuerySrvPath(ManagerInfo_t * mi,
     // the SA
     pathRecordp->NumbPath = *count; 
     
-    // initialize the commom mad header fields of the SA MAD
+    // initialize the common mad header fields of the SA MAD
     MAD_SET_METHOD_TYPE(&mad, SUBN_ADM_GETTABLE); 
     MAD_SET_VERSION_INFO(&mad, IB_BASE_VERSION, MCLASS_SUBN_ADM, IB_SUBN_ADM_CLASS_VERSION); 
     MAD_SET_ATTRIB_ID(&mad, SA_ATTRIB_PATH_RECORD); 
@@ -506,7 +507,7 @@ vfi_mngr_register(IBhandle_t fd, uint8_t mclass, int gididx,
         return status;
     }
     
-    // verify access to the SA by querying the the Port GUID of the SA
+    // verify access to the SA by querying the Port GUID of the SA
     status = vfi_GetPortGuid(mi, gididx);
     if (status != VSTATUS_OK) {
         IB_EXIT(__func__, status);
@@ -568,7 +569,7 @@ vfi_mngr_register(IBhandle_t fd, uint8_t mclass, int gididx,
     // initialize SA MAD header fields    
     SA_MAD_SET_HEADER(&mad, SM_KEY, mask); 
     
-    // initialize the commom mad header fields of the SA MAD
+    // initialize the common mad header fields of the SA MAD
     MAD_SET_METHOD_TYPE(&mad, SUBN_ADM_SET); 
     MAD_SET_VERSION_INFO(&mad, IB_BASE_VERSION, MCLASS_SUBN_ADM, IB_SUBN_ADM_CLASS_VERSION); 
     MAD_SET_ATTRIB_ID(&mad, SA_ATTRIB_SERVICE_RECORD); 

@@ -1,6 +1,7 @@
 /* BEGIN_ICS_COPYRIGHT5 ****************************************
 
 Copyright (c) 2015-2020, Intel Corporation
+Copyright (c) 2021-2026, Cornelis Networks
 
 Redistribution and use in source and binary forms, with or without
 modification, are permitted provided that the following conditions are met:
@@ -10,7 +11,7 @@ modification, are permitted provided that the following conditions are met:
     * Redistributions in binary form must reproduce the above copyright
       notice, this list of conditions and the following disclaimer in the
       documentation and/or other materials provided with the distribution.
-    * Neither the name of Intel Corporation nor the names of its contributors
+    * Neither the name of Cornelis Networks nor the names of its contributors
       may be used to endorse or promote products derived from this software
       without specific prior written permission.
 
@@ -308,7 +309,7 @@ impl_vs_thread_name (Threadname_t *name)
               (uint32_t) 0U);
 
     /*
-    ** Remember parms validated by API.
+    ** Remember params validated by API.
     ** Return the thread ID
     */
     //*name = (Threadname_t) (int64_t) getpid();
@@ -359,7 +360,7 @@ impl_vs_thread_groupname (Threadname_t name, Threadname_t *grpname)
               (uint32_t) 0U);
 
     /*
-    ** Remember parms validated by API.
+    ** Remember params validated by API.
     ** Return the process pid
     */
     *grpname = (Threadname_t) (int64_t) getpid();
@@ -446,7 +447,7 @@ impl_vs_thread_kill (Thread_t *handle)
               (uint32_t) 0U);
 
     /*
-    ** Remember parms validated by API.
+    ** Remember params validated by API.
     */
 
     /*
@@ -539,7 +540,7 @@ impl_vs_thread_sleep (uint64_t sleep_time)
     IB_ENTER (function, sleep_time, 0U,  0U, 0U);
 
     /*
-    ** Remember parms validated by API.
+    ** Remember params validated by API.
     */
     ts.tv_sec       = (time_t) (sleep_time / 1000000ULL);
     micro_seconds   = (long) (sleep_time % 1000000ULL);

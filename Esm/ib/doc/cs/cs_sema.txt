@@ -42,7 +42,7 @@ Copyright (c) 2002, VIEO Inc.  All rights reserved.
     threads waiting on the semaphore object will be woken and returned
     a status of VSTATUS_NXIO.
 
-    If the sempahore is successfully deleted, VSTATUS_OK is returned.
+    If the semaphore is successfully deleted, VSTATUS_OK is returned.
     Otherwise an error describing the condition is returned.
 
 3.  Use Case: cs:cs_vsema:1

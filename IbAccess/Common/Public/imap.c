@@ -1,6 +1,7 @@
 /* BEGIN_ICS_COPYRIGHT6 ****************************************
 
 Copyright (c) 2015, Intel Corporation
+Copyright (c) 2021-2026, Cornelis Networks
 
 Redistribution and use in source and binary forms, with or without
 modification, are permitted provided that the following conditions are met:
@@ -10,7 +11,7 @@ modification, are permitted provided that the following conditions are met:
     * Redistributions in binary form must reproduce the above copyright
       notice, this list of conditions and the following disclaimer in the
      documentation and/or other materials provided with the distribution.
-    * Neither the name of Intel Corporation nor the names of its contributors
+    * Neither the name of Cornelis Networks nor the names of its contributors
       may be used to endorse or promote products derived from this software
       without specific prior written permission.
 
@@ -279,7 +280,7 @@ MapDestroy(
 // Inputs:
 //  pItem	- pointer to a MAP_ITEM.
 //  Key		- key value associated with this MAP_ITEM.
-//  pObj	- user object associated with theis MAP_ITEM.
+//  pObj	- user object associated with this MAP_ITEM.
 //
 // Outputs:
 //  None
@@ -636,7 +637,7 @@ MapItorBalance(
 //  Balances the tree at the node pointed to by the iterator.
 //  This algorithm recursively calls MapItorWalkBackAndBalance.
 //  This function should be used for unbalanced nodes with
-//  more children than can be accomodated with the simple rotation
+//  more children than can be accommodated with the simple rotation
 //  primitives.
 //  This internal function should not be called by users of MAP_RES.
 //
@@ -1168,8 +1169,8 @@ MapRemove(
 		//
 		// This item is not a leaf.
 		// Use the DeleteToggle to decide from which side
-		// we'll take the substitude node to replace the deleted node.
-		// I'm speculating that toggling is more effecient that an
+		// we'll take the substitute node to replace the deleted node.
+		// I'm speculating that toggling is more efficient that an
 		// exhaustive analysis to determine which side is the best
 		// choice from which to take the substitute leaf.  By choosing
 		// arbitrarily, we have a better than 50% chance of being right,
@@ -1887,7 +1888,7 @@ FSTATUS MapDebugCheckDepth( IN const MAP_RES * const pMap )
 // MapConsoleDump
 //
 // Description:
-//  Prints a simple map the the current tree
+//  Prints a simple map the current tree
 //
 // Inputs:
 //  pMap		- pointer to a MAP_RES object
@@ -1912,7 +1913,7 @@ void MapConsoleDump( IN const MAP_RES* const pMap )
 // MapConsoleDumpSubtree
 //
 // Description:
-//  Prints a simple map the the current tree
+//  Prints a simple map the current tree
 //
 // Inputs:
 //  pMap		- pointer to a MAP_RES object
