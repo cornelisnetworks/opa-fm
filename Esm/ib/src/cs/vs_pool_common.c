@@ -1,6 +1,7 @@
 /* BEGIN_ICS_COPYRIGHT5 ****************************************
 
 Copyright (c) 2015-2020, Intel Corporation
+Copyright (c) 2021-2026, Cornelis Networks
 
 Redistribution and use in source and binary forms, with or without
 modification, are permitted provided that the following conditions are met:
@@ -10,7 +11,7 @@ modification, are permitted provided that the following conditions are met:
     * Redistributions in binary form must reproduce the above copyright
       notice, this list of conditions and the following disclaimer in the
       documentation and/or other materials provided with the distribution.
-    * Neither the name of Intel Corporation nor the names of its contributors
+    * Neither the name of Cornelis Networks nor the names of its contributors
       may be used to endorse or promote products derived from this software
       without specific prior written permission.
 
@@ -71,7 +72,7 @@ extern Status_t vs_implpool_size (Pool_t *, uint64_t *);
 *
 * DESCRIPTION
 *    Does fundamental common validation for vs_pool_create
-*    parameters and invokes environment specific implmentation.
+*    parameters and invokes environment specific implementation.
 *
 * INPUTS
 *
@@ -228,7 +229,7 @@ vs_pool_create (Pool_t * handle, uint32_t options,
 *
 * DESCRIPTION
 *    Does fundamental common validation for vs_pool_delete
-*    parameters and invokes environment specific implmentation.
+*    parameters and invokes environment specific implementation.
 *
 * INPUTS
 *
@@ -302,7 +303,7 @@ vs_pool_delete (Pool_t * handle)
 *
 * DESCRIPTION
 *    Does fundamental common validation for vs_pool_alloc
-*    parameters and invokes environment specific implmentation.
+*    parameters and invokes environment specific implementation.
 *
 * INPUTS
 *
@@ -378,7 +379,7 @@ vs_pool_alloc (Pool_t * handle, size_t length, void **loc)
 *
 * DESCRIPTION
 *    Does fundamental common validation for vs_pool_free
-*    parameters and invokes environment specific implmentation.
+*    parameters and invokes environment specific implementation.
 *
 * INPUTS
 *
@@ -447,7 +448,7 @@ vs_pool_free (Pool_t * handle, void *loc)
 *
 * DESCRIPTION
 *    Does fundamental common validation for vs_pool_size
-*    parameters and invokes environment specific implmentation.
+*    parameters and invokes environment specific implementation.
 *
 * INPUTS
 *

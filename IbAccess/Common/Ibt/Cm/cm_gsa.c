@@ -1,6 +1,7 @@
 /* BEGIN_ICS_COPYRIGHT4 ****************************************
 
 Copyright (c) 2015, Intel Corporation
+Copyright (c) 2021-2026, Cornelis Networks
 
 Redistribution and use in source and binary forms, with or without
 modification, are permitted provided that the following conditions are met:
@@ -10,7 +11,7 @@ modification, are permitted provided that the following conditions are met:
     * Redistributions in binary form must reproduce the above copyright
       notice, this list of conditions and the following disclaimer in the
      documentation and/or other materials provided with the distribution.
-    * Neither the name of Intel Corporation nor the names of its contributors
+    * Neither the name of Cornelis Networks nor the names of its contributors
       may be used to endorse or promote products derived from this software
       without specific prior written permission.
 
@@ -1394,7 +1395,7 @@ ProcessReqPeer(
 	}
 
 	// for a local loopback connection we must ensure consistent
-	// interpretation of the the roles and consistent association
+	// interpretation of the roles and consistent association
 	// of the end points, so we set the Remote EndPoint for both CEPs
 	if (pCEPReq != NULL)
 	{
@@ -4272,7 +4273,7 @@ CmDoneCallback(CM_CEP_OBJECT*	pCEP)
 }
 
 // Make sure pCEP->pDgrmElement is available to retain a new message
-// If its still busy (send in progress), we release the Dgrm (Send completion
+// If it's still busy (send in progress), we release the Dgrm (Send completion
 // will free it) and get a new Dgrm for the CEP
 // We do a GsiDgrmAddrCopy, however most callers of this
 // function will copy over that address, however a few callers require the
@@ -5148,7 +5149,7 @@ SetNotification(CM_CEP_OBJECT* pCEP, uint32 EventType)
 // CepSidrReqAddrCompare - is used to search the ListenMap as part of
 // processing an inbound SIDR_REQ
 //
-// To provide the maximum flexibilty, the key for a CEP bound address is
+// To provide the maximum flexibility, the key for a CEP bound address is
 // sophisticated and allows wildcarded/optional fields.  This allows
 // a listener to simply bind for all traffic of a given SID or to refine the
 // scope by binding for traffic to/from specific addresses, or specific
@@ -5162,13 +5163,13 @@ SetNotification(CM_CEP_OBJECT* pCEP, uint32 EventType)
 // In addition for Peer connects, each connect must have a unique
 // QPN/EECN/CaGUID.
 //
-// Comparision allows for wildcarding in all but SID
+// Comparison allows for wildcarding in all but SID
 // A value of 0 is a wildcard.  See ib_helper.h:WildcardGidCompare for
-// the rules of GID comparision, which are more involved due to multiple Gid
+// the rules of GID comparison, which are more involved due to multiple Gid
 // formats
 //
 //                                          Field is Used by models as follows:
-// Coallating order is:                  Listen     Peer Connect   Sidr Register
+// Collating order is:                  Listen     Peer Connect   Sidr Register
 // SID                                     Y             Y              Y
 // local GID                             option          Y         future option
 // local LID                             option          Y         future option

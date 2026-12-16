@@ -1,6 +1,7 @@
 /* BEGIN_ICS_COPYRIGHT5 ****************************************
 
 Copyright (c) 2015-2020, Intel Corporation
+Copyright (c) 2021-2026, Cornelis Networks
 
 Redistribution and use in source and binary forms, with or without
 modification, are permitted provided that the following conditions are met:
@@ -10,7 +11,7 @@ modification, are permitted provided that the following conditions are met:
     * Redistributions in binary form must reproduce the above copyright
       notice, this list of conditions and the following disclaimer in the
       documentation and/or other materials provided with the distribution.
-    * Neither the name of Intel Corporation nor the names of its contributors
+    * Neither the name of Cornelis Networks nor the names of its contributors
       may be used to endorse or promote products derived from this software
       without specific prior written permission.
 
@@ -261,7 +262,7 @@ void pm_parse_xml_config(void) {
 #endif
 
 #ifndef __VXWORKS__
-	// for debugging XML do not deamonize
+	// for debugging XML do not daemonize
 	if (xml_trace)
 		pm_nodaemon = 1;
 #endif
@@ -825,7 +826,7 @@ pm_main()
               } else {
                   isRegistered=1;
                   (void)vs_time_get(&timenow);
-                  /* setup time to renew registeration */
+                  /* setup time to renew registration */
                   endtime = timenow + (pm_interval*1000000);
               }
           }
@@ -912,6 +913,7 @@ pm_main()
 			case STL_PA_ATTRID_GET_VF_PORT_CTRS:
 			case STL_PA_ATTRID_CLR_VF_PORT_CTRS:
 			case STL_PA_ATTRID_GET_VF_FOCUS_PORTS:
+			case STL_PA_ATTRID_GET_PORT_CTRS_G2:
 			case STL_PA_ATTRID_GET_FOCUS_PORTS_MULTISELECT:
 			case STL_PA_ATTRID_GET_GRP_NODE_INFO:
 			case STL_PA_ATTRID_GET_GRP_LINK_INFO:

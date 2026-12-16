@@ -1,6 +1,7 @@
 /* BEGIN_ICS_COPYRIGHT7 ****************************************
 
 Copyright (c) 2015, Intel Corporation
+Copyright (c) 2021-2026, Cornelis Networks
 
 Redistribution and use in source and binary forms, with or without
 modification, are permitted provided that the following conditions are met:
@@ -10,7 +11,7 @@ modification, are permitted provided that the following conditions are met:
     * Redistributions in binary form must reproduce the above copyright
       notice, this list of conditions and the following disclaimer in the
       documentation and/or other materials provided with the distribution.
-    * Neither the name of Intel Corporation nor the names of its contributors
+    * Neither the name of Cornelis Networks nor the names of its contributors
       may be used to endorse or promote products derived from this software
       without specific prior written permission.
 
@@ -277,7 +278,7 @@ sm_jm_free_job(JmEntry_t *job)
 // TOPOLOGY DATA COLLECTION
 //
 
-// outCount wil be set to the number of ports actually found and valid in the
+// outCount will be set to the number of ports actually found and valid in the
 // topology
 //
 Status_t
@@ -381,7 +382,7 @@ sm_jm_get_cost
 	uint16_t *cost;
 	int len;
 	int pos = 0;
-	uint16_t js1, js2; // job switch indicies
+	uint16_t js1, js2; // job switch indices
 	uint16_t ts1, ts2; // topology switch indices
 
 	// don't allocate for the case of 1 switch

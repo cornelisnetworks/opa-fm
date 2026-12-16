@@ -1,6 +1,7 @@
 /* BEGIN_ICS_COPYRIGHT5 ****************************************
 
 Copyright (c) 2015-2020, Intel Corporation
+Copyright (c) 2021-2026, Cornelis Networks
 
 Redistribution and use in source and binary forms, with or without
 modification, are permitted provided that the following conditions are met:
@@ -10,7 +11,7 @@ modification, are permitted provided that the following conditions are met:
     * Redistributions in binary form must reproduce the above copyright
       notice, this list of conditions and the following disclaimer in the
       documentation and/or other materials provided with the distribution.
-    * Neither the name of Intel Corporation nor the names of its contributors
+    * Neither the name of Cornelis Networks nor the names of its contributors
       may be used to endorse or promote products derived from this software
       without specific prior written permission.
 
@@ -262,6 +263,23 @@ sa_McMemberRecord(Mai_t *maip, sa_cntxt_t* sa_cntxt ) {
 }
 
 //
+/*
+ * Per-LID rate-limit table for the NodeInfo return-path probe.
+ * At most one probe per destination LID per sweep (keyed on topology_passcount).
+ * Prevents a storm of failing joins from piling up multi-hundred-ms blocks on
+ * the SA request thread.
+ *
+ * s_probe_lids_reset_pass records the topology_passcount the table was last
+ * cleared for.  The table is reset (count set back to 0) the first time it
+ * is consulted in a new sweep, so stale entries from prior sweeps never
+ * permanently consume slots and a full table always drains a sweep later.
+ */
+#define SA_MC_PROBE_MAX_LIDS  32
+typedef struct { STL_LID lid; uint32_t last_pass; } SaMcProbeLid_t;
+static SaMcProbeLid_t s_probe_lids[SA_MC_PROBE_MAX_LIDS];
+static uint32_t       s_probe_lids_count      = 0;
+static uint32_t       s_probe_lids_reset_pass = 0;
+
 // Adds a node to a Multicast Group, creating the group if necessary.
 // Note:
 // 1. The primary use of this function is to process incoming MADs but it is
@@ -288,12 +306,14 @@ sa_McMemberRecord_Set(Topology_t *topop, Mai_t *maip, uint32_t *records)
 	// req_nodeName is name of node which requested the change
 	// in typical case, portp == req_portp
 	Port_t			*portp, *mcmPortp;
-	Port_t			*req_portp, *neighbor_portp;
+	Port_t			*req_portp = NULL, *neighbor_portp;
+	VPort_t			*reqVp = NULL;
+	VPort_t			*joinVp = NULL;
 	char *			req_nodeName			= "Unknown Node";
 	STL_SA_MAD			samad;
 	Status_t		status				= VSTATUS_OK;
 	Node_t			*req_nodep;
-	McGroup_t		*mcGroup;
+	McGroup_t		*mcGroup = NULL;
 	McMember_t		*mcMember;
 	STL_MCMEMBER_RECORD	mcMemberRecord = {{{{0}}}};
 	STL_MCMEMBER_RECORD	*mcmp;
@@ -398,7 +418,8 @@ sa_McMemberRecord_Set(Topology_t *topop, Mai_t *maip, uint32_t *records)
 //
 //	Find the requestors port.
 //
-	if ((req_portp = sm_find_active_port_lid(topop, maip->addrInfo.slid)) == NULL) {
+	/* IBTA A18.5.2.5: requester SLID may identify a VPort endpoint. */
+	if ((req_portp = sm_find_port_lid_ex(topop, maip->addrInfo.slid, 1, &reqVp)) == NULL) {
 		//maip->base.status = activateInProgress ? MAD_STATUS_BUSY : MAD_STATUS_SA_REQ_INVALID;
         maip->base.status = activateInProgress ? 0x0700 : MAD_STATUS_SA_REQ_INVALID;
         if (saDebugPerf) {
@@ -416,7 +437,10 @@ sa_McMemberRecord_Set(Topology_t *topop, Mai_t *maip, uint32_t *records)
 
 	if (updatedVirtualFabrics) {
 		// Found req port, set rereg and exit
-		req_portp->poportp->registration.reregisterPending = 1;
+		if (reqVp)
+			sm_vport_reregister_pending_set(reqVp, 1);
+		else
+			req_portp->poportp->registration.reregisterPending = 1;
 		maip->base.status = MAD_STATUS_SA_REQ_DENIED;
 		if (saDebugPerf) {
 			IB_LOG_INFINI_INFO_FMT(__func__,
@@ -428,12 +452,14 @@ sa_McMemberRecord_Set(Topology_t *topop, Mai_t *maip, uint32_t *records)
 		goto done;
 	}
 
-	smCsmFormatNodeId(&csmReqNode, (uint8_t*)req_nodeName, req_portp->index, req_nodep->nodeInfo.NodeGUID);
+	smCsmFormatNodeId(&csmReqNode, (uint8_t*)req_nodeName, req_portp->index, sm_GetLogPortName(req_portp),
+		req_nodep->nodeInfo.NodeGUID);
 
 	if (  ((neighbor_portp = sm_find_port(topop, req_portp->nodeno, req_portp->portno)) != NULL)
 	   && sm_valid_port(neighbor_portp)) {
-		smCsmFormatNodeId(&csmConnectedNode, (uint8_t*)sm_nodeDescString(neighbor_portp->portData->nodePtr),     
-		                  neighbor_portp->index, (neighbor_portp->portData->nodePtr)->nodeInfo.NodeGUID);                
+		smCsmFormatNodeId(&csmConnectedNode, (uint8_t*)sm_nodeDescString(neighbor_portp->portData->nodePtr),
+		                  neighbor_portp->index, sm_GetLogPortName(neighbor_portp),
+		                  (neighbor_portp->portData->nodePtr)->nodeInfo.NodeGUID);
 		csmNeighborp = &csmConnectedNode;
 	}
 
@@ -443,26 +469,27 @@ sa_McMemberRecord_Set(Topology_t *topop, Mai_t *maip, uint32_t *records)
 	if (guid == 0x0ull) {
 		maip->base.status = MAD_STATUS_SA_REQ_INVALID_GID;
 		IB_LOG_ERROR_FMT( "sa_McMemberRecord_Set", "Port GID in request ("FMT_GID") from "
-			   "%s Port %d, PortGUID "FMT_U64", LID 0x%.8X has a NULL GUID, returning status 0x%.4X",
-			   prefix, guid, req_nodeName, req_portp->index, req_portp->portData->guid, maip->addrInfo.slid, maip->base.status);
+			   "%s Port %d"FMT_PN", PortGUID "FMT_U64", LID 0x%.8X has a NULL GUID, returning status 0x%.4X",
+			   prefix, guid, req_nodeName, req_portp->index, sm_GetLogPortName(req_portp), req_portp->portData->guid, maip->addrInfo.slid, maip->base.status);
 		goto done;
 	}
 
 	if (prefix != sm_config.subnet_prefix) {
 		maip->base.status = MAD_STATUS_SA_REQ_INVALID_GID;
 		IB_LOG_ERROR_FMT( "sa_McMemberRecord_Set", "Port GID in request ("FMT_GID") from "
-			   "%s Port %d, PortGUID "FMT_U64", LID 0x%.8X has an invalid prefix, returning status 0x%.4X",
-			   prefix, guid, req_nodeName, req_portp->index, req_portp->portData->guid, maip->addrInfo.slid, maip->base.status);
+			   "%s Port %d"FMT_PN", PortGUID "FMT_U64", LID 0x%.8X has an invalid prefix, returning status 0x%.4X",
+			   prefix, guid, req_nodeName, req_portp->index, sm_GetLogPortName(req_portp), req_portp->portData->guid, maip->addrInfo.slid, maip->base.status);
 		goto done;
 	}
 
-	if ((portp = sm_find_active_port_guid(topop, guid)) == NULL) {
+	/* IBTA A18.5.2.5: PortGID may identify a VPort endpoint. */
+	if ((portp = sm_find_port_guid_ex(topop, guid, 1, &joinVp)) == NULL) {
 		maip->base.status = activateInProgress ? MAD_STATUS_BUSY : MAD_STATUS_SA_REQ_INVALID;
 		IB_LOG_INFINI_INFO_FMT( "sa_McMemberRecord_Set", 
-               "Port GID in request ("FMT_GID") from %s Port %d, PortGUID "FMT_U64", "
+               "Port GID in request ("FMT_GID") from %s Port %d"FMT_PN", PortGUID "FMT_U64", "
 			   "LID 0x%.8X, for group "FMT_GID" can't be found or not active in current topology, "
 			   "returning status 0x%.4X",
-			   prefix, guid, req_nodeName, req_portp->index, req_portp->portData->guid, maip->addrInfo.slid, mGid[0], mGid[1], maip->base.status);
+			   prefix, guid, req_nodeName, req_portp->index, sm_GetLogPortName(req_portp), req_portp->portData->guid, maip->addrInfo.slid, mGid[0], mGid[1], maip->base.status);
 		goto done;
 	}
 
@@ -478,7 +505,11 @@ sa_McMemberRecord_Set(Topology_t *topop, Mai_t *maip, uint32_t *records)
 
 	tempMask = samad.header.mask & STL_MCMEMBER_COMPONENTMASK_OK_MTU;
 
-	smGetVfMaxMtu(portp, req_portp, mcmp, &vfMaxMtu, &vfMaxRate);
+	smGetVfMaxMtu(portp,
+		joinVp,
+		req_portp,
+		reqVp,
+		mcmp, &vfMaxMtu, &vfMaxRate);
 
 	if (sm_mc_config.disable_mcast_check == McGroupBehaviorRelaxed) {
 		maxMtu = portp->portData->maxVlMtu;
@@ -514,8 +545,8 @@ sa_McMemberRecord_Set(Topology_t *topop, Mai_t *maip, uint32_t *records)
 			default:
 				maip->base.status = MAD_STATUS_SA_REQ_INVALID;
 				IB_LOG_ERROR_FMT( "sa_McMemberRecord_Set", "Bad MTU selector of %d for request from "
-					   "%s Port %d, PortGUID "FMT_U64", LID 0x%.8X, returning status 0x%.4X",
-					   mcmp->MtuSelector, req_nodeName, req_portp->index, req_portp->portData->guid, maip->addrInfo.slid, maip->base.status);
+					   "%s Port %d"FMT_PN", PortGUID "FMT_U64", LID 0x%.8X, returning status 0x%.4X",
+					   mcmp->MtuSelector, req_nodeName, req_portp->index, sm_GetLogPortName(req_portp), req_portp->portData->guid, maip->addrInfo.slid, maip->base.status);
 				goto done;
 				
 		}
@@ -526,18 +557,18 @@ sa_McMemberRecord_Set(Topology_t *topop, Mai_t *maip, uint32_t *records)
 			maip->base.status = MAD_STATUS_SA_REQ_INVALID;
 			smCsmLogMessage(CSM_SEV_NOTICE, CSM_COND_OTHER_ERROR, &csmReqNode, csmNeighborp,
 				"MTU selector of %d with MTU of %s does not work with realizable MTU of %s for "
-				"request from %s Port %d, PortGUID "FMT_U64", LID 0x%.8X, returning status 0x%.4X",
+				"request from %s Port %d"FMT_PN", PortGUID "FMT_U64", LID 0x%.8X, returning status 0x%.4X",
 				mcmp->MtuSelector, IbMTUToText(mcmp->Mtu), IbMTUToText(maxMtu), req_nodeName,
-				req_portp->index, req_portp->portData->guid, maip->addrInfo.slid, maip->base.status);
+				req_portp->index, sm_GetLogPortName(req_portp), req_portp->portData->guid, maip->addrInfo.slid, maip->base.status);
 			goto done;
 		}
 	} else if (tempMask != 0) { /* Only one of the two bits set, only max allowed */
 		if (tempMask != STL_MCMEMBER_COMPONENTMASK_MTU_SEL || mcmp->MtuSelector != IB_SELECTOR_MAX) {
 			maip->base.status = MAD_STATUS_SA_REQ_INSUFFICIENT_COMPONENTS;
 			IB_LOG_ERROR_FMT( "sa_McMemberRecord_Set", "Only one of MTU selector (%d) and MTU "
-				   "value (%d) set in component mask "FMT_U64" in request from %s Port %d, PortGUID "FMT_U64", LID 0x%.8X, "
+				   "value (%d) set in component mask "FMT_U64" in request from %s Port %d"FMT_PN", PortGUID "FMT_U64", LID 0x%.8X, "
 				   "returning status 0x%.4X",
-				   mcmp->MtuSelector, mcmp->Mtu, samad.header.mask, req_nodeName, req_portp->index, req_portp->portData->guid,
+				   mcmp->MtuSelector, mcmp->Mtu, samad.header.mask, req_nodeName, req_portp->index, sm_GetLogPortName(req_portp), req_portp->portData->guid,
 				   maip->addrInfo.slid, maip->base.status);
 			goto done;
 		}
@@ -595,8 +626,8 @@ sa_McMemberRecord_Set(Topology_t *topop, Mai_t *maip, uint32_t *records)
 			default:
 				maip->base.status = MAD_STATUS_SA_REQ_INVALID;
 				IB_LOG_ERROR_FMT( "sa_McMemberRecord_Set", "Bad rate selector of %d for request from "
-					   "%s Port %d, PortGUID "FMT_U64", LID 0x%.8X, returning status 0x%.4X",
-					   mcmp->RateSelector, req_nodeName, req_portp->index, req_portp->portData->guid, maip->addrInfo.slid, maip->base.status);
+					   "%s Port %d"FMT_PN", PortGUID "FMT_U64", LID 0x%.8X, returning status 0x%.4X",
+					   mcmp->RateSelector, req_nodeName, req_portp->index, sm_GetLogPortName(req_portp), req_portp->portData->guid, maip->addrInfo.slid, maip->base.status);
 				goto done;
 		}
 
@@ -604,19 +635,19 @@ sa_McMemberRecord_Set(Topology_t *topop, Mai_t *maip, uint32_t *records)
 			maip->base.status = MAD_STATUS_SA_REQ_INVALID;
 			smCsmLogMessage(CSM_SEV_NOTICE, CSM_COND_OTHER_ERROR, &csmReqNode, csmNeighborp,
 			                "Rate selector of %d with rate of %s does not work with realizable rate "
-			                "of %s for request from %s Port %d, PortGUID "FMT_U64", LID 0x%.8X, returning status 0x%.4X",
+			                "of %s for request from %s Port %d"FMT_PN", PortGUID "FMT_U64", LID 0x%.8X, returning status 0x%.4X",
 			                mcmp->RateSelector, StlStaticRateToText(mcmp->Rate), StlStaticRateToText(maxRate), (uint8_t*)req_nodeName,
-			                req_portp->index, req_portp->portData->guid, maip->addrInfo.slid, maip->base.status);
+			                req_portp->index, sm_GetLogPortName(req_portp), req_portp->portData->guid, maip->addrInfo.slid, maip->base.status);
 			goto done;
 		}
 	} else if (tempMask != 0) {
 		if (tempMask != STL_MCMEMBER_COMPONENTMASK_RATE_SEL || mcmp->RateSelector != IB_SELECTOR_MAX) {
 			maip->base.status = MAD_STATUS_SA_REQ_INSUFFICIENT_COMPONENTS;
 			IB_LOG_ERROR_FMT( "sa_McMemberRecord_Set", "Only one of rate selector (%d) and rate (%d) "
-				   "set in component mask "FMT_U64" in request from %s Port %d, PortGUID "FMT_U64", LID 0x%.8X, "
+				   "set in component mask "FMT_U64" in request from %s Port %d"FMT_PN", PortGUID "FMT_U64", LID 0x%.8X, "
 				   "returning status 0x%.4X",
 				   mcmp->RateSelector, mcmp->Rate, samad.header.mask, req_nodeName,
-				   req_portp->index, req_portp->portData->guid,
+				   req_portp->index, sm_GetLogPortName(req_portp), req_portp->portData->guid,
 				   maip->addrInfo.slid, maip->base.status);
 			goto done;
 		}
@@ -679,18 +710,18 @@ sa_McMemberRecord_Set(Topology_t *topop, Mai_t *maip, uint32_t *records)
 			default:
 				maip->base.status = MAD_STATUS_SA_REQ_INVALID;
 				IB_LOG_ERROR_FMT( "sa_McMemberRecord_Set", "Bad Life Selector of %d for request from "
-					   "%s Port %d, PortGUID "FMT_U64", LID 0x%.8X, returning status 0x%.4X",
+					   "%s Port %d"FMT_PN", PortGUID "FMT_U64", LID 0x%.8X, returning status 0x%.4X",
 					   mcmp->PktLifeTimeSelector, req_nodeName, req_portp->index,
-					   req_portp->portData->guid, maip->addrInfo.slid, maip->base.status);
+					   sm_GetLogPortName(req_portp), req_portp->portData->guid, maip->addrInfo.slid, maip->base.status);
 				goto done;
 		}
 	
 		// Do not allow lifetime less than system life time
 		if (life < saLife || life > DYNAMIC_PLT_MAX) {
 			IB_LOG_ERROR_FMT( "sa_McMemberRecord_Set", "Life selector of %d with life of %d does not "
-				   "work with port sa life of %d for request from %s Port %d, PortGUID "FMT_U64", LID 0x%.8X, "
+				   "work with port sa life of %d for request from %s Port %d"FMT_PN", PortGUID "FMT_U64", LID 0x%.8X, "
 				   "returning status 0x%.4X",
-				   mcmp->PktLifeTimeSelector, mcmp->PktLifeTime, saLife, req_nodeName, req_portp->index, req_portp->portData->guid,
+				   mcmp->PktLifeTimeSelector, mcmp->PktLifeTime, saLife, req_nodeName, req_portp->index, sm_GetLogPortName(req_portp), req_portp->portData->guid,
 				   maip->addrInfo.slid, maip->base.status);
 			goto done;
 		}
@@ -698,9 +729,9 @@ sa_McMemberRecord_Set(Topology_t *topop, Mai_t *maip, uint32_t *records)
 		if (tempMask != STL_MCMEMBER_COMPONENTMASK_LIFE_SEL || mcmp->PktLifeTimeSelector != IB_SELECTOR_MAX) {
 			maip->base.status = MAD_STATUS_SA_REQ_INSUFFICIENT_COMPONENTS;
 			IB_LOG_ERROR_FMT( "sa_McMemberRecord_Set", "Only one of life selector (%d) and life (%d) "
-				   "set in component mask "FMT_U64" in request from %s Port %d, PortGUID "FMT_U64", LID 0x%.8X, "
+				   "set in component mask "FMT_U64" in request from %s Port %d"FMT_PN", PortGUID "FMT_U64", LID 0x%.8X, "
 				   "returning status 0x%.4X",
-				   mcmp->PktLifeTimeSelector, mcmp->PktLifeTime, samad.header.mask, req_nodeName, req_portp->index, req_portp->portData->guid,
+				   mcmp->PktLifeTimeSelector, mcmp->PktLifeTime, samad.header.mask, req_nodeName, req_portp->index, sm_GetLogPortName(req_portp), req_portp->portData->guid,
 				   maip->addrInfo.slid, maip->base.status);
 			goto done;
 		}
@@ -718,8 +749,8 @@ sa_McMemberRecord_Set(Topology_t *topop, Mai_t *maip, uint32_t *records)
         if (PKEY_TYPE(mcmp->P_Key) != PKEY_TYPE_FULL) {
 			maip->base.status = MAD_STATUS_SA_REQ_INVALID;
 			IB_LOG_ERROR_FMT_VF( vfp, "sa_McMemberRecord_Set", "Bad (limited member) PKey of 0x%.4X for "
-			       "request from %s Port %d, PortGUID "FMT_U64", LID 0x%.8X, returning status 0x%.4X",
-				   mcmp->P_Key, req_nodeName, req_portp->index, req_portp->portData->guid, maip->addrInfo.slid, maip->base.status);
+			       "request from %s Port %d"FMT_PN", PortGUID "FMT_U64", LID 0x%.8X, returning status 0x%.4X",
+				   mcmp->P_Key, req_nodeName, req_portp->index, sm_GetLogPortName(req_portp), req_portp->portData->guid, maip->addrInfo.slid, maip->base.status);
 			goto done;
 		}
 	}
@@ -733,8 +764,8 @@ sa_McMemberRecord_Set(Topology_t *topop, Mai_t *maip, uint32_t *records)
 	if (STL_MCMRECORD_GETJOINSTATE(mcmp) == 0) {
 		maip->base.status = MAD_STATUS_SA_REQ_INVALID;
 		IB_LOG_ERROR_FMT_VF( vfp, "sa_McMemberRecord_Set", "Join state of 0 for request from "
-			   "%s Port %d, PortGUID "FMT_U64", LID 0x%.8X, returning status 0x%.4X",
-			   req_nodeName, req_portp->index, req_portp->portData->guid, maip->addrInfo.slid, maip->base.status);
+			   "%s Port %d"FMT_PN", PortGUID "FMT_U64", LID 0x%.8X, returning status 0x%.4X",
+			   req_nodeName, req_portp->index, sm_GetLogPortName(req_portp), req_portp->portData->guid, maip->addrInfo.slid, maip->base.status);
 		goto done;
 	}
 
@@ -756,33 +787,33 @@ sa_McMemberRecord_Set(Topology_t *topop, Mai_t *maip, uint32_t *records)
 			maip->base.status = MAD_STATUS_SA_REQ_INSUFFICIENT_COMPONENTS;
 			IB_LOG_ERROR_FMT_VF( vfp, __func__,
 				"Component mask of "FMT_U64" does not have bits required ("FMT_U64") to CREATE a new group "
-				"in request from %s Port %d, PortGUID "FMT_U64", LID 0x%.8X, returning status 0x%.4X",
+				"in request from %s Port %d"FMT_PN", PortGUID "FMT_U64", LID 0x%.8X, returning status 0x%.4X",
 				samad.header.mask, (uint64)(STL_MCMEMBER_COMPONENTMASK_OK_CREATE), req_nodeName, req_portp->index,
-				req_portp->portData->guid, maip->addrInfo.slid, maip->base.status);
+				sm_GetLogPortName(req_portp), req_portp->portData->guid, maip->addrInfo.slid, maip->base.status);
 			goto done;
 		}
 
 		if (!(IS_MCMEMBER_RECORD_JOIN_FULL_MEMBER(mcmp))) {
 			maip->base.status = MAD_STATUS_SA_REQ_INVALID;
 			IB_LOG_ERROR_FMT_VF( vfp, "sa_McMemberRecord_Set", "Join state of 0x%.2X not full member "
-				   "for NULL GID CREATE request from %s Port %d, PortGUID "FMT_U64", LID 0x%.8X, returning status 0x%.4X",
-				   STL_MCMRECORD_GETJOINSTATE(mcmp), req_nodeName, req_portp->index, req_portp->portData->guid, maip->addrInfo.slid, maip->base.status);
+				   "for NULL GID CREATE request from %s Port %d"FMT_PN", PortGUID "FMT_U64", LID 0x%.8X, returning status 0x%.4X",
+				   STL_MCMRECORD_GETJOINSTATE(mcmp), req_nodeName, req_portp->index, sm_GetLogPortName(req_portp), req_portp->portData->guid, maip->addrInfo.slid, maip->base.status);
 			goto done;
 		}
 
 		if (sm_numMcGroups == MAX_MCAST_MGIDS) {
 			maip->base.status = MAD_STATUS_SA_NO_RESOURCES; 
 			IB_LOG_ERROR_FMT_VF( vfp, "sa_McMemberRecord_Set", "Maximum number groups reached (%d), "
-				   "failing CREATE request from %s Port %d, PortGUID "FMT_U64", LID 0x%.8X, returning status 0x%.4X",
-				   MAX_MCAST_MGIDS, req_nodeName, req_portp->index, req_portp->portData->guid, maip->addrInfo.slid, maip->base.status);
+				   "failing CREATE request from %s Port %d"FMT_PN", PortGUID "FMT_U64", LID 0x%.8X, returning status 0x%.4X",
+				   MAX_MCAST_MGIDS, req_nodeName, req_portp->index, sm_GetLogPortName(req_portp), req_portp->portData->guid, maip->addrInfo.slid, maip->base.status);
 			goto done;
 		}
 
 		if (sm_multicast_gid_assign(scope, mcmp->RID.MGID) != VSTATUS_OK) {
 			maip->base.status = MAD_STATUS_SA_NO_RESOURCES; 
 			IB_LOG_ERROR_FMT_VF( vfp, "sa_McMemberRecord_Set", "Failed to assign GID "
-				   "for CREATE request from %s Port %d, PortGUID "FMT_U64", LID 0x%.8X, returning status 0x%.4X",
-				   req_nodeName, req_portp->index, req_portp->portData->guid, maip->addrInfo.slid, maip->base.status);
+				   "for CREATE request from %s Port %d"FMT_PN", PortGUID "FMT_U64", LID 0x%.8X, returning status 0x%.4X",
+				   req_nodeName, req_portp->index, sm_GetLogPortName(req_portp), req_portp->portData->guid, maip->addrInfo.slid, maip->base.status);
 			goto done;
 		}
 
@@ -798,18 +829,25 @@ sa_McMemberRecord_Set(Topology_t *topop, Mai_t *maip, uint32_t *records)
 
 		if (sm_config.sm_debug_vf) {
 			IB_LOG_INFINI_INFO_FMT_VF( vfp, "sa_McMemberRecord_Set",
-				"MC group create request for "FMT_U64" from node %s Port %d, sl= %d, pkey=0x%x, mgid= "FMT_GID,
-				guid, req_nodeName, req_portp->index, mcmp->SL, mcmp->P_Key, mGid[0], mGid[1]);
+				"MC group create request for "FMT_U64" from node %s Port %d"FMT_PN", sl= %d, pkey=0x%x, mgid= "FMT_GID,
+				guid, req_nodeName, req_portp->index, sm_GetLogPortName(req_portp), mcmp->SL, mcmp->P_Key, mGid[0], mGid[1]);
 		}
 
 
 		if (VirtualFabrics != NULL && VirtualFabrics->securityEnabled &&
-		    (status = smVFValidateMcGrpCreateParams(portp, portp->portData->guid != req_portp->portData->guid ?
-		                                       req_portp : NULL, mcmp, &mcGroupVf)) != VSTATUS_OK) {
+		    (status = smVFValidateMcGrpCreateParams(portp,
+			joinVp,
+		                                       (joinVp || reqVp) ? (!sm_same_endpoint(portp, joinVp,
+		                                       req_portp, reqVp) ? req_portp : NULL) :
+		                                       portp->portData->guid != req_portp->portData->guid ?
+		                                       req_portp : NULL,
+		                                       (joinVp || reqVp) && !sm_same_endpoint(portp, joinVp,
+		                                       req_portp, reqVp) ? reqVp : NULL,
+		                                       mcmp, &mcGroupVf)) != VSTATUS_OK) {
 			maip->base.status = MAD_STATUS_SA_REQ_INVALID;
 			IB_LOG_ERROR_FMT_VF( vfp, "sa_McMemberRecord_Set", "MC group create request denied for PortGUID "
-			       FMT_U64" from %s Port %d, PortGUID "FMT_U64", LID 0x%08X, failed VF validation (mgid= "FMT_GID", sl= %d, pkey= 0x%x)",
-				   guid, req_nodeName, req_portp->index, req_portp->portData->guid, maip->addrInfo.slid, mGid[0], mGid[1], mcmp->SL, mcmp->P_Key);
+			       FMT_U64" from %s Port %d"FMT_PN", PortGUID "FMT_U64", LID 0x%08X, failed VF validation (mgid= "FMT_GID", sl= %d, pkey= 0x%x)",
+				   guid, req_nodeName, req_portp->index, sm_GetLogPortName(req_portp), req_portp->portData->guid, maip->addrInfo.slid, mGid[0], mGid[1], mcmp->SL, mcmp->P_Key);
 			goto done;
 		}
 
@@ -817,8 +855,8 @@ sa_McMemberRecord_Set(Topology_t *topop, Mai_t *maip, uint32_t *records)
 		                                      mcmp->P_Key, 0, &mLid)) != VSTATUS_OK) {
 			maip->base.status = MAD_STATUS_SA_NO_RESOURCES;
 			IB_LOG_ERROR_FMT_VF( vfp, "sa_McMemberRecord_Set", "No multicast LIDs available for CREATE request from "
-				   "%s Port %d, PortGUID "FMT_U64", LID 0x%.8X, returning status 0x%.4X",
-				   req_nodeName, req_portp->index, req_portp->portData->guid, maip->addrInfo.slid, maip->base.status);
+				   "%s Port %d"FMT_PN", PortGUID "FMT_U64", LID 0x%.8X, returning status 0x%.4X",
+				   req_nodeName, req_portp->index, sm_GetLogPortName(req_portp), req_portp->portData->guid, maip->addrInfo.slid, maip->base.status);
 			goto done;
 		}
 
@@ -845,7 +883,11 @@ sa_McMemberRecord_Set(Topology_t *topop, Mai_t *maip, uint32_t *records)
 		mcMember->portGuid = guid;
 		mcMember->slid = maip->addrInfo.slid;
 		mcMember->state = STL_MCMRECORD_GETJOINSTATE(mcmp); // FIXME: Pick a method for unionizing join state
-		mcMember->proxy = (maip->addrInfo.slid == portp->portData->lid) ? 0 : 1; // JSY - check LMC aliasing
+		mcMember->proxy = (maip->addrInfo.slid ==
+			(joinVp ? joinVp->lid :
+			portp->portData->lid
+			)
+			) ? 0 : 1; // JSY - check LMC aliasing
 
 		status = VSTATUS_OK;
 	} else {
@@ -861,9 +903,9 @@ sa_McMemberRecord_Set(Topology_t *topop, Mai_t *maip, uint32_t *records)
 			if ((status = sm_multicast_gid_valid(scope, mcmp->RID.MGID)) != VSTATUS_OK) {
 				maip->base.status = MAD_STATUS_SA_REQ_INVALID_GID;
 				IB_LOG_ERROR_FMT_VF( vfp, "sa_McMemberRecord_Set", 
-				       "Invalid MGID ("FMT_GID") in CREATE/JOIN request from %s Port %d, PortGUID "FMT_U64", "
+				       "Invalid MGID ("FMT_GID") in CREATE/JOIN request from %s Port %d"FMT_PN", PortGUID "FMT_U64", "
 				       "LID 0x%.8X, returning status 0x%.4X",
-				       mGid[0], mGid[1], req_nodeName, req_portp->index, req_portp->portData->guid,
+				       mGid[0], mGid[1], req_nodeName, req_portp->index, sm_GetLogPortName(req_portp), req_portp->portData->guid,
 			           maip->addrInfo.slid, maip->base.status);
 				goto done;
 			}
@@ -875,16 +917,16 @@ sa_McMemberRecord_Set(Topology_t *topop, Mai_t *maip, uint32_t *records)
                     maip->base.status = MAD_STATUS_SA_REQ_INVALID;
                     IB_LOG_ERROR_FMT_VF(  vfp,"sa_McMemberRecord_Set", 
                            "MGID "FMT_GID" does not exist; Failing JOIN "
-                           "request from %s Port %d, PortGUID "FMT_U64", LID 0x%.8X, returning status 0x%.4X",
-                           mGid[0], mGid[1], req_nodeName, req_portp->index, req_portp->portData->guid, maip->addrInfo.slid, maip->base.status);
+                           "request from %s Port %d"FMT_PN", PortGUID "FMT_U64", LID 0x%.8X, returning status 0x%.4X",
+                           mGid[0], mGid[1], req_nodeName, req_portp->index, sm_GetLogPortName(req_portp), req_portp->portData->guid, maip->addrInfo.slid, maip->base.status);
                     goto done;
                 } else {
                     maip->base.status = MAD_STATUS_SA_REQ_INSUFFICIENT_COMPONENTS;
                     IB_LOG_ERROR_FMT_VF( vfp, __func__,
 						"Component mask ("FMT_U64") does not have bits required to create ("FMT_U64") a group for new MGID"
-						" of "FMT_GID" for request from %s Port %d, PortGUID "FMT_U64", LID 0x%.8X, returning status 0x%.4X",
+						" of "FMT_GID" for request from %s Port %d"FMT_PN", PortGUID "FMT_U64", LID 0x%.8X, returning status 0x%.4X",
 						samad.header.mask, (uint64)(STL_MCMEMBER_COMPONENTMASK_OK_CREATE), mGid[0], mGid[1], req_nodeName,
-						req_portp->index, req_portp->portData->guid, maip->addrInfo.slid, maip->base.status);
+						req_portp->index, sm_GetLogPortName(req_portp), req_portp->portData->guid, maip->addrInfo.slid, maip->base.status);
                     goto done;
                 }
 			}
@@ -892,9 +934,9 @@ sa_McMemberRecord_Set(Topology_t *topop, Mai_t *maip, uint32_t *records)
 			if (!(IS_MCMEMBER_RECORD_JOIN_FULL_MEMBER(mcmp))) {
 				maip->base.status = MAD_STATUS_SA_REQ_INVALID;
 				IB_LOG_ERROR_FMT_VF( vfp, "sa_McMemberRecord_Set", "Join state of 0x%.2X not full member "
-					   "for NEW MGID of "FMT_GID" for CREATE request from %s Port %d, PortGUID "FMT_U64", "
+					   "for NEW MGID of "FMT_GID" for CREATE request from %s Port %d"FMT_PN", PortGUID "FMT_U64", "
 					   "LID 0x%.8X, returning status 0x%.4X",
-					   STL_MCMRECORD_GETJOINSTATE(mcmp), mGid[0], mGid[1], req_nodeName, req_portp->index, req_portp->portData->guid,
+					   STL_MCMRECORD_GETJOINSTATE(mcmp), mGid[0], mGid[1], req_nodeName, req_portp->index, sm_GetLogPortName(req_portp), req_portp->portData->guid,
 					   maip->addrInfo.slid, maip->base.status);
 				goto done;
 			}
@@ -902,9 +944,9 @@ sa_McMemberRecord_Set(Topology_t *topop, Mai_t *maip, uint32_t *records)
 			if (sm_numMcGroups == MAX_MCAST_MGIDS) {
 				maip->base.status = MAD_STATUS_SA_NO_RESOURCES; 
 				IB_LOG_ERROR_FMT_VF(  vfp,"sa_McMemberRecord_Set", "Maximum number groups reached (%d) "
-					   "for new MGID of "FMT_GID" for CREATE request from %s Port %d, PortGUID "FMT_U64", "
+					   "for new MGID of "FMT_GID" for CREATE request from %s Port %d"FMT_PN", PortGUID "FMT_U64", "
 					   "LID 0x%.8X, returning status 0x%.4X",
-					   MAX_MCAST_MGIDS, mGid[0], mGid[1], req_nodeName, req_portp->index, req_portp->portData->guid,
+					   MAX_MCAST_MGIDS, mGid[0], mGid[1], req_nodeName, req_portp->index, sm_GetLogPortName(req_portp), req_portp->portData->guid,
 					   maip->addrInfo.slid, maip->base.status);
 				goto done;
 			}
@@ -921,19 +963,24 @@ sa_McMemberRecord_Set(Topology_t *topop, Mai_t *maip, uint32_t *records)
 
 			if (sm_config.sm_debug_vf) {
 				IB_LOG_INFINI_INFO_FMT_VF( vfp, "sa_McMemberRecord_Set",
-					"MC group create request for node %s Port %d, sl= %d, pkey=0x%x, mgid= "FMT_GID,
-					req_nodeName, portp->index, mcmp->SL, mcmp->P_Key, mGid[0], mGid[1]);
+					"MC group create request for node %s Port %d"FMT_PN", sl= %d, pkey=0x%x, mgid= "FMT_GID,
+					req_nodeName, portp->index, sm_GetLogPortName(portp), mcmp->SL, mcmp->P_Key, mGid[0], mGid[1]);
 			}
 
 			if (VirtualFabrics != NULL && VirtualFabrics->securityEnabled &&
 			    (status = smVFValidateMcGrpCreateParams(portp,
+			joinVp,
+								(joinVp || reqVp) ? (!sm_same_endpoint(portp, joinVp,
+								req_portp, reqVp) ? req_portp : NULL) :
 								portp->portData->guid != req_portp->portData->guid ?  req_portp : NULL,
+								(joinVp || reqVp) && !sm_same_endpoint(portp, joinVp,
+								req_portp, reqVp) ? reqVp : NULL,
 								mcmp, &mcGroupVf)) != VSTATUS_OK) {
 				maip->base.status = MAD_STATUS_SA_REQ_INVALID;
 				IB_LOG_ERROR_FMT_VF(  vfp,"sa_McMemberRecord_Set", "MC group create request denied for PortGUID "
-			       		FMT_U64" from %s Port %d, PortGUID "FMT_U64", LID 0x%08X, failed VF validation (mgid= "FMT_GID", sl= %d, pkey= 0x%x)",
+			       		FMT_U64" from %s Port %d"FMT_PN", PortGUID "FMT_U64", LID 0x%08X, failed VF validation (mgid= "FMT_GID", sl= %d, pkey= 0x%x)",
 				   		portp->portData->guid,
-				   		req_nodeName, req_portp->index, req_portp->portData->guid,
+				   		req_nodeName, req_portp->index, sm_GetLogPortName(req_portp), req_portp->portData->guid,
 				   		maip->addrInfo.slid, mGid[0], mGid[1], mcmp->SL, mcmp->P_Key);
 				goto done;
 			}
@@ -942,8 +989,8 @@ sa_McMemberRecord_Set(Topology_t *topop, Mai_t *maip, uint32_t *records)
 			                                      mcmp->Mtu, mcmp->Rate, 0, &mLid)) != VSTATUS_OK) {
 				maip->base.status = MAD_STATUS_SA_NO_RESOURCES;
 				IB_LOG_ERROR_FMT_VF( vfp, "sa_McMemberRecord_Set", "No multicast LIDs available for CREATE "
-				       "request of group with MGID "FMT_GID" from %s Port %d, PortGUID "FMT_U64", LID 0x%.8X, returning status 0x%.4X",
-					   mGid[0], mGid[1], req_nodeName, req_portp->index, req_portp->portData->guid, maip->addrInfo.slid, maip->base.status);
+				       "request of group with MGID "FMT_GID" from %s Port %d"FMT_PN", PortGUID "FMT_U64", LID 0x%.8X, returning status 0x%.4X",
+					   mGid[0], mGid[1], req_nodeName, req_portp->index, sm_GetLogPortName(req_portp), req_portp->portData->guid, maip->addrInfo.slid, maip->base.status);
 				goto done;
 			}
 
@@ -970,7 +1017,11 @@ sa_McMemberRecord_Set(Topology_t *topop, Mai_t *maip, uint32_t *records)
 			mcMember->portGuid = guid;
 			mcMember->slid = maip->addrInfo.slid;
 			mcMember->state = STL_MCMRECORD_GETJOINSTATE(mcmp);
-			mcMember->proxy = (maip->addrInfo.slid == portp->portData->lid) ? 0 : 1;// JSY - check LMC aliasing
+			mcMember->proxy = (maip->addrInfo.slid ==
+				(joinVp ? joinVp->lid :
+				portp->portData->lid
+				)
+				) ? 0 : 1;// JSY - check LMC aliasing
 		} else {
             /*
              * Valid MGID specified is in group table already
@@ -981,18 +1032,18 @@ sa_McMemberRecord_Set(Topology_t *topop, Mai_t *maip, uint32_t *records)
 				maip->base.status = MAD_STATUS_SA_REQ_INSUFFICIENT_COMPONENTS;
 				IB_LOG_ERROR_FMT_VF( vfp, __func__,
 					"Component mask of "FMT_U64" does not have bits required ("FMT_U64") to JOIN group with"
-					" MGID "FMT_GID" in request from %s Port %d, PortGUID "FMT_U64", LID 0x%.8X, returning status 0x%.4X",
+					" MGID "FMT_GID" in request from %s Port %d"FMT_PN", PortGUID "FMT_U64", LID 0x%.8X, returning status 0x%.4X",
 					samad.header.mask, (uint64)(STL_MCMEMBER_COMPONENTMASK_OK_JOIN), mGid[0], mGid[1], req_nodeName,
-					req_portp->index, req_portp->portData->guid, maip->addrInfo.slid, maip->base.status);
+					req_portp->index, sm_GetLogPortName(req_portp), req_portp->portData->guid, maip->addrInfo.slid, maip->base.status);
 				goto done;
 			}
             /* validate all supplied fields before doing mcMember join */
 			if ((samad.header.mask & STL_MCMEMBER_COMPONENTMASK_QKEY) && (mcmp->Q_Key != mcGroup->qKey))	{
 				maip->base.status = MAD_STATUS_SA_REQ_INVALID;
 				IB_LOG_ERROR_FMT_VF( vfp, "sa_McMemberRecord_Set", "QKey of 0x%.8X does not match "
-					   "group QKey of 0x%.8X for group "FMT_GID" in request from %s Port %d, "
+					   "group QKey of 0x%.8X for group "FMT_GID" in request from %s Port %d"FMT_PN", "
 					   "PortGUID "FMT_U64", LID 0x%.8X, returning status 0x%.4X",
-					   mcmp->Q_Key, mcGroup->qKey, mGid[0], mGid[1], req_nodeName, req_portp->index, req_portp->portData->guid,
+					   mcmp->Q_Key, mcGroup->qKey, mGid[0], mGid[1], req_nodeName, req_portp->index, sm_GetLogPortName(req_portp), req_portp->portData->guid,
 					   maip->addrInfo.slid, maip->base.status);
 				goto done;
 			}
@@ -1000,9 +1051,9 @@ sa_McMemberRecord_Set(Topology_t *topop, Mai_t *maip, uint32_t *records)
 			if ((samad.header.mask & STL_MCMEMBER_COMPONENTMASK_PKEY) && (mcmp->P_Key != mcGroup->pKey)) {
 				maip->base.status = MAD_STATUS_SA_REQ_INVALID;
 				IB_LOG_ERROR_FMT_VF( vfp, "sa_McMemberRecord_Set", "PKey of 0x%.4X does not match "
-					   "group PKey of 0x%.4X for group "FMT_GID" in request from %s Port %d, "
+					   "group PKey of 0x%.4X for group "FMT_GID" in request from %s Port %d"FMT_PN", "
 					   "PortGUID "FMT_U64", LID 0x%.8X, returning status 0x%.4X",
-					   mcmp->P_Key, mcGroup->pKey, mGid[0], mGid[1], req_nodeName, req_portp->index, req_portp->portData->guid,
+					   mcmp->P_Key, mcGroup->pKey, mGid[0], mGid[1], req_nodeName, req_portp->index, sm_GetLogPortName(req_portp), req_portp->portData->guid,
 					   maip->addrInfo.slid, maip->base.status);
 				goto done;
 			}
@@ -1010,9 +1061,9 @@ sa_McMemberRecord_Set(Topology_t *topop, Mai_t *maip, uint32_t *records)
 			if ((samad.header.mask & STL_MCMEMBER_COMPONENTMASK_SL) && (mcmp->SL != mcGroup->sl)) {
 				maip->base.status = MAD_STATUS_SA_REQ_INVALID;
 				IB_LOG_ERROR_FMT_VF( vfp, "sa_McMemberRecord_Set", "SL of %d does not match "
-					   "group SL of %d for group "FMT_GID" in request from %s Port %d, "
+					   "group SL of %d for group "FMT_GID" in request from %s Port %d"FMT_PN", "
 					   "PortGUID "FMT_U64", LID 0x%.8X, returning status 0x%.4X",
-					   mcmp->SL, mcGroup->sl, mGid[0], mGid[1], req_nodeName, req_portp->index, req_portp->portData->guid,
+					   mcmp->SL, mcGroup->sl, mGid[0], mGid[1], req_nodeName, req_portp->index, sm_GetLogPortName(req_portp), req_portp->portData->guid,
 					   maip->addrInfo.slid, maip->base.status);
 				goto done;
 			}
@@ -1022,39 +1073,39 @@ sa_McMemberRecord_Set(Topology_t *topop, Mai_t *maip, uint32_t *records)
                     maip->base.status = MAD_STATUS_SA_REQ_INVALID;
                     IB_LOG_ERROR_FMT_VF( vfp, "sa_McMemberRecord_Set", 
                            "Group MTU of %d greater than requester port mtu of %d "
-                           "for group "FMT_GID" in request from %s Port %d, "
+                           "for group "FMT_GID" in request from %s Port %d"FMT_PN", "
                            "PortGUID "FMT_U64", LID 0x%.8X, returning status 0x%.4X",
                            mcGroup->mtu, portp->portData->maxVlMtu, mGid[0], mGid[1],
-                           req_nodeName, req_portp->index, req_portp->portData->guid, maip->addrInfo.slid, maip->base.status);
+                           req_nodeName, req_portp->index, sm_GetLogPortName(req_portp), req_portp->portData->guid, maip->addrInfo.slid, maip->base.status);
                     goto done;
                 }
 			} else if (mcGroup->mtu < mtu && mcmp->MtuSelector != IB_SELECTOR_LT) { // They didn't choose less than so can't drop down
 				maip->base.status = MAD_STATUS_SA_REQ_INVALID;
 				IB_LOG_ERROR_FMT_VF( vfp, "sa_McMemberRecord_Set", "Group MTU of %d is too low "
 					   "for requested MTU of %d, MTU selector of %d, and port MTU of %d "
-					   "for group "FMT_GID" in request from %s Port %d, "
+					   "for group "FMT_GID" in request from %s Port %d"FMT_PN", "
 					   "PortGUID "FMT_U64", LID 0x%.8X, returning status 0x%.4X",
 					   mcGroup->mtu, mcmp->Mtu, mcmp->MtuSelector, portp->portData->maxVlMtu, mGid[0], mGid[1],
-					   req_nodeName, req_portp->index, req_portp->portData->guid, maip->addrInfo.slid, maip->base.status);
+					   req_nodeName, req_portp->index, sm_GetLogPortName(req_portp), req_portp->portData->guid, maip->addrInfo.slid, maip->base.status);
 				goto done;
 			} else if (mcGroup->mtu > mtu && mcmp->MtuSelector != IB_SELECTOR_GT &&
 					   mcmp->MtuSelector != IB_SELECTOR_MAX) { // They didn't choose greater than so can't rise up
 				maip->base.status = MAD_STATUS_SA_REQ_INVALID;
 				IB_LOG_ERROR_FMT_VF( vfp, "sa_McMemberRecord_Set", "Group MTU of %d is too high "
 					   "for requested MTU of %d, MTU selector of %d, and port MTU of %d "
-					   "for group "FMT_GID" in request from %s Port %d, "
+					   "for group "FMT_GID" in request from %s Port %d"FMT_PN", "
 					   "PortGUID "FMT_U64", LID 0x%.8X, returning status 0x%.4X",
 					   mcGroup->mtu, mcmp->Mtu, mcmp->MtuSelector, portp->portData->maxVlMtu, mGid[0], mGid[1], req_nodeName,
-					   req_portp->index, req_portp->portData->guid, maip->addrInfo.slid, maip->base.status);
+					   req_portp->index, sm_GetLogPortName(req_portp), req_portp->portData->guid, maip->addrInfo.slid, maip->base.status);
 				goto done;
 			} else if (mcGroup->mtu > portp->portData->maxVlMtu) { // Group's MTU is higher than port's
 				maip->base.status = MAD_STATUS_SA_REQ_INVALID;
 				IB_LOG_ERROR_FMT_VF( vfp, "sa_McMemberRecord_Set", "Group MTU of 0x%.2X is too high "
 					   "for requested MTU of %d, MTU selector of %d, and port MTU of %d "
-					   "for group "FMT_GID" in request from %s Port %d, "
+					   "for group "FMT_GID" in request from %s Port %d"FMT_PN", "
 					   "PortGUID "FMT_U64", LID 0x%.8X, returning status 0x%.4X",
 					   mcGroup->mtu, mcmp->Mtu, mcmp->MtuSelector, portp->portData->maxVlMtu, mGid[0], mGid[1], req_nodeName,
-					   req_portp->index, req_portp->portData->guid, maip->addrInfo.slid, maip->base.status);
+					   req_portp->index, sm_GetLogPortName(req_portp), req_portp->portData->guid, maip->addrInfo.slid, maip->base.status);
 				goto done;
 			}
 			
@@ -1064,23 +1115,23 @@ sa_McMemberRecord_Set(Topology_t *topop, Mai_t *maip, uint32_t *records)
                 if (linkrate_lt(activeRate, mcGroup->rate)) {
                     maip->base.status = MAD_STATUS_SA_REQ_INVALID;
                     IB_LOG_ERROR_FMT_VF( vfp, "sa_McMemberRecord_Set", "Group Rate of %s greater than "
-                           "requester port rate of %s for group "FMT_GID" in request from %s Port %d, "
+                           "requester port rate of %s for group "FMT_GID" in request from %s Port %d"FMT_PN", "
                            "PortGUID "FMT_U64", LID 0x%.8X, returning status 0x%.4X",
                            StlStaticRateToText(mcGroup->rate),
 						   StlStaticRateToText(activeRate), mGid[0], mGid[1],
-                           req_nodeName, req_portp->index, req_portp->portData->guid, maip->addrInfo.slid, maip->base.status);
+                           req_nodeName, req_portp->index, sm_GetLogPortName(req_portp), req_portp->portData->guid, maip->addrInfo.slid, maip->base.status);
                     goto done;
                 }
 			} else if (linkrate_lt(mcGroup->rate, rate) && mcmp->RateSelector != IB_SELECTOR_LT) { // They didn't choose less than so can't drop down
 				maip->base.status = MAD_STATUS_SA_REQ_INVALID;
 				IB_LOG_ERROR_FMT_VF( vfp, "sa_McMemberRecord_Set", "Group Rate of %s is too low "
 					   "for requested rate of %s, rate selector of %d, and port rate of %d "
-					   "for group "FMT_GID" in request from %s Port %d, "
+					   "for group "FMT_GID" in request from %s Port %d"FMT_PN", "
 					   "PortGUID "FMT_U64", LID 0x%.8X, returning status 0x%.4X",
 					   StlStaticRateToText(mcGroup->rate),
 					   StlStaticRateToText(mcmp->Rate), mcmp->RateSelector,
 					   activeRate, mGid[0], mGid[1],
-					   req_nodeName, req_portp->index, req_portp->portData->guid, maip->addrInfo.slid, maip->base.status);
+					   req_nodeName, req_portp->index, sm_GetLogPortName(req_portp), req_portp->portData->guid, maip->addrInfo.slid, maip->base.status);
 				goto done;
 
 			} else if (linkrate_gt(mcGroup->rate, rate) && mcmp->RateSelector != IB_SELECTOR_GT &&
@@ -1088,23 +1139,23 @@ sa_McMemberRecord_Set(Topology_t *topop, Mai_t *maip, uint32_t *records)
 				maip->base.status = MAD_STATUS_SA_REQ_INVALID;
 				IB_LOG_ERROR_FMT_VF( vfp, "sa_McMemberRecord_Set", "Group Rate of %s is too high "
 					   "for requested rate of %s, rate selector of %d, and port rate of %d "
-					   "for group "FMT_GID" in request from %s Port %d, "
+					   "for group "FMT_GID" in request from %s Port %d"FMT_PN", "
 					   "PortGUID "FMT_U64", LID 0x%.8X, returning status 0x%.4X",
 					   StlStaticRateToText(mcGroup->rate),
 					   StlStaticRateToText(mcmp->Rate),
 					   mcmp->RateSelector, activeRate, mGid[0], mGid[1],
-					   req_nodeName, req_portp->index, req_portp->portData->guid, maip->addrInfo.slid, maip->base.status);
+					   req_nodeName, req_portp->index, sm_GetLogPortName(req_portp), req_portp->portData->guid, maip->addrInfo.slid, maip->base.status);
 				goto done;
 			} else if (linkrate_gt(mcGroup->rate, activeRate)) { // Group's rate is not equal to port's
 				maip->base.status = MAD_STATUS_SA_REQ_INVALID;
 				IB_LOG_ERROR_FMT_VF( vfp, "sa_McMemberRecord_Set", "Group Rate of %s is too high "
 					   "for requested rate of %s, rate selector of %d, and port rate of %d "
-					   "for group "FMT_GID" for request from %s Port %d, "
+					   "for group "FMT_GID" for request from %s Port %d"FMT_PN", "
 					   "PortGUID "FMT_U64", LID 0x%.8X, returning status 0x%.4X",
 					   StlStaticRateToText(mcGroup->rate),
 					   StlStaticRateToText(mcmp->Rate),
 					   mcmp->RateSelector, activeRate, mGid[0], mGid[1],
-					   req_nodeName, req_portp->index, req_portp->portData->guid, maip->addrInfo.slid, maip->base.status);
+					   req_nodeName, req_portp->index, sm_GetLogPortName(req_portp), req_portp->portData->guid, maip->addrInfo.slid, maip->base.status);
 				goto done;
 			}
 
@@ -1112,9 +1163,9 @@ sa_McMemberRecord_Set(Topology_t *topop, Mai_t *maip, uint32_t *records)
 			   bitset_test_intersection(&mcGroup->vfMembers, &req_portp->portData->vfMember) == 0) {
 				maip->base.status = MAD_STATUS_SA_REQ_INVALID;
 				IB_LOG_ERROR_FMT_VF( vfp, __func__, "Failing group join request for PortGUID "FMT_U64 
-				       " from %s Port %d, PortGUID "FMT_U64", LID 0x%08X because it does not share a virtual fabric with MGid "FMT_GID,
+				       " from %s Port %d"FMT_PN", PortGUID "FMT_U64", LID 0x%08X because it does not share a virtual fabric with MGid "FMT_GID,
 					   portp->portData->guid, 
-					   req_nodeName, req_portp->index, req_portp->portData->guid, 
+					   req_nodeName, req_portp->index, sm_GetLogPortName(req_portp), req_portp->portData->guid, 
 					   maip->addrInfo.slid, mGid[0], mGid[1]);
 				goto done;
 			}
@@ -1163,7 +1214,11 @@ sa_McMemberRecord_Set(Topology_t *topop, Mai_t *maip, uint32_t *records)
 			mcMember->portGuid = guid;
 			mcMember->slid = maip->addrInfo.slid;
 			mcMember->state = STL_MCMRECORD_GETJOINSTATE(mcmp);
-			mcMember->proxy = (maip->addrInfo.slid == portp->portData->lid) ? 0 : 1;// JSY - check LMC aliasing
+			mcMember->proxy = (maip->addrInfo.slid ==
+				(joinVp ? joinVp->lid :
+				portp->portData->lid
+				)
+				) ? 0 : 1;// JSY - check LMC aliasing
 		}
 	}
 
@@ -1177,15 +1232,15 @@ done:
 
 		/* Previously we would try to setup the MFT inline with a call to sm_setup_multicast_group. 
 		 * This call could take a long time as it talks to each switch chip in the fabric and
-		 * blocks the SA. Instead, we will tigger a sweep which will pick up the group changes.
+		 * blocks the SA. Instead, we will trigger a sweep which will pick up the group changes.
 		 */
 
 
 		/* If not already triggered,
 		 * trigger sm_top to sweep and reprogram the switch MFTs */
 		if (!sa_mft_reprog)
-			sa_mft_reprog = newJoinState; 
-	
+			sa_mft_reprog = newJoinState;
+
 		/* Note the results */
 		*records = 1;
 		if (maip->base.bversion == STL_BASE_VERSION)
@@ -1207,12 +1262,240 @@ done:
 			memcpy(trap66->IssuerGID.Raw, mcGroup->mGid.Raw, sizeof(trap66->IssuerGID.Raw));
 			status = sm_sa_forward_trap(&notice);
 		}
+
+		if (sm_config.sa_debug_perf >= 2 && req_portp != NULL &&
+		    got_old_topology_lock && got_mcgroups_lock && fd_async_request != NULL) {
+			/*
+			 * Verify the return path from the SM back to the joining port is
+			 * healthy by sending a LID-routed NodeInfo GET SMP to the requester.
+			 * A dropped SA response MAD may indicate a broken return path in the
+			 * fabric; this probe confirms reachability before the client relies on
+			 * the path for IPoIB traffic.
+			 *
+			 * Use smp_addr_set_stl_lr() so the WORKAROUND_ASIC_TPORT_PKTDROPPENDING
+			 * guard is respected: if the port is not yet past INIT state the probe
+			 * falls back to a DR SMP automatically.
+			 *
+			 * The probe is best-effort: a failure does not trigger an SM sweep and
+			 * does not alter the join response already prepared above.
+			 *
+			 * The probe is only run when this function owns both locks
+			 * (got_old_topology_lock && got_mcgroups_lock), i.e. when called from
+			 * the SA reader thread with topop==NULL on entry.  Note that by this
+			 * point the local topop variable is never NULL: the "if (!topop)"
+			 * block above (which is the only place got_old_topology_lock is set)
+			 * always reassigns topop = &old_topology before we get here.  We
+			 * nonetheless pass &old_topology explicitly below (rather than
+			 * topop) so the address is unambiguously tied to the topology whose
+			 * read lock we are about to drop, independent of any future change
+			 * to the reassignment above.  A caller that passes a non-NULL
+			 * topology is assumed to already hold the locks; issuing a blocking
+			 * MAD in that context would reintroduce the fabric-wide stall the
+			 * comment below warns against.
+			 *
+			 * fd_async_request != NULL is required because this best-effort
+			 * probe dereferences fd_async_request->fdMai below; fd_async_request
+			 * is a global MAI handle opened once at SM startup, but if it has
+			 * not yet been established (or a future refactor allows it to be
+			 * torn down/reset) this diagnostic path must not crash the master
+			 * SM. If the handle is not yet available, silently skip the probe
+			 * for this join; it is best-effort only and never affects the join
+			 * response already prepared above.
+			 *
+			 * The probe is issued AFTER all mcGroup/list-dependent work
+			 * (createdGroup branch, sm_dbsync_syncGroup, sm_sa_forward_trap) has
+			 * completed under the locks.  All mcGroup fields needed for the probe
+			 * log message are captured into local scalars before the locks are
+			 * released; no shared mcGroup or global-list state is accessed after
+			 * the locks drop.
+			 *
+			 * Both sm_McGroups_lock and old_topology_lock are released immediately
+			 * before the blocking SMP: holding either lock while blocking on a MAD
+			 * would stall the topology thread and other SA requests.
+			 *
+			 * Rate-limit: at most one probe per destination LID per sweep to
+			 * prevent a storm of failing joins from serialising the SA thread.
+			 *
+			 * probe_fd wraps fd_async_request->fdMai with enforceTimeoutLimit=TRUE
+			 * so that sm_popo_scale_timeout() is applied and the fast-fail path
+			 * (total_timeout==0) is reachable when the fabric is degraded.  This
+			 * avoids racing on fd_atopology (topology thread's async handle) while
+			 * still bounding worst-case probe latency via POPO.
+			 */
+			STL_NODE_INFO probeNodeInfo;
+			SmpAddr_t     probeAddr;
+			STL_LID       probe_lid  = req_portp->portData->lid;
+			uint64_t      probe_guid = req_portp->portData->guid;
+			uint64_t      mg_gid_h   = (mcGroup) ? mcGroup->mGid.AsReg64s.H : 0;
+			uint64_t      mg_gid_l   = (mcGroup) ? mcGroup->mGid.AsReg64s.L : 0;
+			STL_LID       mg_mlid    = (mcGroup) ? mcGroup->mLid : 0;
+			/*
+			 * smGetVfName() returns a pointer directly into
+			 * old_topology.vfs_ptr->v_fabric_all[vf].name -- i.e. into
+			 * mutable VF config owned by old_topology, not a stable/
+			 * static string.  We are about to drop old_topology_lock
+			 * and sm_McGroups_lock below and then block on a SMP; while
+			 * unlocked, the sweep thread can call
+			 * topology_free_topology(&old_topology) and free that VF
+			 * array out from under us.  Copy the name into a local,
+			 * stack-owned buffer now (while the lock is still held) so
+			 * the WARN log below never dereferences a dangling pointer.
+			 */
+			char          mcGroupVfNameBuf[MAX_VFABRIC_NAME];
+			char         *mcGroupVfName = NULL;
+			boolean       skip_probe = FALSE;
+			uint32_t      pi;
+			/*
+			 * Zero-initialize probe_fd: only fdMai and enforceTimeoutLimit
+			 * are explicitly set below, so zero-init avoids leaving any
+			 * other/future SmMaiHandle_t member as uninitialized stack
+			 * garbage that the MAD send/receive path might read.
+			 */
+			SmMaiHandle_t probe_fd = {0};
+
+			if (mcGroup) {
+				char *vfNamePtr = smGetVfName(mcGroup->pKey);
+				if (vfNamePtr) {
+					StringCopy(mcGroupVfNameBuf, vfNamePtr, sizeof(mcGroupVfNameBuf));
+					mcGroupVfName = mcGroupVfNameBuf;
+				}
+			}
+
+			/*
+			 * The table only needs to dedupe LIDs within the CURRENT sweep
+			 * (topology_passcount): once the sweep advances, every entry is
+			 * stale and can be discarded.  Without this reset, entries from
+			 * old sweeps would linger forever, permanently consuming table
+			 * slots and defeating storm-suppression on subsequent sweeps.
+			 */
+			if (s_probe_lids_reset_pass != topology_passcount) {
+				s_probe_lids_count      = 0;
+				s_probe_lids_reset_pass = topology_passcount;
+			}
+
+			for (pi = 0; pi < s_probe_lids_count; pi++) {
+				if (s_probe_lids[pi].lid == probe_lid) {
+					if (s_probe_lids[pi].last_pass == topology_passcount)
+						skip_probe = TRUE;
+					else
+						s_probe_lids[pi].last_pass = topology_passcount;
+					break;
+				}
+			}
+
+			if (!skip_probe && pi == s_probe_lids_count) {
+				if (s_probe_lids_count < SA_MC_PROBE_MAX_LIDS) {
+					s_probe_lids[s_probe_lids_count].lid       = probe_lid;
+					s_probe_lids[s_probe_lids_count].last_pass = topology_passcount;
+					s_probe_lids_count++;
+				} else {
+					/*
+					 * Table is full for this sweep (>SA_MC_PROBE_MAX_LIDS
+					 * distinct LIDs already probed). Rather than probe
+					 * unconditionally (which would defeat storm
+					 * suppression), skip this probe; it will be retried
+					 * next sweep once the table resets above.
+					 */
+					skip_probe = TRUE;
+				}
+			}
+
+			if (!skip_probe) {
+				/*
+				 * Pass &old_topology explicitly rather than topop: this probe
+				 * only runs on the got_old_topology_lock && got_mcgroups_lock
+				 * path, i.e. when the SA reader thread called this function
+				 * with topop==NULL and it was locally reassigned above to
+				 * &old_topology.  Using &old_topology directly documents that
+				 * dependency and guarantees smp_addr_set_stl_lr() never sees
+				 * a NULL topop, regardless of future changes to the
+				 * reassignment logic above.
+				 *
+				 * Pass req_portp (the joining port, already resolved above
+				 * under old_topology_lock and non-NULL per the enclosing
+				 * "req_portp != NULL" guard) rather than NULL: every other
+				 * caller of smp_addr_set_stl_lr() passes a real Port_t*, and
+				 * the WORKAROUND_ASIC_TPORT_PKTDROPPENDING_BUG_ENABLE guard
+				 * (sm_is_lr_usable() / PathToPort()) dereferences
+				 * dstportp->state and dstportp->portData when dstportp is
+				 * non-NULL -- but with dstportp==NULL, smp_addr_set_stl_lr()
+				 * unconditionally takes the "always use LR" branch and never
+				 * checks whether the port has passed INIT, silently skipping
+				 * the DR fallback the comment above claims.  Passing
+				 * req_portp restores that fallback behavior and matches the
+				 * pattern used by every other call site in the SM.
+				 */
+				smp_addr_set_stl_lr(&old_topology, sm_lid, probe_lid, req_portp, &probeAddr);
+
+				if (got_mcgroups_lock) {
+					(void)vs_unlock(&sm_McGroups_lock);
+					got_mcgroups_lock = FALSE;
+				}
+				if (got_old_topology_lock) {
+					vs_rwunlock(&old_topology_lock);
+					got_old_topology_lock = FALSE;
+				}
+
+				probe_fd.fdMai              = fd_async_request->fdMai;
+				probe_fd.enforceTimeoutLimit = TRUE;
+
+				if (SM_Get_NodeInfo(&probe_fd, 0, &probeAddr, &probeNodeInfo) != VSTATUS_OK) {
+					IB_LOG_WARN_FMT(__func__,
+						"Return path probe failed for joining port GID "FMT_GID
+						" PortGUID "FMT_U64" LID 0x%08X"
+						" joining MC group MGID "FMT_GID" MLID 0x%08X%s%s;"
+						" fabric return path may be unhealthy",
+						prefix, guid,
+						probe_guid,
+						probe_lid,
+						mg_gid_h, mg_gid_l,
+						mg_mlid,
+						mcGroupVfName ? " VF " : "",
+						mcGroupVfName ? mcGroupVfName : "");
+
+					/*
+					 * Re-acquire old_topology_lock and re-resolve the destination
+					 * port by LID.  req_portp is a dangling pointer at this point:
+					 * while the lock was dropped the sweep thread may have called
+					 * topology_free_topology(&old_topology) and replaced every
+					 * Node_t/Port_t.  Re-resolving by LID is the only safe way to
+					 * obtain a valid Port_t* under the new lock epoch.
+					 */
+					(void)vs_rdlock(&old_topology_lock);
+					{
+						Port_t *reresolved_portp =
+							sm_find_active_port_lid(&old_topology, probe_lid);
+						if (reresolved_portp)
+							sm_log_path_to_port(__func__, &old_topology,
+												reresolved_portp,
+												sm_config.sa_debug_perf);
+						else
+							IB_LOG_WARN_FMT(__func__,
+								"Return path probe: LID 0x%08X no longer in topology,"
+								" skipping path log", probe_lid);
+					}
+					vs_rwunlock(&old_topology_lock);
+				}
+			}
+		}
 	} else if (status == VSTATUS_OK) {
 		status = VSTATUS_BAD;
 	}
 
 #if DUMP_MCGROUPS
-	if (saDebugPerf) {
+	/*
+	 * for_all_multicast_groups() below walks the shared global McGroups
+	 * list and must only run while sm_McGroups_lock is held.  The
+	 * return-path probe above (sa_debug_perf >= 2) may have already
+	 * dropped sm_McGroups_lock (and old_topology_lock) via
+	 * got_mcgroups_lock/got_old_topology_lock before issuing its
+	 * blocking SMP; this dump must honor that flag rather than assume
+	 * the lock is still held just because we are inside this function.
+	 * DUMP_MCGROUPS is not defined by any current build configuration,
+	 * so this block is presently dead code, but it is fixed here so it
+	 * cannot silently walk the list unlocked if ever enabled.
+	 */
+	if (saDebugPerf && got_mcgroups_lock) {
 		McGroup_t	*dGroup;
 
 		for_all_multicast_groups(dGroup) {
@@ -1261,6 +1544,8 @@ sa_McMemberRecord_Delete(Topology_t *topop, Mai_t *maip, uint32_t *records)
 	Guid_t			mcastGid[2];
 	Port_t			*portp, *mcmPortp;
 	Port_t 			*senderPort;
+	VPort_t			*senderVp = NULL;
+	VPort_t			*leaveVp = NULL;
 	Node_t 			*senderNode;
 	char 			*senderName = "Unknown node";
 	Guid_t			senderGuid = 0;
@@ -1325,7 +1610,7 @@ sa_McMemberRecord_Delete(Topology_t *topop, Mai_t *maip, uint32_t *records)
 	mcmp->Reserved3 = 0;
 	mcmp->Reserved5 = 0;
 
-	/* setup return data if successfull */
+	/* setup return data if successful */
 	*records = 1;
 	BSWAPCOPY_STL_MCMEMBER_RECORD(mcmp, (STL_MCMEMBER_RECORD*)sa_data);
 	//FIXME: This BSWAPCOPY needs to take into account IB cases. (eekahn)
@@ -1337,7 +1622,8 @@ sa_McMemberRecord_Delete(Topology_t *topop, Mai_t *maip, uint32_t *records)
 	guid = mcmp->RID.PortGID.Type.Global.InterfaceID;
 
 	// Get requestor info
-	if ((senderPort = sm_find_active_port_lid(topop, maip->addrInfo.slid))) {
+	/* IBTA A18.5.2.5: requester SLID may identify a VPort endpoint. */
+	if ((senderPort = sm_find_port_lid_ex(topop, maip->addrInfo.slid, 1, &senderVp))) {
 		senderGuid = senderPort->portData->guid;
 		if ((senderNode = sm_find_port_node(topop, senderPort))) {
 			senderName = sm_nodeDescString(senderNode);
@@ -1353,8 +1639,8 @@ sa_McMemberRecord_Delete(Topology_t *topop, Mai_t *maip, uint32_t *records)
 	if (guid == 0x0ull) {
 		maip->base.status = MAD_STATUS_SA_REQ_INVALID_GID;
 		status = VSTATUS_BAD;
-		IB_LOG_ERROR_FMT( "sa_McMemberRecord_Delete", "PortGUID of 0 in request from %s Port %d, PortGUID "FMT_U64", LID 0x%.8X",
-				   senderName, senderPort->index, senderGuid,
+		IB_LOG_ERROR_FMT( "sa_McMemberRecord_Delete", "PortGUID of 0 in request from %s Port %d"FMT_PN", PortGUID "FMT_U64", LID 0x%.8X",
+				   senderName, senderPort->index, sm_GetLogPortName(senderPort), senderGuid,
 				   maip->addrInfo.slid);
 		goto done;
 	}
@@ -1362,16 +1648,17 @@ sa_McMemberRecord_Delete(Topology_t *topop, Mai_t *maip, uint32_t *records)
 	if (prefix != sm_config.subnet_prefix) {
 		maip->base.status = MAD_STATUS_SA_REQ_INVALID_GID;
 		status = VSTATUS_BAD;
-		IB_LOG_ERROR_FMT( "sa_McMemberRecord_Delete", "Bad port GID prefix ("FMT_U64") in request from %s Port %d, PortGUID "FMT_U64", LID 0x%.8X",
-				   prefix, senderName, senderPort->index, senderGuid,
+		IB_LOG_ERROR_FMT( "sa_McMemberRecord_Delete", "Bad port GID prefix ("FMT_U64") in request from %s Port %d"FMT_PN", PortGUID "FMT_U64", LID 0x%.8X",
+				   prefix, senderName, senderPort->index, sm_GetLogPortName(senderPort), senderGuid,
 				   maip->addrInfo.slid);
 		goto done;
 	}
 
-	if ((portp = sm_find_active_port_guid(topop, guid)) == NULL) {
+	/* IBTA A18.5.2.5: PortGID may identify a VPort endpoint. */
+	if ((portp = sm_find_port_guid_ex(topop, guid, 1, &leaveVp)) == NULL) {
 		maip->base.status = MAD_STATUS_SA_REQ_INVALID;
-		IB_LOG_INFINI_INFO_FMT( "sa_McMemberRecord_Delete", "Port not active in current topology GUID "FMT_U64" in request from %s Port %d, PortGUID "FMT_U64", LID 0x%.8X",
-				   guid, senderName, senderPort->index, senderGuid,
+		IB_LOG_INFINI_INFO_FMT( "sa_McMemberRecord_Delete", "Port not active in current topology GUID "FMT_U64" in request from %s Port %d"FMT_PN", PortGUID "FMT_U64", LID 0x%.8X",
+				   guid, senderName, senderPort->index, sm_GetLogPortName(senderPort), senderGuid,
 				   maip->addrInfo.slid);
 		status = VSTATUS_BAD;
 		goto done;
@@ -1398,8 +1685,8 @@ sa_McMemberRecord_Delete(Topology_t *topop, Mai_t *maip, uint32_t *records)
 		maip->base.status = MAD_STATUS_SA_REQ_INVALID_GID;
 		IB_LOG_VERBOSE_FMT_VF( vfp, "sa_McMemberRecord_Delete",
 			   "Could not find multicast GID of "FMT_GID" in list of active multicast GIDs,"
-			   " for request from %s Port %d, PortGUID "FMT_U64", LID 0x%.8X",
-			   mcastGid[0], mcastGid[1], senderName, senderPort->index, senderGuid,
+			   " for request from %s Port %d"FMT_PN", PortGUID "FMT_U64", LID 0x%.8X",
+			   mcastGid[0], mcastGid[1], senderName, senderPort->index, sm_GetLogPortName(senderPort), senderGuid,
 			   maip->addrInfo.slid);
 		status = VSTATUS_BAD;
 		goto done;
@@ -1409,8 +1696,8 @@ sa_McMemberRecord_Delete(Topology_t *topop, Mai_t *maip, uint32_t *records)
 		IB_LOG_VERBOSE_FMT_VF( vfp, "sa_McMemberRecord_Delete",
 			   "Could not find multicast member with port GID of "FMT_GID" in list "
 			   "for multicast group with GID "FMT_GID
-			   " for request from %s Port %d, PortGUID "FMT_U64", LID 0x%.8X",
-			   prefix, guid, mcastGid[0], mcastGid[1], senderName, senderPort->index, senderGuid,
+			   " for request from %s Port %d"FMT_PN", PortGUID "FMT_U64", LID 0x%.8X",
+			   prefix, guid, mcastGid[0], mcastGid[1], senderName, senderPort->index, sm_GetLogPortName(senderPort), senderGuid,
 			   maip->addrInfo.slid);
 		status = VSTATUS_BAD;
 		goto done;
@@ -1426,9 +1713,9 @@ sa_McMemberRecord_Delete(Topology_t *topop, Mai_t *maip, uint32_t *records)
 		((mcMember->state | STL_MCMRECORD_GETJOINSTATE(mcmp)) != mcMember->state)   ) {
 		maip->base.status = MAD_STATUS_SA_REQ_INVALID;
 		IB_LOG_ERROR_FMT_VF( vfp, "sa_McMemberRecord_Delete", "New join state of 0x%.2X does not work "
-			   "with old join state of 0x%.2X for request for %s Port %d, PortGUID "FMT_U64", multicast group "
+			   "with old join state of 0x%.2X for request for %s Port %d"FMT_PN", PortGUID "FMT_U64", multicast group "
 			   "GID "FMT_GID,
-			   STL_MCMRECORD_GETJOINSTATE(mcmp), mcMember->state, nodeName, portp->index, guid, mcastGid[0], mcastGid[1]);
+			   STL_MCMRECORD_GETJOINSTATE(mcmp), mcMember->state, nodeName, portp->index, sm_GetLogPortName(portp), guid, mcastGid[0], mcastGid[1]);
 		status = VSTATUS_BAD;
 		goto done;
 	}
@@ -1437,13 +1724,18 @@ sa_McMemberRecord_Delete(Topology_t *topop, Mai_t *maip, uint32_t *records)
 //	Check to see if this port can delete the McMember.
 //
 	if (mcMember->proxy == 0) {
-		if (portp->portData->lid != maip->addrInfo.slid) {
+		if (
+			(leaveVp ? leaveVp->lid :
+			portp->portData->lid
+			)
+			!= maip->addrInfo.slid) {
 			maip->base.status = MAD_STATUS_SA_REQ_INVALID;
 			IB_LOG_ERROR_FMT_VF( vfp, __func__,
-				"Lid 0x%.8X, %s Port %d, PortGUID "FMT_U64" can not delete record set by "
-				"LID 0x%.8X, %s Port %d, PortGUID "FMT_U64", multicast group GID "FMT_GID,
-				maip->addrInfo.slid, senderName, senderPort->index, senderGuid,
-				portp->portData->lid, nodeName, portp->index, guid, mcastGid[0], mcastGid[1]);
+				"Lid 0x%.8X, %s Port %d"FMT_PN", PortGUID "FMT_U64" can not delete record set by "
+				"LID 0x%.8X, %s Port %d"FMT_PN", PortGUID "FMT_U64", multicast group GID "FMT_GID,
+				maip->addrInfo.slid, senderName, senderPort->index, sm_GetLogPortName(senderPort), senderGuid,
+				leaveVp ? leaveVp->lid :
+				portp->portData->lid, nodeName, portp->index, sm_GetLogPortName(portp), guid, mcastGid[0], mcastGid[1]);
 			status = VSTATUS_BAD;
 			goto done;
 		}
@@ -1453,9 +1745,9 @@ sa_McMemberRecord_Delete(Topology_t *topop, Mai_t *maip, uint32_t *records)
 			IB_LOG_ERROR_FMT_VF( vfp, "sa_McMemberRecord_Delete", "Sender gave bad P_Key of 0x%.4X while "
 				   "record had P_Key of 0x%.4X on request for %s, GUID "FMT_U64", multicast group "
 				   "GID "FMT_GID
-				   " from %s Port %d, PortGUID "FMT_U64" LID 0x%.8X",
+				   " from %s Port %d"FMT_PN", PortGUID "FMT_U64" LID 0x%.8X",
 				   mcmp->P_Key, mcMember->record.P_Key, nodeName, guid, mcastGid[0], mcastGid[1],
-				   senderName, senderPort->index, senderGuid, maip->addrInfo.slid);
+				   senderName, senderPort->index, sm_GetLogPortName(senderPort), senderGuid, maip->addrInfo.slid);
 			status = VSTATUS_BAD;
 			goto done;
 		}
@@ -1470,9 +1762,9 @@ sa_McMemberRecord_Delete(Topology_t *topop, Mai_t *maip, uint32_t *records)
 
 		IB_LOG_ERROR_FMT_VF( vfp, __func__,
 			"Sender gave bad P_Key of 0x%.4X while record had P_Key of 0x%.4X on request for %s, GUID "FMT_U64
-			", multicast group GID "FMT_GID" from %s Port %d, PortGUID "FMT_U64" LID 0x%.8X",
+			", multicast group GID "FMT_GID" from %s Port %d"FMT_PN", PortGUID "FMT_U64" LID 0x%.8X",
 			mcmp->P_Key, mcMember->record.P_Key, nodeName, guid, mcastGid[0], mcastGid[1],
-			senderName, senderPort->index, senderGuid, maip->addrInfo.slid);
+			senderName, senderPort->index, sm_GetLogPortName(senderPort), senderGuid, maip->addrInfo.slid);
 		status = VSTATUS_BAD;
 		goto done;
 	}
@@ -1534,7 +1826,7 @@ sa_McMemberRecord_Delete(Topology_t *topop, Mai_t *maip, uint32_t *records)
 
 	/* Previously we would try to setup the MFT inline with a call to sm_setup_multicast_group. 
 	 * This call could take a long time as it talks to each switch chip in the fabric and
-	 * blocks the SA. Instead, we will tigger a sweep which will pick up the group changes.
+	 * blocks the SA. Instead, we will trigger a sweep which will pick up the group changes.
 	 */
 
 	/* Trigger sm_top to sweep and reprogram the switch MFTs */
@@ -1585,6 +1877,7 @@ sa_McMemberRecord_GetTable(Mai_t *maip, uint32_t *records) {
 	STL_MCMEMBER_RECORD	mcMemTemp = {{{{0}}}};
 	uint64_t		mask;
 	Port_t 			*senderPort;
+	VPort_t			*senderVp = NULL;
 
 	IB_ENTER("sa_McMemberRecord_GetTable", maip, *records, 0, 0);
 
@@ -1635,7 +1928,8 @@ sa_McMemberRecord_GetTable(Mai_t *maip, uint32_t *records) {
 	VirtualFabrics_t *VirtualFabrics = old_topology.vfs_ptr;
 
 	// Get requestor info
-	if ((senderPort = sm_find_active_port_lid(&old_topology, maip->addrInfo.slid)) == NULL) {
+	/* IBTA A18.5.2.5: requester SLID may identify a VPort endpoint. */
+	if ((senderPort = sm_find_port_lid_ex(&old_topology, maip->addrInfo.slid, 1, &senderVp)) == NULL) {
 		maip->base.status = MAD_STATUS_SA_REQ_INVALID;
 		IB_LOG_WARN_FMT( __func__, "Received McMember GetTable request from unknown lid 0x%08X",
 		       maip->addrInfo.slid);
@@ -1695,7 +1989,7 @@ sa_McMemberRecord_GetTable(Mai_t *maip, uint32_t *records) {
 				} else if ((samad.header.mask & STL_MCMEMBER_COMPONENTMASK_MGID) == 0)
 				{
 					/* Per IBTA 15-0.2.5, only return one record per
-					 * multicast group if the MGID is is wildcarded */
+					 * multicast group if the MGID is wildcarded */
 					break;
 				}
 			}
@@ -1730,6 +2024,7 @@ sa_McMemberRecord_IBGetTable(Mai_t *maip, uint32_t *records)
 	IB_MCMEMBER_RECORD	converted;
 	uint64_t		mask;
 	Port_t 			*senderPort;
+	VPort_t			*senderVp = NULL;
 
 	IB_ENTER(__func__, maip, *records, 0, 0);
 
@@ -1762,7 +2057,8 @@ sa_McMemberRecord_IBGetTable(Mai_t *maip, uint32_t *records)
 	VirtualFabrics_t *VirtualFabrics = old_topology.vfs_ptr;
 
 	// Get requestor info
-	if ((senderPort = sm_find_active_port_lid(&old_topology, maip->addrInfo.slid)) == NULL) {
+	/* IBTA A18.5.2.5: requester SLID may identify a VPort endpoint. */
+	if ((senderPort = sm_find_port_lid_ex(&old_topology, maip->addrInfo.slid, 1, &senderVp)) == NULL) {
 		maip->base.status = MAD_STATUS_SA_REQ_INVALID;
 		IB_LOG_WARN_FMT( __func__, "Received McMember GetTable request from unknown lid 0x%08X",
 		       maip->addrInfo.slid);
@@ -1849,7 +2145,7 @@ sa_McMemberRecord_IBGetTable(Mai_t *maip, uint32_t *records)
 				} else if ((samad.header.mask & IB_MCMEMBER_RECORD_COMP_MGID) == 0)
 				{
 					/* Per IBTA 15-0.2.5, only return one record per
-					 * multicast group if the MGID is is wildcarded */
+					 * multicast group if the MGID is wildcarded */
 					break;
 				}
 			}
@@ -1908,7 +2204,7 @@ showStlGroups(int termWidth, uint8_t showNodeName) {
     
     for_all_multicast_groups(dGroup) {
         for_all_multicast_members(dGroup, dMember) {
-            Port_t *portp; 
+            Port_t *portp;
             
             if (i++) 
                 PrintSeparator(&dest); 
@@ -1920,7 +2216,7 @@ showStlGroups(int termWidth, uint8_t showNodeName) {
                     continue;
                 }
                 
-                if ((portp = sm_find_port_guid(&old_topology, dMember->portGuid)) != NULL) {
+                if ((portp = sm_find_port_guid_ex(&old_topology, dMember->portGuid, 0, NULL)) != NULL) {
                     Node_t *nodep; 
                     if ((nodep = sm_find_port_node(&old_topology, portp)) != 0) {
                         nodeName = sm_nodeDescString(nodep); 
@@ -2508,8 +2804,9 @@ sa_updateMcDeleteCountForPort(Port_t *portp) {
 
 	if (portp->portData->mcDeleteCount >= sm_mcDosThreshold) {
 		IB_LOG_WARN_FMT("sa_updateMcDeleteCountForPort", 
-		       "MC Dos threshold exceeded for: Node='%s', GUID="FMT_U64", Port %d; %s port",
-		       sm_nodeDescString(nodep), nodep->nodeInfo.NodeGUID, portp->index, sm_mcDosAction? "bouncing" : "disabling");
+		       "MC Dos threshold exceeded for: Node='%s', GUID="FMT_U64", Port %d"FMT_PN"; %s port",
+		       sm_nodeDescString(nodep), nodep->nodeInfo.NodeGUID, portp->index, sm_GetLogPortName(portp),
+		       sm_mcDosAction? "bouncing" : "disabling");
 
 		portp->portData->mcDeleteStartTime = 0;
 		portp->portData->mcDeleteCount = 0;

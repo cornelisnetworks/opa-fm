@@ -1,6 +1,7 @@
 /* BEGIN_ICS_COPYRIGHT2 ****************************************
 
 Copyright (c) 2015-2017, Intel Corporation
+Copyright (c) 2021-2026, Cornelis Networks
 
 Redistribution and use in source and binary forms, with or without
 modification, are permitted provided that the following conditions are met:
@@ -10,7 +11,7 @@ modification, are permitted provided that the following conditions are met:
     * Redistributions in binary form must reproduce the above copyright
       notice, this list of conditions and the following disclaimer in the
       documentation and/or other materials provided with the distribution.
-    * Neither the name of Intel Corporation nor the names of its contributors
+    * Neither the name of Cornelis Networks nor the names of its contributors
       may be used to endorse or promote products derived from this software
       without specific prior written permission.
 
@@ -37,7 +38,7 @@ OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 //    routines of type Status_t                                         //
 //                                                                      //
 // DATA STRUCTURES                                                      //
-//    Status_t          VIEO specifiec status                           //
+//    Status_t          VIEO-specific status                           //
 //                                                                      //
 // FUNCTIONS                                                            //
 //    None                                                              //
@@ -72,7 +73,7 @@ OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 //     trp  06/10/01  Cleaned up comments				//
 //     trp  07/31/01  Added MAI FILTER and RAW				//
 //     sfw  08/14/01  Added VSTATUS_EVENT_CONSUMED                      //
-//     ram  11/13/01  Fix type (VSTATUS_MAD_OERFLOW)                    //
+//     ram  11/13/01  Fix type (VSTATUS_MAD_OVERFLOW)                   //
 //     dkj  01/09/02  Added VSTATUS_INVALID_GID_INDEX                   //
 //     dkj  03/21/02  Added VSTATUS_BADPAGESIZE                         //
 //     dkj  04/16/02  Added VSTATUS_INVALID_CQ_HANDLE                   //
@@ -102,7 +103,7 @@ typedef	uint32_t	Status_t;
 #define VSTATUS_CONDITIONAL     (13)		// Conditionally good
 #define VSTATUS_NOPORT          (14)		// Port does not exist
 
-#define	VSTATUS_INVALID_HANDL	(15)		// invalid handle
+#define	VSTATUS_INVALID_HANDL	(15)		// Invalid handle
 #define	VSTATUS_INVALID_TYPE	(16)		// invalid type (ib_attr)
 #define	VSTATUS_INVALID_ATTR	(17)		// invalid attribute (ib_attr)
 #define	VSTATUS_INVALID_PROTO	(18)		// invalid protocol (RC,RD,UC,UD,RAW)
@@ -120,7 +121,7 @@ typedef	uint32_t	Status_t;
 
 #define	VSTATUS_INVALID_MAD	(29)		// invalid MAD
 #define	VSTATUS_QFULL		(30)		// Queue is full
-#define	VSTATUS_QEMPTY		(31)		// Queue is full
+#define	VSTATUS_QEMPTY		(31)		// Queue is empty
 
 #define VSTATUS_AGAIN           (32)            // Data not available
 
@@ -203,10 +204,12 @@ typedef	uint32_t	Status_t;
                                                 //   should not be attempted
 #define VSTATUS_TIMEOUT_LIMIT         (109)     // the maximum cumulative timeout limit
                                                 //   was reached
-#define VSTATUS_ITERATOR_OUT_OF_DATE     (119)   // data referred by
-                                                // iterator updated or deleted.
+#define VSTATUS_ITERATOR_OUT_OF_DATE     (119)   // data referred to by
+                                                 // the iterator was updated or deleted.
+
 #define VSTATUS_INSUFFICIENT_PERMISSION  (120)  // client has insufficient
-                                                // privillages for action
+                                                 // privileges for action
+
 #define VSTATUS_INVALID_CQ_HANDLE        (126)  // CQ handle is invalid
 #define VSTATUS_INVALID_FORMAT           (127)  // Data format is invalid
 #define VSTATUS_REJECT                   (128)  // Request rejected

@@ -1,6 +1,7 @@
 /* BEGIN_ICS_COPYRIGHT7 ****************************************
 
 Copyright (c) 2015-2020, Intel Corporation
+Copyright (c) 2021-2026, Cornelis Networks
 
 Redistribution and use in source and binary forms, with or without
 modification, are permitted provided that the following conditions are met:
@@ -10,7 +11,7 @@ modification, are permitted provided that the following conditions are met:
     * Redistributions in binary form must reproduce the above copyright
       notice, this list of conditions and the following disclaimer in the
       documentation and/or other materials provided with the distribution.
-    * Neither the name of Intel Corporation nor the names of its contributors
+    * Neither the name of Cornelis Networks nor the names of its contributors
       may be used to endorse or promote products derived from this software
       without specific prior written permission.
 
@@ -828,6 +829,340 @@ void SCtoVLxMapXmlOutput(IXmlOutputState_t *state, const char *tag, void *data, 
 
 } // End of SCtoVLxMapXmlOutput
 
+static void *SitSCtoVLtMapXmlParserStartOutPort(IXmlParserState_t *state, void *parent, const char **attr)
+{
+	PortMaskSitSCVLTMap *pPortMaskMap;
+	uint8_t outport, i;
+
+	if ( !attr || !attr[0] || ((0 != strcmp(attr[0], "ports")) && (0 != strcmp(attr[0], "port")))) {
+		IXmlParserPrintError(state, "Missing port attribute for SitSCtoVLtMap.OutputPort");
+		return (NULL);
+	}
+
+	if (!(pPortMaskMap = (PortMaskSitSCVLTMap *)MemoryAllocate2AndClear(sizeof(PortMaskSitSCVLTMap), IBA_MEM_FLAG_PREMPTABLE, MYTAG))) {
+		IXmlParserPrintError(state, "Unable to allocate memory");
+		return (NULL);
+	}
+
+	if (!(pPortMaskMap->SitSCVLTMap = (STL_SIT_SCVLTMAP *)MemoryAllocate2AndClear(sizeof(STL_SIT_SCVLTMAP), IBA_MEM_FLAG_PREMPTABLE, MYTAG))) {
+		IXmlParserPrintError(state, "Unable to allocate memory");
+		MemoryDeallocate(pPortMaskMap);
+		return (NULL);
+	}
+
+	if (0 == strcmp(attr[0], "ports")) { // new format, parse the ports
+		if (FSUCCESS != StringToStlPortMask(pPortMaskMap->outports, attr[1])) {
+			IXmlParserPrintError(state, "Invalid ports list attribute in SitSCtoVLtMap.OutputPorts: %s", attr[1]);
+			MemoryDeallocate(pPortMaskMap->SitSCVLTMap);
+			pPortMaskMap->SitSCVLTMap = NULL;
+			MemoryDeallocate(pPortMaskMap);
+			return NULL;
+		}
+	} else { // old format
+		if (FSUCCESS != StringToUint8(&outport, attr[1], NULL, 0, TRUE)) {
+			IXmlParserPrintError(state, "Invalid port list attribute in SitSCtoVLtMap.OutputPort: %s", attr[1]);
+			MemoryDeallocate(pPortMaskMap->SitSCVLTMap);
+			pPortMaskMap->SitSCVLTMap = NULL;
+			MemoryDeallocate(pPortMaskMap);
+			return (NULL);
+		} // parser end function will combine single ports with the same tables
+		StlAddPortToPortMask(pPortMaskMap->outports, outport);
+	}
+
+	// Initialize the list entry
+	ListItemInitState(&pPortMaskMap->SitSCVLTMapListEntry);
+	QListSetObj(&pPortMaskMap->SitSCVLTMapListEntry, pPortMaskMap);
+	// Initialize the SC Map to POD values
+	for (i=0; i<STL_MAX_SCS; i++) {
+		SIT_SC2VLT sitScVl = {.s.SC=i, .s.VL=15, .s.Reserved=0};
+
+		pPortMaskMap->SitSCVLTMap->SitSC2VLtMap[i].s.Sit0ScVl = sitScVl.AsReg16;
+		pPortMaskMap->SitSCVLTMap->SitSC2VLtMap[i].s.Sit1ScVl = sitScVl.AsReg16;
+		pPortMaskMap->SitSCVLTMap->SitSC2VLtMap[i].s.Sit2ScVl = sitScVl.AsReg16;
+		pPortMaskMap->SitSCVLTMap->SitSC2VLtMap[i].s.Sit3ScVl = sitScVl.AsReg16;
+	}
+
+	return (pPortMaskMap);
+
+}	// End of SitSCtoVLtMapXmlParserStartOutPort
+
+static void SitSCtoVLtMapXmlParserEndOutPort(IXmlParserState_t *state, const IXML_FIELD *field, void *object, void *parent, XML_Char *content, unsigned len, boolean valid)
+{
+	PortData *portp = (PortData *)parent;	// parent points to PortData
+	PortMaskSitSCVLTMap *pPortMaskMap = (PortMaskSitSCVLTMap *)object;	// object points to PortMaskSitSCVLTMap
+	uint8_t numports, outport;
+
+	numports = StlNumPortsSetInPortMask(pPortMaskMap->outports, portp->nodep->NodeInfo.NumPorts);
+	// Insert into the maps list
+	if (numports == 1) {
+		// only one port
+		outport = StlGetFirstPortInPortMask(pPortMaskMap->outports);
+		QOSDataAddSitSCVLTMap(portp, outport, pPortMaskMap->SitSCVLTMap);
+
+		// clear out the unneeded stuff created in parser start
+		MemoryDeallocate(pPortMaskMap->SitSCVLTMap);
+		pPortMaskMap->SitSCVLTMap = NULL;
+		MemoryDeallocate(pPortMaskMap);
+	} else {
+		QListInsertTail(&portp->pQOS->SitSCVLTMapList, &pPortMaskMap->SitSCVLTMapListEntry);
+	}
+
+	if (! valid)
+		goto failvalidate;
+	return;
+
+failvalidate:
+	// SitSCtoVLtMapXmlParserEnd will free as needed
+	return;
+
+}	// End of SitSCtoVLtMapXmlParserEndOutPort
+
+static void *SitSCtoVLtMapXmlParserStartOutPortSC(IXmlParserState_t *state, void *parent, const char **attr)
+{
+	PortMaskSitSCVLTMap *pPortMaskMap = (PortMaskSitSCVLTMap *)parent;	// parent points to PortMaskSitSCVLTMap for given port mask
+	uint8 sc;
+
+	if ( !attr || !attr[0] || (0 != strcmp(attr[0], "SC"))) {
+		IXmlParserPrintError(state, "Missing SC attribute for SitSC2VLtMap.VL");
+		return (NULL);
+	}
+
+	if (FSUCCESS != StringToUint8(&sc, attr[1], NULL, 0, TRUE)) {
+		IXmlParserPrintError(state, "Invalid SC attribute in SitSC2VLtMap.VL SC: %s", attr[1]);
+		return (NULL);
+	}
+	if (sc >= STL_MAX_SCS) {
+		IXmlParserPrintError(state, "SC attribute Out-of-Range in SitSC2VLtMap.VL SC: %s", attr[1]);
+		return (NULL);
+	}
+
+	return &(pPortMaskMap->SitSCVLTMap->SitSC2VLtMap[sc]);
+}	// End of SitSCtoVLtMapXmlParserStartOutPortSC
+
+static void SitSCtoVLtMapXmlParserEndOutPortSC(IXmlParserState_t *state, const IXML_FIELD *field, void *object, void *parent, XML_Char *content, unsigned len, boolean valid, SitScvltEnum_t situation)
+{
+	// parent points to STL_SCSCMAP for given output port
+	PortMaskSitSCVLTMap *pPortMaskMap = (PortMaskSitSCVLTMap *)parent;	// parent points to PortMaskSCSCMap for given port mask
+	STL_SIT_SC2VLT *pSitSC2VLt = (STL_SIT_SC2VLT*)object; // object points to specific VLs entry
+	SIT_SC2VLT sitScVlt;
+	uint8 sc, vl;
+
+	if (!pPortMaskMap || !pSitSC2VLt) {
+		return;
+	}
+
+	sc = pSitSC2VLt - pPortMaskMap->SitSCVLTMap->SitSC2VLtMap;	// input SitSC2VLt Map entry
+
+	if (! valid)
+		goto failvalidate;
+
+	if (!content || !len) {
+		IXmlParserPrintError(state, "No VL Value in Sit%uSC2VLtMap.VL for SC %u", situation, sc);
+		return;
+	}
+
+	if (StringToUint8(&vl, content, NULL, 0, TRUE) != FSUCCESS) {
+		IXmlParserPrintError(state, "Invalid VL Value in Sit%uSC2VLtMap.VL for SC: %u VL: %s", situation, sc, content);
+		return;
+	}
+
+	if (vl >= STL_MAX_VLS) {
+		IXmlParserPrintError(state, "VL Out-of-range in Sit%uSC2VLtMap.VL for SC: %u VL: %u", situation, sc, vl);
+		return;
+	}
+
+	switch (situation) {
+	case Enum_Sit0SCVLt:
+		sitScVlt.AsReg16 = pSitSC2VLt->s.Sit0ScVl;
+		sitScVlt.s.VL = vl;
+		pSitSC2VLt->s.Sit0ScVl = sitScVlt.AsReg16;
+		break;
+	case Enum_Sit1SCVLt:
+		sitScVlt.AsReg16 = pSitSC2VLt->s.Sit1ScVl;
+		sitScVlt.s.VL = vl;
+		pSitSC2VLt->s.Sit1ScVl = sitScVlt.AsReg16;
+		break;
+	case Enum_Sit2SCVLt:
+		sitScVlt.AsReg16 = pSitSC2VLt->s.Sit2ScVl;
+		sitScVlt.s.VL = vl;
+		pSitSC2VLt->s.Sit2ScVl = sitScVlt.AsReg16;
+		break;
+	case Enum_Sit3SCVLt:
+		sitScVlt.AsReg16 = pSitSC2VLt->s.Sit3ScVl;
+		sitScVlt.s.VL = vl;
+		pSitSC2VLt->s.Sit3ScVl = sitScVlt.AsReg16;
+		break;
+	default:
+		break;
+	}
+
+	return;
+
+failvalidate:
+	// SitSCtoVLtMapXmlParserEnd will free as needed
+	return;
+
+}	// End of SitSCtoVLtMapXmlParserEndOutPortSC
+
+static void Sit0SCtoVLtMapXmlParserEndOutPortSC(IXmlParserState_t *state, const IXML_FIELD *field, void *object, void *parent, XML_Char *content, unsigned len, boolean valid)
+{
+	SitSCtoVLtMapXmlParserEndOutPortSC(state, field, object, parent, content, len, valid, Enum_Sit0SCVLt);
+	return;
+}
+
+static void Sit1SCtoVLtMapXmlParserEndOutPortSC(IXmlParserState_t *state, const IXML_FIELD *field, void *object, void *parent, XML_Char *content, unsigned len, boolean valid)
+{
+	SitSCtoVLtMapXmlParserEndOutPortSC(state, field, object, parent, content, len, valid, Enum_Sit1SCVLt);
+	return;
+}
+
+static void Sit2SCtoVLtMapXmlParserEndOutPortSC(IXmlParserState_t *state, const IXML_FIELD *field, void *object, void *parent, XML_Char *content, unsigned len, boolean valid)
+{
+	SitSCtoVLtMapXmlParserEndOutPortSC(state, field, object, parent, content, len, valid, Enum_Sit2SCVLt);
+	return;
+}
+
+static void Sit3SCtoVLtMapXmlParserEndOutPortSC(IXmlParserState_t *state, const IXML_FIELD *field, void *object, void *parent, XML_Char *content, unsigned len, boolean valid)
+{
+	SitSCtoVLtMapXmlParserEndOutPortSC(state, field, object, parent, content, len, valid, Enum_Sit3SCVLt);
+	return;
+}
+
+IXML_FIELD SitSCtoVLtMapOutPortSitFields[] = {
+	{ tag:"SIT0SCVLt", format:'k', start_func:SitSCtoVLtMapXmlParserStartOutPortSC, end_func:Sit0SCtoVLtMapXmlParserEndOutPortSC },
+	{ tag:"SIT1SCVLt", format:'k', start_func:SitSCtoVLtMapXmlParserStartOutPortSC, end_func:Sit1SCtoVLtMapXmlParserEndOutPortSC },
+	{ tag:"SIT2SCVLt", format:'k', start_func:SitSCtoVLtMapXmlParserStartOutPortSC, end_func:Sit2SCtoVLtMapXmlParserEndOutPortSC },
+	{ tag:"SIT3SCVLt", format:'k', start_func:SitSCtoVLtMapXmlParserStartOutPortSC, end_func:Sit3SCtoVLtMapXmlParserEndOutPortSC },
+	{ NULL }
+};
+
+IXML_FIELD SitSCtoVLtMapOutPortFields[] = {
+	{ tag:"OutputPort", format:'C', subfields:SitSCtoVLtMapOutPortSitFields, start_func:SitSCtoVLtMapXmlParserStartOutPort, end_func:SitSCtoVLtMapXmlParserEndOutPort},
+	{ NULL }
+};
+
+/****************************************************************************/
+/* PortData SitSCtoVLt Input/Output functions */
+
+static void SitSCtoVLtMapXmlOutputPortAttr(IXmlOutputState_t *state, void *data)
+{
+	IXmlOutputPrint(state, " ports=\"%s\"", (char *)data);
+}
+
+static void SitSCtoVLtMapXmlOutputSCAttr(IXmlOutputState_t *state, void *data)
+{
+	IXmlOutputPrint(state, " SC=\"%u\"", *(uint8 *)data);
+}
+
+static void *SitSCtoVLtMapXmlParserStart(IXmlParserState_t *state, void *parent, const char **attr)
+{
+	PortData *portp = (PortData *)parent; // parent points to PortData
+	NodeData *nodep = portp->nodep;
+	QOSData *pQOS = portp->pQOS;
+
+	if (nodep->NodeInfo.NodeType != STL_NODE_SW) {
+		IXmlParserPrintError(state, "SitSCtoVLtMap only valid for switches");
+		return (NULL);
+	}
+
+	if (portp->PortNum == 0) {
+		IXmlParserPrintError(state, "SitSCtoVLtMap only valid for switch external ports");
+		return (NULL);
+	}
+
+	if (!pQOS) {
+		if (!(pQOS = portp->pQOS = (QOSData*)MemoryAllocate2AndClear(
+				sizeof(QOSData), IBA_MEM_FLAG_PREMPTABLE, MYTAG ))) {
+			IXmlParserPrintError(state, "Unable to allocate memory");
+			return (NULL);
+		}
+	}
+
+	QListInitState(&pQOS->SitSCVLTMapList);
+	if (!QListInit(&pQOS->SitSCVLTMapList)) {
+		IXmlParserPrintError(state, "Unable to initialize SitSCVLTMaps list");
+		MemoryDeallocate(pQOS);
+		return (NULL);
+	}
+
+	return (parent);
+
+} // End of SitSCtoVLtMapXmlParserStart
+
+static void SitSCtoVLtMapXmlParserEnd(IXmlParserState_t *state, const IXML_FIELD *field, void *object, void *parent, XML_Char *content, unsigned len, boolean valid)
+{
+	// parent points to PortData
+	if (!valid)
+		goto failvalidate;
+	return;
+
+failvalidate:
+	PortDataFreeQOSData(IXmlParserGetContext(state), (PortData *)parent);
+	return;
+} // End of SitSCtoVLtMapXmlParserEnd
+
+void SitSCtoVLtMapXmlOutput(IXmlOutputState_t *state, const char *tag, void *data)
+{
+	PortData *portp = (PortData *)data; // data points to PortData
+	NodeData *nodep = portp->nodep;
+	LIST_ITEM *p;
+	SIT_SC2VLT sitScVlt;
+	uint8 sc, situation;
+	char sitName[64];
+
+	// SitSCVLt Map only applicable to switch external ports
+	ASSERT(nodep->NodeInfo.NodeType == STL_NODE_SW && portp->PortNum != 0);
+
+	if (QListHead(&portp->pQOS->SitSCVLTMapList) != NULL) {
+		IXmlOutputStartTag(state, tag);
+
+		for (p = QListHead(&portp->pQOS->SitSCVLTMapList); p != NULL; p = QListNext(&portp->pQOS->SitSCVLTMapList, p)) {
+			PortMaskSitSCVLTMap *pPortMaskMap = (PortMaskSitSCVLTMap *)QListObj(p);
+			STL_SIT_SCVLTMAP *pSitSCVLtMap = pPortMaskMap->SitSCVLTMap;
+			int buflen = portp->nodep->NodeInfo.NumPorts*3;
+			char buf[buflen];
+
+			FormatStlPortMask(buf, pPortMaskMap->outports, portp->nodep->NodeInfo.NumPorts, buflen);
+
+			IXmlOutputStartAttrTag(state, "OutputPort", &buf[7],
+				SitSCtoVLtMapXmlOutputPortAttr);
+
+			for (situation = 0; situation < 4; situation++)
+			{
+				for (sc = 0; sc < STL_MAX_SCS; sc++)
+				{
+					snprintf(sitName, sizeof(sitName), "SIT%uSCVLt", situation);
+					switch (situation)
+					{
+					case Enum_Sit0SCVLt:
+						sitScVlt.AsReg16 = pSitSCVLtMap->SitSC2VLtMap[sc].s.Sit0ScVl;
+						break;
+					case Enum_Sit1SCVLt:
+						sitScVlt.AsReg16 = pSitSCVLtMap->SitSC2VLtMap[sc].s.Sit1ScVl;
+						break;
+					case Enum_Sit2SCVLt:
+						sitScVlt.AsReg16 = pSitSCVLtMap->SitSC2VLtMap[sc].s.Sit2ScVl;
+						break;
+					case Enum_Sit3SCVLt:
+						sitScVlt.AsReg16 = pSitSCVLtMap->SitSC2VLtMap[sc].s.Sit3ScVl;
+						break;
+					default:
+						break;
+					}
+
+					IXmlOutputStartAttrTag(state, sitName, &sc, SitSCtoVLtMapXmlOutputSCAttr);
+					IXmlOutputPrint(state, "%u", sitScVlt.s.VL);
+					IXmlOutputEndTag(state, sitName);
+				}
+			}
+
+			IXmlOutputEndTag(state, "OutputPort");
+		}
+
+		IXmlOutputEndTag(state, tag);
+	}
+} // End of SitSCtoVLtMapXmlOutput
+
 /****************************************************************************/
 /* PortData VLArbitration Weight Input/Output functions */
 
@@ -1421,6 +1756,39 @@ static void PortDataXmlOutputLinkWidthDowngradeRxActive(IXmlOutputState_t *state
 		((PortData*)data)->PortInfo.LinkWidthDowngrade.RxActive);
 }
 
+/* special handling: Port Subdivision ParentPortNum */
+static void PortDataXmlOutputPsdParentPortNum(IXmlOutputState_t *state, const char *tag, void *data)
+{
+	IXmlOutputUint(state, tag, ((PortData*)data)->PortInfoExtension.PortSubdivision.ParentPortNum);
+}
+
+/* special handling: Port Subdivision Port Type */
+static void PortDataXmlOutputPsdPortType(IXmlOutputState_t *state, const char *tag, void *data)
+{
+	IXmlOutputPortSubdivisionPortTypeValue(state, tag, ((PortData *)data)->PsdPortType);
+}
+
+/* special handling: Port Subdivision Enabled */
+static void PortDataXmlOutputPsdEnabled(IXmlOutputState_t *state, const char *tag, void *data)
+{
+	IXmlOutputLinkWidthValue(state, tag,
+		((PortData*)data)->PortInfoExtension.PortSubdivision.PortSubdivisionPolicy.Enabled);
+}
+
+/* special handling: Port Subdivision Supported */
+static void PortDataXmlOutputPsdSupported(IXmlOutputState_t *state, const char *tag, void *data)
+{
+	IXmlOutputLinkWidthValue(state, tag,
+		((PortData*)data)->PortInfoExtension.PortSubdivision.PortSubdivisionPolicy.Supported);
+}
+
+/* special handling: Port Subdivision Active */
+static void PortDataXmlOutputPsdActive(IXmlOutputState_t *state, const char *tag, void *data)
+{
+	IXmlOutputLinkWidthValue(state, tag,
+		((PortData*)data)->PortInfoExtension.PortSubdivision.PortSubdivisionPolicy.Active);
+}
+
 /* bitfields needs special handling: LinkSpeedSupported */
 static void PortDataXmlOutputLinkSpeedSupported(IXmlOutputState_t *state, const char *tag, void *data)
 {
@@ -1928,6 +2296,22 @@ static void PortDataXmlOutputSCtoVLntMap(IXmlOutputState_t *state, const char *t
 }
 
 /** =========================================================================
+ * SitSCVLt Mapping Table functions
+ */
+static void PortDataXmlOutputSitSCtoVLtMap(IXmlOutputState_t *state, const char *tag, void *data)
+{
+	PortData *portp = (PortData *)data;
+	NodeData *nodep = portp->nodep;
+	if ( (((PortData*)data)->nodep) && ((PortData*)data)->pQOS &&
+			((PortData*)data)->nodep->NodeInfo.NodeType == STL_NODE_SW &&
+			((PortData*)data)->PortNum != 0 &&
+			(getIsSitSCVLtSupported(nodep, portp))) {
+		SitSCtoVLtMapXmlOutput(state, tag, data);
+	}
+}
+
+
+/** =========================================================================
  * Buffer Control Table I/O functions
  */
 void BCTXmlOutputVLLimitAttr(struct IXmlOutputState *state, void *data)
@@ -2007,7 +2391,7 @@ static void *BCTVLLimitStartFunc(IXmlParserState_t *state, void *parent, const c
 }
 
 /** =========================================================================
- * Buffer Control Table Feild Definitions
+ * Buffer Control Table Field Definitions
  */
 // parent is STL_BUFFER_CONTROL_TABLE_VL_s
 static IXML_FIELD BCTVLLimitFields[] = {
@@ -2250,6 +2634,226 @@ static void PortDataXmlOutputCableInfo(IXmlOutputState_t *state, const char *tag
 
 	IXmlOutputEndTag(state, tag);
 }
+
+static void *PortDataBWArbXmlParserStart(IXmlParserState_t *state, void *parent, const char **attr)
+{
+	PortData *portp = (PortData *)parent;	// parent points to PortData
+
+	if (!portp->pQOS) {
+		if (!(portp->pQOS = (QOSData *)MemoryAllocate2AndClear(
+			sizeof(QOSData), IBA_MEM_FLAG_PREMPTABLE, MYTAG))) {
+			IXmlParserPrintError(state, "Unable to allocate memory");
+			return (NULL);
+		}
+	}
+
+	return portp->pQOS->u.BwArbTable;
+}
+
+static void PortDataBWArbXmlParserEnd(IXmlParserState_t *state, const IXML_FIELD *field, void *object, void *parent, XML_Char *content, unsigned len, boolean valid)
+{
+	// parent points to PortData
+	if (! valid)
+		goto failvalidate;
+	return;
+
+failvalidate:
+	PortDataFreeQOSData(IXmlParserGetContext(state), (PortData *)parent);
+	return;
+}
+
+static void *BWArbXmlParserStartGroups(IXmlParserState_t *state, void *parent, const char **attr)
+{
+	// parent points to STL_BWARB_TABLE
+	STL_BW_ARB_TABLE *BWTable = &(((STL_BW_ARB_TABLE *)parent)[0]);
+	STL_BW_ELEMENT *BWGroups = BWTable->BwGroup;
+
+	return ((void *) BWGroups);
+}
+
+static void BWArbXmlParserEndGroups(IXmlParserState_t *state, const IXML_FIELD *field, void *object, void *parent, XML_Char *content, unsigned len, boolean valid)
+{
+	return;
+}
+
+static void *BWArbXmlParserStartElement(IXmlParserState_t *state, void *parent, const char **attr)
+{
+	// parent points to STL_BW_ELEMENT
+	uint8 index = 0;
+	if ( !attr || !attr[0] || (0 != strcmp(attr[0], "idx"))) {
+		IXmlParserPrintError(state, "Missing idx attribute for BWElement");
+		return (NULL);
+	}
+
+	if (FSUCCESS != StringToUint8(&index, attr[1], NULL, 0, TRUE)) {
+		IXmlParserPrintError(state, "Invalid idx value in BWElement"
+			"   idx: %s", attr[1]);
+		return (NULL);
+	}
+	if(index < 0 || index > 31){
+		IXmlParserPrintError(state, "idx value is Out-of-Range [0,31]"
+			"   idx: %s", attr[1]);
+		return (NULL);
+	}
+	vlVLArb = index;
+	return ((void *)(&((STL_BW_ELEMENT *)parent)[index]));
+}
+
+static void BWArbXmlParserEndElement(IXmlParserState_t *state, const IXML_FIELD *field, void *object, void *parent, XML_Char *content, unsigned len, boolean valid)
+{
+	return;
+}
+
+static void *BWArbXmlParserStartMatrix(IXmlParserState_t *state, void *parent, const char **attr)
+{
+	// parent points to STL_BWARB_TABLE
+	STL_BW_ARB_TABLE *BWTable = &(((STL_BW_ARB_TABLE *)parent)[1]);
+	uint32 *BWMatrix = BWTable->Matrix;
+
+	return ((void *) BWMatrix);
+}
+
+static void BWArbXmlParserEndMatrix(IXmlParserState_t *state, const IXML_FIELD *field, void *object, void *parent, XML_Char *content, unsigned len, boolean valid)
+{
+	return;
+}
+
+static void *BWArbXmlParserStartMatrixEntry(IXmlParserState_t *state, void *parent, const char **attr)
+{
+	// parent points to STL_BW_ARB_TABLE->Matrix
+	uint8 index = 0;
+	if ( !attr || !attr[0] || (0 != strcmp(attr[0], "VL"))) {
+		IXmlParserPrintError(state, "Missing VL attribute for BWMatrixEntry");
+		return (NULL);
+	}
+
+	if (FSUCCESS != StringToUint8(&index, attr[1], NULL, 0, TRUE)) {
+		IXmlParserPrintError(state, "Invalid VL value for BWMatrixEntry"
+			"   VL: %s", attr[1]);
+		return (NULL);
+	}
+
+	if(index < 0 || index > 31){
+		IXmlParserPrintError(state, "VL value is Out-of-Range [0,31]"
+			"   VL: %s", attr[1]);
+		return (NULL);
+	}
+
+	vlVLArb = index;
+	return parent;
+}
+
+static void BWArbXmlParserEndMatrixEntry(IXmlParserState_t *state, const IXML_FIELD *field, void *object, void *parent, XML_Char *content, unsigned len, boolean valid)
+{
+	uint32 *BWMatrixEntry = (uint32 *)parent;
+	uint32 VLMask;
+	if(!valid)
+		return;
+
+	if (FSUCCESS != StringToUint32(&VLMask, content, NULL, 0, TRUE)) {
+		IXmlParserPrintError(state, "Invalid BW_VL Value in BWArbitration Matrix for VL %u  BW_VL: %s", vlVLArb, content);
+		return;
+	}
+
+	BWMatrixEntry[vlVLArb] = VLMask;
+	return;
+}
+
+static void XmlOutputBWArb(IXmlOutputState_t *state, const char *tag,
+	STL_BW_ARB_TABLE *arbTbl, STL_BW_ARB_TABLE *arbMtrx)
+{
+	int ix;
+
+	IXmlOutputStartTag(state, tag);
+
+	if (arbTbl) {
+		IXmlOutputStartTag(state, "BWGroup");
+		for (ix = 0; ix < STL_MAX_BW_GROUPS; ix++)
+		{
+			IXmlOutputStartTag(state, "BWElement");
+			IXmlOutputAttrFmt(state, "idx", "%u", ix);
+
+			IXmlOutputStartTag(state, "BWPercentage");
+			IXmlOutputPrint(state, "%u", arbTbl->BwGroup[ix].BwPercentage);
+			IXmlOutputEndTag(state, "BWPercentage");
+
+			IXmlOutputStartTag(state, "BWPriority");
+			IXmlOutputPrint(state, "%u", arbTbl->BwGroup[ix].Priority);
+			IXmlOutputEndTag(state, "BWPriority");
+
+			IXmlOutputStartTag(state, "BWVLMask");
+			IXmlOutputPrint(state, "0x%x", arbTbl->BwGroup[ix].VLMask);
+			IXmlOutputEndTag(state, "BWVLMask");
+
+			IXmlOutputEndTag(state, "BWElement");
+		}
+		IXmlOutputEndTag(state, "BWGroup");
+	}
+
+	if (arbMtrx) {
+		IXmlOutputStartTag(state, "BWMatrix");
+		for (ix = 0; ix < STL_MAX_VLS; ix++)
+		{
+			IXmlOutputStartTag(state, "BWMatrixEntry");
+			IXmlOutputAttrFmt(state, "VL", "%u", ix);
+			IXmlOutputPrint(state, "0x%x", arbMtrx->Matrix[ix]);
+			IXmlOutputEndTag(state, "BWMatrixEntry");
+		}
+		IXmlOutputEndTag(state, "BWMatrix");
+	}
+
+	IXmlOutputEndTag(state, tag);
+}
+
+void PortDataXmlOutputBWArb(IXmlOutputState_t *state, const char *tag, void *data)
+{
+	PortData *pd = (PortData*)data;
+	STL_BW_ARB_TABLE *arbTbl;
+	STL_BW_ARB_TABLE *arbMtrx;
+	int bwMeter;
+	int res = getBwMeter(pd, &bwMeter);
+	DEBUG_ASSERT(!res);
+	if (res) {
+		fprintf(stderr, "Error-%s: failed to determine "
+			"Failed to determine if BwMeter is supported. Not outputting BWArb\n", __func__);
+		return;
+	}
+
+	if (!pd->pQOS || !bwMeter)
+		return;
+
+	arbTbl = pd->pQOS->u.BwArbTable;
+	arbMtrx = &pd->pQOS->u.BwArbTable[1];
+
+	XmlOutputBWArb(state, tag, arbTbl, arbMtrx);
+}
+
+IXML_FIELD BWArbElementFields[] = {
+	{ tag:"BWPriority", format:'U', IXML_FIELD_INFO(STL_BW_ELEMENT, Priority) },
+	{ tag:"BWPercentage", format:'U', IXML_FIELD_INFO(STL_BW_ELEMENT, BwPercentage) },
+	{ tag:"BWVLMask", format:'U', IXML_FIELD_INFO(STL_BW_ELEMENT, VLMask) },
+	{ NULL }
+};
+
+IXML_FIELD BWArbGroupFields[] = {
+	{ tag:"BWElement", format:'k', subfields:BWArbElementFields, start_func:BWArbXmlParserStartElement, end_func:BWArbXmlParserEndElement},
+	{ NULL }
+};
+
+IXML_FIELD BWArbMatrixFields[] = {
+	{ tag:"BWMatrixEntry", format:'k', start_func:BWArbXmlParserStartMatrixEntry, end_func:BWArbXmlParserEndMatrixEntry},
+	{ NULL }
+};
+
+IXML_FIELD SwitchDataBWArbFields[] = {
+	{ tag:"BWGroup", format:'k', subfields:BWArbGroupFields, start_func:BWArbXmlParserStartGroups, end_func:BWArbXmlParserEndGroups},
+	{ NULL }
+};
+IXML_FIELD BWArbFields[] = {
+	{ tag:"BWGroup", format:'k', subfields:BWArbGroupFields, start_func:BWArbXmlParserStartGroups, end_func:BWArbXmlParserEndGroups},
+	{ tag:"BWMatrix", format:'k', subfields:BWArbMatrixFields, start_func:BWArbXmlParserStartMatrix, end_func:BWArbXmlParserEndMatrix},
+	{ NULL }
+};
 
 
 /** =========================================================================
@@ -2756,6 +3360,739 @@ static IXML_FIELD MulticastFields[] = {
 	{ NULL }
 };
 
+static void *TelemTvlMapParserStart(IXmlParserState_t *state, void *parent, const char **attr)
+{
+	STL_SWITCH_TELEM_EXG_TX_PORT_BLK* blk = (STL_SWITCH_TELEM_EXG_TX_PORT_BLK*) parent;
+	if (attr == NULL) {
+		IXmlParserPrintError(state, "Failed to parse IND Attribute");
+		return NULL;
+	}
+	
+	return &blk->Vlr2TvlMap;
+}
+
+static void TelemTvlMapParserEnd(IXmlParserState_t *state, const IXML_FIELD *field, void *object, void *parent, XML_Char *content, unsigned len, boolean valid)
+{
+	if (!valid) {
+		IXmlParserPrintError(state, "Error Parsing TvlMap");
+		return;
+	}
+	uint64* value = MemoryAllocate2AndClear(sizeof(uint64), IBA_MEM_FLAG_PREMPTABLE, MYTAG);
+
+	if (!IXmlParseUint64(state, content, len, value))
+	{
+		IXmlParserPrintError(state, "Failed to parse value");
+		goto done;
+	}
+	if (!object)
+	{
+		IXmlParserPrintError(state, "Failed to parse value");
+		goto done;
+	}
+
+
+	STL_VLR2TVL_MAP* val = (STL_VLR2TVL_MAP*) value;
+	STL_VLR2TVL_MAP* obj = (STL_VLR2TVL_MAP*) object;
+	obj->s.Vlr0Tvl = val->s.Vlr0Tvl;
+	obj->s.Vlr1Tvl = val->s.Vlr1Tvl;
+	obj->s.Vlr2Tvl = val->s.Vlr2Tvl;
+	obj->s.Vlr3Tvl = val->s.Vlr3Tvl;
+	obj->s.Vlr4Tvl = val->s.Vlr4Tvl;
+	obj->s.Vlr5Tvl = val->s.Vlr5Tvl;
+	obj->s.Vlr6Tvl = val->s.Vlr6Tvl;
+	obj->s.Vlr7Tvl = val->s.Vlr7Tvl;
+done:
+	MemoryDeallocate(value);
+	return;
+}
+
+static void *TelemTvlParserStart(IXmlParserState_t *state, void *parent, const char **attr)
+{
+	uint32 ind;
+	STL_SWITCH_TELEM_EXG_MONITOR* mon = (STL_SWITCH_TELEM_EXG_MONITOR*) parent;
+	if (attr == NULL) {
+		IXmlParserPrintError(state, "Failed to parse IND Attribute");
+		return NULL;
+	}
+
+	int i = 0;
+	while (attr[i]) {
+		if (!strcmp("IND", attr[i]) && attr[i+1] != NULL) {
+			if (FSUCCESS != StringToUint32(&ind, attr[i+1], NULL, 0, TRUE)) {
+				IXmlParserPrintError(state, "Failed to parse IND Attribute: invalid value '%s'", attr[i+1]);
+				return NULL;
+			}
+			if (ind < STL_MAX_VLS)
+				return &mon->TVL[ind];
+		}
+		i++;
+	}
+
+	IXmlParserPrintError(state, "Failed to parse IND Attribute: out of range");
+	return NULL;
+
+}
+
+static void TelemTvlParserEnd(IXmlParserState_t *state, const IXML_FIELD *field, void *object, void *parent, XML_Char *content, unsigned len, boolean valid)
+{
+	if (!valid) {
+		IXmlParserPrintError(state, "Error Parsing Tvl");
+		return;
+	}
+
+	if (!IXmlParseUint64(state, content, len, (uint64*) object))
+	{
+		IXmlParserPrintError(state, "Failed to parse value");
+	}
+}
+
+static void *TelemTvlSelParserStart(IXmlParserState_t *state, void *parent, const char **attr)
+{
+	STL_SWITCH_TELEM_EXG_TX_PORT_BLK* blk = (STL_SWITCH_TELEM_EXG_TX_PORT_BLK*) parent;
+	if (attr == NULL) {
+		IXmlParserPrintError(state, "Failed to parse IND Attribute");
+		return NULL;
+	}
+	
+	return &blk->Vlt2TvlSel;
+}
+
+static void TelemTvlSelParserEnd(IXmlParserState_t *state, const IXML_FIELD *field, void *object, void *parent, XML_Char *content, unsigned len, boolean valid)
+{
+	if (!valid) {
+		IXmlParserPrintError(state, "Error Parsing TvlSel");
+		return;
+	}
+	uint64* value = MemoryAllocate2AndClear(sizeof(uint64), IBA_MEM_FLAG_PREMPTABLE, MYTAG);
+
+	if (!IXmlParseUint64(state, content, len, value))
+	{
+		IXmlParserPrintError(state, "Failed to parse value");
+		goto done;
+	}
+
+	STL_VLT2TVL_SEL* val = (STL_VLT2TVL_SEL*) value;
+	STL_VLT2TVL_SEL* obj = (STL_VLT2TVL_SEL*) object;
+	obj->s.Vlt2TvlSel0 = val->s.Vlt2TvlSel0;
+	obj->s.Vlt2TvlSel1 = val->s.Vlt2TvlSel1;
+	obj->s.Vlt2TvlSel2 = val->s.Vlt2TvlSel2;
+	obj->s.Vlt2TvlSel3 = val->s.Vlt2TvlSel3;
+	obj->s.Vlt2TvlSel4 = val->s.Vlt2TvlSel4;
+	obj->s.Vlt2TvlSel5 = val->s.Vlt2TvlSel5;
+done:
+	MemoryDeallocate(value);
+	return;
+}
+
+static void *TelemLowParserStart(IXmlParserState_t *state, void *parent, const char **attr)
+{
+	return parent;
+}
+
+static void TelemLowParserEnd(IXmlParserState_t *state, const IXML_FIELD *field, void *object, void *parent, XML_Char *content, unsigned len, boolean valid)
+{
+	if (!valid) {
+		IXmlParserPrintError(state, "Error Parsing Low");
+		return;
+	}
+	uint64* value = MemoryAllocate2AndClear(sizeof(uint64), IBA_MEM_FLAG_PREMPTABLE, MYTAG);
+	if (!IXmlParseUint64(state, content, len, value))
+	{
+		IXmlParserPrintError(state, "Failed to parse value");
+		goto done;
+	}
+
+	STL_DOWNSTREAM_PORT_ENABLE* obj = (STL_DOWNSTREAM_PORT_ENABLE*) object;
+	memcpy(&obj->Low.s, value, sizeof(uint64));
+done:
+	MemoryDeallocate(value);
+	return;
+
+}
+
+static void *TelemHighParserStart(IXmlParserState_t *state, void *parent, const char **attr)
+{
+	return parent;
+}
+
+static void TelemHighParserEnd(IXmlParserState_t *state, const IXML_FIELD *field, void *object, void *parent, XML_Char *content, unsigned len, boolean valid)
+{
+	if (!valid) {
+		IXmlParserPrintError(state, "Error Parsing High");
+		return;
+	}
+	uint64* value = MemoryAllocate2AndClear(sizeof(uint64), IBA_MEM_FLAG_PREMPTABLE, MYTAG);
+
+	if (!IXmlParseUint64(state, content, len, value))
+	{
+		IXmlParserPrintError(state, "Failed to parse value");
+		goto done;
+	}
+
+	STL_DOWNSTREAM_PORT_ENABLE* obj = (STL_DOWNSTREAM_PORT_ENABLE*) object;
+	memcpy(&obj->High.s, value, sizeof(uint64));
+done:
+	MemoryDeallocate(value);
+	return;
+
+}
+
+static void *TelemDstrmPortEnableParserStart(IXmlParserState_t *state, void *parent, const char **attr)
+{
+	uint32 ind;
+	STL_SWITCH_TELEM_EXG_CONFIG* cfg = (STL_SWITCH_TELEM_EXG_CONFIG*) parent;
+	if (attr == NULL) {
+		IXmlParserPrintError(state, "Failed to parse IND Attribute");
+		return NULL;
+	}
+
+	int i = 0;
+	while (attr[i]) {
+		if (!strcmp("IND", attr[i]) && attr[i+1] != NULL) {
+			if (FSUCCESS != StringToUint32(&ind, attr[i+1], NULL, 0, TRUE)) {
+				IXmlParserPrintError(state, "Failed to parse IND Attribute: invalid value '%s'", attr[i+1]);
+				return NULL;
+			}
+			if (ind < STL_TELEM_MAX_COORD)
+				return &cfg->DownstreamPortEnable[ind];
+		}
+		i++;
+	}
+
+	IXmlParserPrintError(state, "Failed to parse IND Attribute: out of range");
+	return NULL;
+
+}
+
+static void TelemDstrmPortEnableParserEnd(IXmlParserState_t *state, const IXML_FIELD *field, void *object, void *parent, XML_Char *content, unsigned len, boolean valid)
+{
+	if (!valid) {
+		IXmlParserPrintError(state, "Error Parsing DownstreamPortEnable");
+		return;
+	}
+	return;
+}
+
+static void *TelemCfgScalingPeriodParserStart(IXmlParserState_t *state, void *parent, const char **attr)
+{
+	STL_SWITCH_TELEM_EXG_CONFIG* cfg = (STL_SWITCH_TELEM_EXG_CONFIG*) parent;
+	if (attr == NULL) {
+		IXmlParserPrintError(state, "Failed to parse IND Attribute");
+		return NULL;
+	}
+	
+	return &cfg->ConfigurableAverageScalingPeriod;
+}
+
+static void TelemCfgScalingPeriodParserEnd(IXmlParserState_t *state, const IXML_FIELD *field, void *object, void *parent, XML_Char *content, unsigned len, boolean valid)
+{
+	if (!valid) {
+		IXmlParserPrintError(state, "Error Parsing ConfigurableScalingPeriod");
+		return;
+	}
+	uint64* value = MemoryAllocate2AndClear(sizeof(uint64), IBA_MEM_FLAG_PREMPTABLE, MYTAG);
+
+	if (!IXmlParseUint64(state, content, len, value))
+	{
+		IXmlParserPrintError(state, "Failed to parse value");
+		goto done;
+	}
+	STL_CONFIGURABLE_AVERAGE_SCALING_PERIOD* val = (STL_CONFIGURABLE_AVERAGE_SCALING_PERIOD*) value;
+	STL_CONFIGURABLE_AVERAGE_SCALING_PERIOD* obj = (STL_CONFIGURABLE_AVERAGE_SCALING_PERIOD*) object;
+	obj->s.ArPeriod1 = val->s.ArPeriod1;
+	obj->s.ArPeriod2 = val->s.ArPeriod2;
+	obj->s.ArPeriod3 = val->s.ArPeriod3;
+done:
+	MemoryDeallocate(value);
+	return;
+}
+
+static void *TelemScalingThreshParserStart(IXmlParserState_t *state, void *parent, const char **attr)
+{
+	int i = 0;
+	int ind1 = -1, ind2 = -1;
+
+	STL_SWITCH_TELEM_EXG_CONFIG* cfg = (STL_SWITCH_TELEM_EXG_CONFIG*) parent;
+	if (attr == NULL) {
+		IXmlParserPrintError(state, "Failed to parse IND Attribute");
+		return NULL;
+	}
+
+	while (attr[i]) {
+		if (!strcmp("IND", attr[i]) && attr[i+1] != NULL) {
+			if (sscanf((char *)attr[i + 1], "%02d,%02d", &ind1, &ind2) != 2) {
+				IXmlParserPrintError(state, "Failed to parse IND Attribute");
+				return NULL;
+			}
+
+			if ((ind1 >= 0 && ind1 < STL_TELEM_MAX_COORD) &&
+				(ind2 >= 0 && ind2 < STL_TELEM_MAX_SCALING_THRESHOLD)) {
+				return &cfg->ScaleThreshCoord[ind1].ScaleThresh[ind2];
+			}
+		}
+		i++;
+	}
+
+	IXmlParserPrintError(state, "Failed to parse IND Attribute: %d, %d", ind1, ind2);
+	return NULL;
+}
+
+static void TelemScalingThreshParserEnd(IXmlParserState_t *state, const IXML_FIELD *field, void *object, void *parent, XML_Char *content, unsigned len, boolean valid)
+{
+	if (!valid) {
+		IXmlParserPrintError(state, "Error parsing ScalingThresh");
+		return;
+	}
+
+	uint64* value = MemoryAllocate2AndClear(sizeof(uint64), IBA_MEM_FLAG_PREMPTABLE, MYTAG);
+
+	if (!IXmlParseUint64(state, content, len, value))
+	{
+		IXmlParserPrintError(state, "Failed to parse value");
+		goto done;
+	}
+	STL_SCALING_THRESHOLDS* val = (STL_SCALING_THRESHOLDS*) value;
+	STL_SCALING_THRESHOLDS* obj = (STL_SCALING_THRESHOLDS*) object;
+	obj->s.ScaleThreshAC1 = val->s.ScaleThreshAC1;
+	obj->s.ScaleThreshBC1 = val->s.ScaleThreshBC1;
+	obj->s.ScaleThreshCC1 = val->s.ScaleThreshCC1;
+done:
+	MemoryDeallocate(value);
+	return;
+}
+
+static void *TelemTxPortParserStart(IXmlParserState_t *state, void *parent, const char **attr)
+{
+	PortData* portp = (PortData*)parent;
+	return &portp->swTelemExgTxPort;
+}
+
+static void TelemTxPortParserEnd(IXmlParserState_t *state, const IXML_FIELD *field, void *object, void *parent, XML_Char *content, unsigned len, boolean valid)
+{
+	if (!valid) IXmlParserPrintError(state, "Error parsing TelemetryTxPort");
+	return;
+}
+
+static void *NodeTelemConfigParserStart(IXmlParserState_t *state, void *parent, const char **attr)
+{
+	NodeData* nodep = (NodeData*)parent;
+	/* TelemConfig is a switch-wide attribute; skip non-switch nodes to mirror
+	 * the NodeDataXmlOutputTelemConfigWrapper output guard. */
+	if (nodep->NodeInfo.NodeType != STL_NODE_SW)
+		return NULL;
+	return &nodep->swTelemExgConfig;
+}
+
+static void NodeTelemConfigParserEnd(IXmlParserState_t *state, const IXML_FIELD *field, void *object, void *parent, XML_Char *content, unsigned len, boolean valid)
+{
+	if (!valid) IXmlParserPrintError(state, "Error parsing TelemetryConfig");
+	return;
+}
+
+static void *TelemMonitorParserStart(IXmlParserState_t *state, void *parent, const char **attr)
+{
+	PortData* portp = (PortData*)parent;
+	return &portp->swTelemExgMonitor;
+}
+
+static void TelemMonitorParserEnd(IXmlParserState_t *state, const IXML_FIELD *field, void *object, void *parent, XML_Char *content, unsigned len, boolean valid)
+{
+	if (!valid) IXmlParserPrintError(state, "Error parsing TelemetryConfig");
+	return;
+}
+
+static void *TelemExgParserStart(IXmlParserState_t *state, void *parent, const char **attr)
+{
+	PortData* portp = (PortData*)parent;
+	if (portp->nodep->NodeInfo.NodeType != STL_NODE_SW) {
+		IXmlParserPrintError(state, "Can not apply telemetry to a non-switch");
+		return NULL;
+	}
+	if (portp->PortNum == 0) {
+		IXmlParserPrintError(state, "Can not apply telemetry to port 0 (cport)");
+		return NULL;
+	}
+	return portp;
+
+}
+
+static void TelemExgParserEnd(IXmlParserState_t *state, const IXML_FIELD *field, void *object, void *parent, XML_Char *content, unsigned len, boolean valid)
+{
+	if (!valid) IXmlParserPrintError(state, "Error parsing TelemetryExchange");	
+	return;
+}
+
+static void PortDataXmlOutputTelemInd(IXmlOutputState_t *state, void *data)
+{
+	IXmlOutputPrint(state, " IND=\"%02u\"", *(uint8 *) data);
+}
+
+static void PortDataXmlOutputTelem2DimInd(IXmlOutputState_t *state, void *data)
+{
+	uint8 *coord = (uint8 *)data;
+
+	IXmlOutputPrint(state, " IND=\"%02u,%02u\"", coord[0], coord[1]);
+}
+
+static void PortDataXmlOutputTelemTvl(IXmlOutputState_t *state, const char* tag, void *data)
+{
+	int outputVL;
+
+	for(outputVL = 0; outputVL < STL_TELEM_MAX_COORD; outputVL++)
+	{
+		IXmlOutputStartAttrTag(state, tag, &outputVL, PortDataXmlOutputTelemInd);
+		IXmlOutputPrint(state, "0x%016llx", ((PortData *)data)->swTelemExgMonitor.TVL[outputVL].AsReg64);
+		IXmlOutputEndTag(state, tag);	
+	}
+
+}
+
+static void PortDataXmlOutputTelemTvlSel(IXmlOutputState_t *state, const char* tag, void *data)
+{
+	IXmlOutputStartTag(state, tag);
+	IXmlOutputPrint(state, "0x%016llx", ((PortData *)data)->swTelemExgTxPort.Vlt2TvlSel.AsReg64);
+	IXmlOutputEndTag(state, tag);	
+}
+
+static void NodeDataXmlOutputTelemScalingThresh(IXmlOutputState_t *state, const char* tag, void *data)
+{
+	uint8 coord[2];
+
+	for(coord[0] = 0; coord[0] < STL_TELEM_MAX_COORD; coord[0]++)
+	{
+		for (coord[1] = 0; coord[1] < STL_TELEM_MAX_SCALING_THRESHOLD; coord[1]++) {
+			IXmlOutputStartAttrTag(state, tag, coord, PortDataXmlOutputTelem2DimInd);
+			IXmlOutputPrint(state, "0x%016llx",
+				((NodeData *)data)->swTelemExgConfig.ScaleThreshCoord[coord[0]].ScaleThresh[coord[1]].AsReg64);
+			IXmlOutputEndTag(state, tag);
+		}
+	}
+}
+
+static void NodeDataXmlOutputTelemCfgScalingPeriod(IXmlOutputState_t *state, const char* tag, void *data)
+{
+	IXmlOutputStartTag(state, tag);
+	IXmlOutputPrint(state, "0x%016llx", ((NodeData *)data)->swTelemExgConfig.ConfigurableAverageScalingPeriod.AsReg64);
+	IXmlOutputEndTag(state, tag);	
+}
+
+static void PortDataXmlOutputTelemTvlMap(IXmlOutputState_t *state, const char* tag, void *data)
+{
+	IXmlOutputStartTag(state, tag);
+	IXmlOutputPrint(state, "0x%016llx", ((PortData *)data)->swTelemExgTxPort.Vlr2TvlMap.AsReg64);
+	IXmlOutputEndTag(state, tag);	
+}
+
+IXML_FIELD TelemTxPortFields[] = {
+	{ tag:"Vlr2TvlMap", format:'k', format_func:PortDataXmlOutputTelemTvlMap, start_func:TelemTvlMapParserStart, end_func:TelemTvlMapParserEnd},
+	{ tag:"Vlt2TvlSel", format:'k', format_func:PortDataXmlOutputTelemTvlSel, start_func:TelemTvlSelParserStart, end_func:TelemTvlSelParserEnd},
+	{ NULL }
+};
+
+#define LOW_TAG "Low"
+#define HIGH_TAG "High"
+
+IXML_FIELD TelemDstrmPortEnableFields[] = {
+	{ tag:LOW_TAG, format:'X', IXML_FIELD_INFO(STL_DOWNSTREAM_PORT_ENABLE, Low.s), start_func:TelemLowParserStart, end_func:TelemLowParserEnd},
+	{ tag:HIGH_TAG, format:'X', IXML_FIELD_INFO(STL_DOWNSTREAM_PORT_ENABLE, High.s), start_func:TelemHighParserStart, end_func:TelemHighParserEnd},
+	{ NULL }
+};
+
+static void NodeDataXmlOutputTelemDstrmPortEnable(IXmlOutputState_t *state, const char* tag, void *data)
+{
+	int coord;
+	for (coord = 0; coord < STL_TELEM_MAX_COORD; coord++) {
+		IXmlOutputStartAttrTag(state, tag, &coord, PortDataXmlOutputTelemInd);
+		IXmlOutputStartTag(state, LOW_TAG);
+		IXmlOutputPrint(state, "0x%016llx", ((NodeData*)data)->swTelemExgConfig.DownstreamPortEnable[coord].Low.s);
+		IXmlOutputEndTag(state, LOW_TAG);
+		IXmlOutputStartTag(state, HIGH_TAG);
+		IXmlOutputPrint(state, "0x%016llx", ((NodeData*)data)->swTelemExgConfig.DownstreamPortEnable[coord].High.s);
+		IXmlOutputEndTag(state, HIGH_TAG);
+		IXmlOutputEndTag(state, tag);
+	}
+}
+
+IXML_FIELD TelemConfigFields[] = {
+	{ tag:"DownstreamPortEnable", format:'k', format_func:NodeDataXmlOutputTelemDstrmPortEnable, subfields:TelemDstrmPortEnableFields, start_func:TelemDstrmPortEnableParserStart, end_func:TelemDstrmPortEnableParserEnd},
+	{ tag:"ConfigAvgScalingPeriod", format:'k', format_func:NodeDataXmlOutputTelemCfgScalingPeriod, start_func:TelemCfgScalingPeriodParserStart, end_func:TelemCfgScalingPeriodParserEnd},
+	{ tag:"ScaleThresh", format:'k', format_func:NodeDataXmlOutputTelemScalingThresh, start_func:TelemScalingThreshParserStart, end_func:TelemScalingThreshParserEnd},
+	{ NULL }
+};
+
+IXML_FIELD TelemMonitorFields[] = {
+	{ tag:"Tvl", format:'k', format_func:PortDataXmlOutputTelemTvl, start_func:TelemTvlParserStart, end_func:TelemTvlParserEnd},
+	{ NULL }
+};
+
+static void PortDataXmlOutputTelemMonitor(IXmlOutputState_t *state, const char* tag, void *data)
+{
+	IXmlOutputStruct(state, tag, (PortData*)data, NULL, TelemMonitorFields);
+}
+
+static void NodeDataXmlOutputTelemConfig(IXmlOutputState_t *state, const char* tag, void *data)
+{
+	IXmlOutputStruct(state, tag, (NodeData*)data, NULL, TelemConfigFields);
+}
+
+static void PortDataXmlOutputTelemTxPort(IXmlOutputState_t *state, const char* tag, void *data)
+{
+	IXmlOutputStruct(state, tag, (PortData*)data, NULL, TelemTxPortFields);
+}
+
+IXML_FIELD TelemExgFields[] = {
+	{ tag:"TelemTxPort", format:'k', format_func:PortDataXmlOutputTelemTxPort, subfields:TelemTxPortFields, start_func:TelemTxPortParserStart, end_func:TelemTxPortParserEnd},
+	{ tag:"TelemMonitor", format:'k', format_func:PortDataXmlOutputTelemMonitor, subfields:TelemMonitorFields, start_func:TelemMonitorParserStart, end_func:TelemMonitorParserEnd},
+	{ NULL }
+};
+
+static void PortDataXmlOutputTelem(IXmlOutputState_t *state, const char *tag, void *data)
+{
+	PortData *ptr = (PortData*) data;
+	//We only care about switches for telem exch
+	if (ptr->nodep->NodeInfo.NodeType != STL_NODE_SW) return;
+	//Port 0 is cport, will not have meaningful telem exch info
+	if (ptr->PortNum == 0) return;
+	if (!ptr->nodep->pSwitchInfo) return;
+	if (!ptr->nodep->pSwitchInfo->SwitchInfoData.CapabilityMask.s.IsTelemetryExchangeSupported) return;
+	IXmlOutputStruct(state, tag, (PortData*)data, NULL, TelemExgFields);
+}
+
+static void *CongExgParserStart(IXmlParserState_t *state, void *parent, const char **attr)
+{
+	PortData *portp = (PortData *)parent;
+	if (portp->nodep->NodeInfo.NodeType != STL_NODE_SW) {
+		IXmlParserPrintError(state, "CongestionExchange only valid for switch ports");
+		return NULL;
+	}
+	if (portp->PortNum == 0) {
+		IXmlParserPrintError(state, "CongestionExchange not valid for port 0 (cport)");
+		return NULL;
+	}
+	if (portp->pCongExchange) {
+		IXmlParserPrintError(state, "CongestionExchange improperly allocated");
+		return NULL;
+	}
+	if (FSUCCESS != PortDataAllocateCongExchange(NULL, portp)) {
+		IXmlParserPrintError(state, "Unable to allocate CongestionExchange");
+		return NULL;
+	}
+	return portp->pCongExchange;
+}
+
+static void CongExgParserEnd(IXmlParserState_t *state, const IXML_FIELD *field, void *object, void *parent, XML_Char *content, unsigned len, boolean valid)
+{
+	if (!valid) IXmlParserPrintError(state, "Error parsing CongestionExchange");
+}
+
+static void CongExgXmlParserEndDownstreamWeight(IXmlParserState_t *state, const IXML_FIELD *field, void *object, void *parent, XML_Char *content, unsigned len, boolean valid)
+{
+	uint8 value;
+	if (IXmlParseUint8(state, content, len, &value))
+		((STL_SWITCH_CONG_EXG_BLK *)object)->DownstreamWeight = value;
+	else
+		IXmlParserPrintError(state, "Error parsing CongExg DownstreamWeight");
+}
+
+static void CongExgXmlParserEndRemoteWeight(IXmlParserState_t *state, const IXML_FIELD *field, void *object, void *parent, XML_Char *content, unsigned len, boolean valid)
+{
+	uint8 value;
+	if (IXmlParseUint8(state, content, len, &value))
+		((STL_SWITCH_CONG_EXG_BLK *)object)->RemoteWeight = value;
+	else
+		IXmlParserPrintError(state, "Error parsing CongExg RemoteWeight");
+}
+
+static void CongExgXmlParserEndLocalWeight(IXmlParserState_t *state, const IXML_FIELD *field, void *object, void *parent, XML_Char *content, unsigned len, boolean valid)
+{
+	uint8 value;
+	if (IXmlParseUint8(state, content, len, &value))
+		((STL_SWITCH_CONG_EXG_BLK *)object)->LocalWeight = value;
+	else
+		IXmlParserPrintError(state, "Error parsing CongExg LocalWeight");
+}
+
+static void CongExgXmlParserEndControlBits(IXmlParserState_t *state, const IXML_FIELD *field, void *object, void *parent, XML_Char *content, unsigned len, boolean valid)
+{
+	uint8 value;
+	if (IXmlParseUint8(state, content, len, &value))
+		((STL_SWITCH_CONG_EXG_BLK *)object)->u.AsReg8 = value;
+	else
+		IXmlParserPrintError(state, "Error parsing CongExg ControlBits");
+}
+
+static void *CongExgLocalThresholdParserStart(IXmlParserState_t *state, void *parent, const char **attr)
+{
+	uint32 ind = 0;
+	int i = 0;
+	STL_SWITCH_CONG_EXG_BLK *blk = (STL_SWITCH_CONG_EXG_BLK *)parent;
+	if (attr == NULL) {
+		IXmlParserPrintError(state, "CongExg LocalThreshold: missing IND attribute");
+		return NULL;
+	}
+	while (attr[i]) {
+		if (!strcmp("IND", attr[i]) && attr[i+1] != NULL) {
+			if (FSUCCESS != StringToUint32(&ind, attr[i+1], NULL, 0, TRUE)) {
+				IXmlParserPrintError(state, "CongExg LocalThreshold: invalid IND attribute '%s'", attr[i+1]);
+				return NULL;
+			}
+			if (ind < STL_NUM_CONG_TABLE_ENTRIES)
+				return &blk->LocalThreshold[ind];
+			IXmlParserPrintError(state, "CongExg LocalThreshold: IND out of range");
+			return NULL;
+		}
+		i++;
+	}
+	IXmlParserPrintError(state, "CongExg LocalThreshold: missing IND attribute");
+	return NULL;
+}
+
+static void CongExgXmlParserEndLocalThreshold(IXmlParserState_t *state, const IXML_FIELD *field, void *object, void *parent, XML_Char *content, unsigned len, boolean valid)
+{
+	uint16 value;
+	if (!valid) {
+		IXmlParserPrintError(state, "Error parsing CongExg LocalThreshold");
+		return;
+	}
+	if (IXmlParseUint16(state, content, len, &value))
+		((STL_LOCAL_THRESHOLD *)object)->AsReg16 = value;
+	else
+		IXmlParserPrintError(state, "Error parsing CongExg LocalThreshold value");
+}
+
+static void *CongExgRemoteThresholdParserStart(IXmlParserState_t *state, void *parent, const char **attr)
+{
+	uint32 ind = 0;
+	int i = 0;
+	STL_SWITCH_CONG_EXG_BLK *blk = (STL_SWITCH_CONG_EXG_BLK *)parent;
+	if (attr == NULL) {
+		IXmlParserPrintError(state, "CongExg RemoteThreshold: missing IND attribute");
+		return NULL;
+	}
+	while (attr[i]) {
+		if (!strcmp("IND", attr[i]) && attr[i+1] != NULL) {
+			if (FSUCCESS != StringToUint32(&ind, attr[i+1], NULL, 0, TRUE)) {
+				IXmlParserPrintError(state, "CongExg RemoteThreshold: invalid IND attribute '%s'", attr[i+1]);
+				return NULL;
+			}
+			if (ind < STL_NUM_CONG_TABLE_ENTRIES)
+				return &blk->RemoteThreshold[ind];
+			IXmlParserPrintError(state, "CongExg RemoteThreshold: IND out of range");
+			return NULL;
+		}
+		i++;
+	}
+	IXmlParserPrintError(state, "CongExg RemoteThreshold: missing IND attribute");
+	return NULL;
+}
+
+static void CongExgXmlParserEndRemoteThreshold(IXmlParserState_t *state, const IXML_FIELD *field, void *object, void *parent, XML_Char *content, unsigned len, boolean valid)
+{
+	uint16 value;
+	if (!valid) {
+		IXmlParserPrintError(state, "Error parsing CongExg RemoteThreshold");
+		return;
+	}
+	if (IXmlParseUint16(state, content, len, &value))
+		*(uint16 *)object = value;
+	else
+		IXmlParserPrintError(state, "Error parsing CongExg RemoteThreshold value");
+}
+
+static void *CongExgDownstreamPortEnableParserStart(IXmlParserState_t *state, void *parent, const char **attr)
+{
+	uint32 ind = 0;
+	int i = 0;
+	STL_SWITCH_CONG_EXG_BLK *blk = (STL_SWITCH_CONG_EXG_BLK *)parent;
+	if (attr == NULL) {
+		IXmlParserPrintError(state, "CongExg DownstreamPortEnable: missing IND attribute");
+		return NULL;
+	}
+	while (attr[i]) {
+		if (!strcmp("IND", attr[i]) && attr[i+1] != NULL) {
+			if (FSUCCESS != StringToUint32(&ind, attr[i+1], NULL, 0, TRUE)) {
+				IXmlParserPrintError(state, "CongExg DownstreamPortEnable: invalid IND attribute '%s'", attr[i+1]);
+				return NULL;
+			}
+			if (ind < STL_MAX_PORTMASK)
+				return &blk->DownstreamPortEnable[ind];
+			IXmlParserPrintError(state, "CongExg DownstreamPortEnable: IND out of range");
+			return NULL;
+		}
+		i++;
+	}
+	IXmlParserPrintError(state, "CongExg DownstreamPortEnable: missing IND attribute");
+	return NULL;
+}
+
+static void CongExgXmlParserEndDownstreamPortEnable(IXmlParserState_t *state, const IXML_FIELD *field, void *object, void *parent, XML_Char *content, unsigned len, boolean valid)
+{
+	uint64 value;
+	if (!valid) {
+		IXmlParserPrintError(state, "Error parsing CongExg DownstreamPortEnable");
+		return;
+	}
+	if (IXmlParseUint64(state, content, len, &value))
+		*(STL_PORTMASK *)object = (STL_PORTMASK)value;
+	else
+		IXmlParserPrintError(state, "Error parsing CongExg DownstreamPortEnable value");
+}
+
+static void PortDataXmlOutputCongExgLocalThreshold(IXmlOutputState_t *state, const char *tag, void *data)
+{
+	STL_SWITCH_CONG_EXG_BLK *blk = (STL_SWITCH_CONG_EXG_BLK *)data;
+	int i;
+	for (i = 0; i < STL_NUM_CONG_TABLE_ENTRIES; i++) {
+		IXmlOutputStartAttrTag(state, tag, &i, PortDataXmlOutputTelemInd);
+		IXmlOutputPrint(state, "0x%04x", blk->LocalThreshold[i].AsReg16);
+		IXmlOutputEndTag(state, tag);
+	}
+}
+
+static void PortDataXmlOutputCongExgRemoteThreshold(IXmlOutputState_t *state, const char *tag, void *data)
+{
+	STL_SWITCH_CONG_EXG_BLK *blk = (STL_SWITCH_CONG_EXG_BLK *)data;
+	int i;
+	for (i = 0; i < STL_NUM_CONG_TABLE_ENTRIES; i++) {
+		IXmlOutputStartAttrTag(state, tag, &i, PortDataXmlOutputTelemInd);
+		IXmlOutputPrint(state, "0x%04x", blk->RemoteThreshold[i]);
+		IXmlOutputEndTag(state, tag);
+	}
+}
+
+static void PortDataXmlOutputCongExgDownstreamPortEnable(IXmlOutputState_t *state, const char *tag, void *data)
+{
+	STL_SWITCH_CONG_EXG_BLK *blk = (STL_SWITCH_CONG_EXG_BLK *)data;
+	int i;
+	for (i = 0; i < STL_MAX_PORTMASK; i++) {
+		IXmlOutputStartAttrTag(state, tag, &i, PortDataXmlOutputTelemInd);
+		IXmlOutputPrint(state, "0x%016"PRIx64, (uint64)blk->DownstreamPortEnable[i]);
+		IXmlOutputEndTag(state, tag);
+	}
+}
+
+static IXML_FIELD CongExgFields[] = {
+	{ tag:"DownstreamWeight", format:'U', IXML_FIELD_INFO(STL_SWITCH_CONG_EXG_BLK, DownstreamWeight), end_func:CongExgXmlParserEndDownstreamWeight },
+	{ tag:"RemoteWeight",     format:'U', IXML_FIELD_INFO(STL_SWITCH_CONG_EXG_BLK, RemoteWeight),     end_func:CongExgXmlParserEndRemoteWeight },
+	{ tag:"LocalWeight",      format:'U', IXML_FIELD_INFO(STL_SWITCH_CONG_EXG_BLK, LocalWeight),      end_func:CongExgXmlParserEndLocalWeight },
+	{ tag:"ControlBits",      format:'U', IXML_FIELD_INFO(STL_SWITCH_CONG_EXG_BLK, u.AsReg8),         end_func:CongExgXmlParserEndControlBits },
+	{ tag:"LocalThreshold",   format:'k', format_func:PortDataXmlOutputCongExgLocalThreshold,   start_func:CongExgLocalThresholdParserStart,      end_func:CongExgXmlParserEndLocalThreshold },
+	{ tag:"RemoteThreshold",  format:'k', format_func:PortDataXmlOutputCongExgRemoteThreshold,  start_func:CongExgRemoteThresholdParserStart,     end_func:CongExgXmlParserEndRemoteThreshold },
+	{ tag:"DownstreamPortEnable", format:'k', format_func:PortDataXmlOutputCongExgDownstreamPortEnable, start_func:CongExgDownstreamPortEnableParserStart, end_func:CongExgXmlParserEndDownstreamPortEnable },
+	{ NULL }
+};
+
+static void PortDataXmlOutputCongExg(IXmlOutputState_t *state, const char *tag, void *data)
+{
+	PortData *portp = (PortData *)data;
+	if (portp->nodep->NodeInfo.NodeType != STL_NODE_SW) return;
+	if (!portp->nodep->pSwitchInfo) return;
+	if (!portp->nodep->pSwitchInfo->SwitchInfoData.CapabilityMask.s.IsCongestionExchangeSupported) return;
+	if (!portp->pCongExchange) return;
+	IXmlOutputStruct(state, tag, portp->pCongExchange, NULL, CongExgFields);
+}
+
+
 
 static void PortDataXmlOutputDownReason(IXmlOutputState_t *state, const char *tag, void *data)
 {
@@ -2817,6 +4154,134 @@ static void PortDataXmlOutputLDRLog(IXmlOutputState_t *state, const char *tag, v
 	}
 }
 
+	static void PortDataXmlOutputHFICongCtrlExch(IXmlOutputState_t *state, const char *tag, void *data){
+		PortData *portp = (PortData *)data;	// data points to PortData
+		if((portp->nodep->NodeInfo.NodeType == STL_NODE_FI) && (portp->isValidHfiCongCtrlExch  )){ 
+			PortData *portp = (PortData *)data;	// data points to PortData
+			STL_HFI_CONGESTION_CONTROL_EXCHANGE hfiCongCtrlExchange = portp->hfiCongCtrlExchange;
+			IXmlOutputStartTag(state, tag);
+			IXmlOutputInt(state, "SendCcBecnEnabled", hfiCongCtrlExchange.SendCcBecnEnabled);
+			IXmlOutputInt(state, "SendCcDelayEnabled", hfiCongCtrlExchange.SendCcDelayEnabled);
+			IXmlOutputInt(state, "SendCcBecnDownCount", hfiCongCtrlExchange.SendCcBecnDownCount);
+			IXmlOutputInt(state, "SendCcDelayDownCountInitial", hfiCongCtrlExchange.SendCcDelayDownCountInitial);
+			IXmlOutputInt(state, "SendCcDelayDownCountReloadInitial", hfiCongCtrlExchange.SendCcDelayDownCountReloadInitial);
+			IXmlOutputInt(state, "SendCcDelayDownCountReloadInc", hfiCongCtrlExchange.SendCcDelayDownCountReloadInc);
+			IXmlOutputInt(state, "SendCcDelayDownCountReloadDec", hfiCongCtrlExchange.SendCcDelayDownCountReloadDec);
+			IXmlOutputEndTag(state, tag);
+		}
+		return;
+	}
+static void *HFICongCtrlExchXmlParserStart(IXmlParserState_t *state, void *parent, const char **attr)
+{
+	PortData *portp = (PortData *)parent;
+	STL_HFI_CONGESTION_CONTROL_EXCHANGE hfiCongCtrlExchange = portp->hfiCongCtrlExchange;
+	int idx = -1;
+
+	if (attr == NULL) {
+		IXmlParserPrintError(state, "Failed to parse HFI Congestion Control Exchange");
+		return NULL;
+	}
+	int i =0;
+	while(attr[i]){
+		i++;
+	}
+	IXmlPrintMessage("\n\n\nCompleted Parsing HFI Congestion Control Exchange Data\n\n\n\n");
+	return;
+}
+static void HFICongCtrlExchXmlParserEnd(IXmlParserState_t *state, const IXML_FIELD *field, void *object, void *parent, XML_Char *content, unsigned len, boolean valid)
+{
+	return;
+}
+static void HFICCEDataXmlParserEndSendCcBecnEnabled(IXmlParserState_t *state, const IXML_FIELD *field, void *object, void *parent, XML_Char *content, unsigned len, boolean valid)
+{
+	uint8 value;
+	if (IXmlParseUint8(state, content, len, &value)){
+		((STL_HFI_CONGESTION_CONTROL_EXCHANGE *)object)->SendCcBecnEnabled = value;
+	}
+	else{
+		IXmlParserPrintError(state, "Error in parsing HFICCEDataXmlParserEndSendCcBecnEnabled\n");
+	}
+	return;
+}
+static void HFICCEDataXmlParserEndSendCcDelayEnabled(IXmlParserState_t *state, const IXML_FIELD *field, void *object, void *parent, XML_Char *content, unsigned len, boolean valid)
+{
+	uint8 value;
+	if (IXmlParseUint8(state, content, len, &value)){
+		((STL_HFI_CONGESTION_CONTROL_EXCHANGE *)object)->SendCcDelayEnabled = value;
+	}
+	else{
+		IXmlParserPrintError(state, "Error in parsing HFICCEDataXmlParserEndSendCcDelayEnabled\n");
+	}
+	return;
+}
+static void HFICCEDataXmlParserEndSendCcBecnDownCount(IXmlParserState_t *state, const IXML_FIELD *field, void *object, void *parent, XML_Char *content, unsigned len, boolean valid)
+{
+	uint16 value;
+	if (IXmlParseUint16(state, content, len, &value)){
+		((STL_HFI_CONGESTION_CONTROL_EXCHANGE *)object)->SendCcBecnDownCount = value;
+	}
+	else{
+		IXmlParserPrintError(state, "Error in parsing HFICCEDataXmlParserEndSendCcBecnDownCount\n");
+	}
+	return;
+}
+static void HFICCEDataXmlParserEndSendCcDelayDownCountInitial(IXmlParserState_t *state, const IXML_FIELD *field, void *object, void *parent, XML_Char *content, unsigned len, boolean valid)
+{
+	uint16 value;
+	if (IXmlParseUint16(state, content, len, &value)){
+		((STL_HFI_CONGESTION_CONTROL_EXCHANGE *)object)->SendCcDelayDownCountInitial = value;
+	}
+	else{
+		IXmlParserPrintError(state, "Error in parsing HFICCEDataXmlParserEndSendCcDelayDownCountInitial\n");
+	}
+	return;
+}
+static void HFICCEDataXmlParserEndSendCcDelayDownCountReloadInitial(IXmlParserState_t *state, const IXML_FIELD *field, void *object, void *parent, XML_Char *content, unsigned len, boolean valid)
+{
+	uint16 value;
+	if (IXmlParseUint16(state, content, len, &value)){
+		((STL_HFI_CONGESTION_CONTROL_EXCHANGE *)object)->SendCcDelayDownCountReloadInitial = value;
+	}
+	else{
+		IXmlParserPrintError(state, "Error in parsing HFICCEDataXmlParserEndSendCcDelayDownCountReloadInitial\n");
+	}
+	return;
+}
+static void HFICCEDataXmlParserEndSendCcDelayDownCountReloadInc(IXmlParserState_t *state, const IXML_FIELD *field, void *object, void *parent, XML_Char *content, unsigned len, boolean valid)
+{
+	uint16 value;
+	if (IXmlParseUint16(state, content, len, &value)){
+		((STL_HFI_CONGESTION_CONTROL_EXCHANGE *)object)->SendCcDelayDownCountReloadInc = value;
+	}
+	else{
+		IXmlParserPrintError(state, "Error in parsing HFICCEDataXmlParserEndSendCcDelayDownCountReloadInc\n");
+	}
+	return;
+}
+static void HFICCEDataXmlParserEndSendCcDelayDownCountReloadDec(IXmlParserState_t *state, const IXML_FIELD *field, void *object, void *parent, XML_Char *content, unsigned len, boolean valid)
+{
+	uint16 value;
+	if (IXmlParseUint16(state, content, len, &value)){
+		((STL_HFI_CONGESTION_CONTROL_EXCHANGE *)object)->SendCcDelayDownCountReloadDec = value;
+	}
+	else{
+		IXmlParserPrintError(state, "Error in parsing HFICCEDataXmlParserEndSendCcDelayDownCountReloadDec\n");
+	}
+	return;
+}
+static IXML_FIELD HFICongestionControlExchangeFields[] = {
+		{ tag:"SendCcBecnEnabled", format:'k',  end_func:HFICCEDataXmlParserEndSendCcBecnEnabled },
+		{ tag:"SendCcDelayEnabled", format:'K', end_func:HFICCEDataXmlParserEndSendCcDelayEnabled },
+		{ tag:"SendCcBecnDownCount", format:'k', end_func:HFICCEDataXmlParserEndSendCcBecnDownCount },
+		{ tag:"SendCcDelayDownCountInitial", format:'k', end_func:HFICCEDataXmlParserEndSendCcDelayDownCountInitial },
+		{ tag:"SendCcDelayDownCountReloadInitial", format:'k', end_func:HFICCEDataXmlParserEndSendCcDelayDownCountReloadInitial },
+		{ tag:"SendCcDelayDownCountReloadInc", format:'k', end_func:HFICCEDataXmlParserEndSendCcDelayDownCountReloadInc },
+		{ tag:"SendCcDelayDownCountReloadDec", format:'k', end_func:HFICCEDataXmlParserEndSendCcDelayDownCountReloadDec },
+		{ NULL }
+	};
+
+
+
 static void *LDRLogXmlParserStart(IXmlParserState_t *state, void *parent, const char **attr)
 {
 	PortData *pdata = (PortData *)parent;
@@ -2852,16 +4317,19 @@ static void LDRLogXmlParserEnd(IXmlParserState_t *state, const IXML_FIELD *field
  */
 static IXML_FIELD PortDataFields[] = {
 	{ tag:"PortNum", format:'U', IXML_FIELD_INFO(PortData, PortNum) },
+	{ tag:"PortName", format:'C', IXML_FIELD_INFO(PortData, PortInfo.PortName.NameString) },
 	{ tag:"GUID", format:'H', IXML_FIELD_INFO(PortData, PortGUID) },
 	{ tag:"EndPortLID", format:'K', format_func:PortDataXmlOutputEndPortLID, end_func:PortDataXmlParserEndEndPortLID }, // bitfield
 	{ tag:"M_Key", format:'H', IXML_FIELD_INFO(PortData, PortInfo.M_Key) },
 	{ tag:"SubnetPrefix", format:'H', IXML_FIELD_INFO(PortData, PortInfo.SubnetPrefix) },
 	{ tag:"LID", format:'H', IXML_FIELD_INFO(PortData, PortInfo.LID) },
 	{ tag:"SMLID", format:'H', IXML_FIELD_INFO(PortData, PortInfo.MasterSMLID) },
+	{ tag:"MaxLID", format:'h', IXML_FIELD_INFO(PortData, PortInfo.MaxLID) },
 	{ tag:"IPAddrIPV6", format:'k', format_func:IXmlOutputIPAddrIPV6, IXML_FIELD_INFO(PortData, PortInfo.IPAddrIPV6.addr), end_func:IXmlParserEndIPAddrIPV6},
 	{ tag:"IPAddrIPV4", format:'k', format_func:IXmlOutputIPAddrIPV4, IXML_FIELD_INFO(PortData, PortInfo.IPAddrIPV4.addr), end_func:IXmlParserEndIPAddrIPV4},
 	{ tag:"CapabilityMask", format:'H', IXML_FIELD_INFO(PortData, PortInfo.CapabilityMask.AsReg32) },
 	{ tag:"CapabilityMask3", format:'H', IXML_FIELD_INFO(PortData, PortInfo.CapabilityMask3.AsReg16) },
+	{ tag:"CapabilityMask4", format:'H', IXML_FIELD_INFO(PortData, PortInfo.CapabilityMask4.AsReg32) },
 	{ tag:"DiagCode", format:'H', IXML_FIELD_INFO(PortData, PortInfo.DiagCode.AsReg16) },
 	{ tag:"Lease", format:'U', IXML_FIELD_INFO(PortData, PortInfo.M_KeyLeasePeriod) },
 	{ tag:"PortState", format:'k', format_func: PortDataXmlOutputPortState, end_func:IXmlParserEndNoop }, // output only bitfield
@@ -2941,6 +4409,7 @@ static IXML_FIELD PortDataFields[] = {
 	{ tag:"SCtoVLrMap", format:'k', format_func:PortDataXmlOutputSCtoVLrMap, subfields:SCtoVLrMapVLrFields, start_func:SCtoVLrMapXmlParserStart, end_func:SCtoVLxMapXmlParserEnd }, // structure
 	{ tag:"SCtoVLtMap", format:'k', format_func:PortDataXmlOutputSCtoVLtMap, subfields:SCtoVLtMapVLtFields, start_func:SCtoVLtMapXmlParserStart, end_func:SCtoVLxMapXmlParserEnd }, // structure
 	{ tag:"SCtoVLntMap", format:'k', format_func:PortDataXmlOutputSCtoVLntMap, subfields:SCtoVLntMapVLntFields, start_func:SCtoVLntMapXmlParserStart, end_func:SCtoVLxMapXmlParserEnd }, // structure
+	{ tag:"SitSCtoVLtMap", format:'k', format_func:PortDataXmlOutputSitSCtoVLtMap, subfields:SitSCtoVLtMapOutPortFields, start_func:SitSCtoVLtMapXmlParserStart, end_func:SitSCtoVLtMapXmlParserEnd }, // structure
 	{ tag:"BufferControlTable", format:'k', format_func:PortDataXmlOutputBCT, subfields:BufferControlTableFields, start_func:BCTXmlParserStart }, // structure
 	{ tag:"VLArbitrationLow", format:'k', format_func:PortDataXmlOutputVLArbLow, subfields:VLArbFields, start_func:VLArbLowXmlParserStart, end_func:VLArbLowXmlParserEnd }, // structure
 	{ tag:"VLArbitrationHigh", format:'k', format_func:PortDataXmlOutputVLArbHigh, subfields:VLArbFields, start_func:VLArbHighXmlParserStart, end_func:VLArbHighXmlParserEnd }, // structure
@@ -2949,6 +4418,7 @@ static IXML_FIELD PortDataFields[] = {
 	{ tag:"PKeyTable", format:'k', format_func:PortDataXmlOutputPKeyTable, subfields:PKeyTableFields, start_func:PKeyTableXmlParserStart, end_func:PKeyTableXmlParserEnd }, // structure
 	{ tag:"PortStatus", format:'k', size:sizeof(STL_PORT_COUNTERS_DATA), format_func:PortDataXmlOutputPortStatusData, subfields:PortStatusDataFields, start_func:IXmlParserStartStruct, end_func:PortStatusDataXmlParserEnd }, // structure
 	{ tag:"CableInfo", format:'k', size:128, format_func:PortDataXmlOutputCableInfo, subfields:(IXML_FIELD*)CableInfoFields, start_func:CableInfoXmlParserStart}, 
+	{ tag:"BWArbitration", format:'k', format_func:PortDataXmlOutputBWArb, subfields:BWArbFields, start_func:PortDataBWArbXmlParserStart, end_func:PortDataBWArbXmlParserEnd}, 
 	{ tag:"LocalPortNum", format:'u', IXML_FIELD_INFO(PortData, PortInfo.LocalPortNum) },
 	{ tag:"PortStates", format:'h', IXML_FIELD_INFO(PortData, PortInfo.PortStates.AsReg32) },
 	{ tag:"SMTrapQP", format:'h', IXML_FIELD_INFO(PortData, PortInfo.SM_TrapQP.AsReg32) },
@@ -2962,19 +4432,31 @@ static IXML_FIELD PortDataFields[] = {
 	{ tag:"PKey_8B", format:'h', IXML_FIELD_INFO(PortData, PortInfo.P_Keys.P_Key_8B) },
 	{ tag:"PKey_10B", format:'h', IXML_FIELD_INFO(PortData, PortInfo.P_Keys.P_Key_10B) },
 	{ tag:"PortLTPCRCMode_Int", format:'u', IXML_FIELD_INFO(PortData, PortInfo.PortLTPCRCMode.AsReg16) },
-	{ tag:"VLArbCap_Int", format:'u', IXML_FIELD_INFO(PortData, PortInfo.VL.ArbitrationHighCap) },
+	{ tag:"VLArbBwGroupCap_Int", format:'u', IXML_FIELD_INFO(PortData, PortInfo.VL.BwGroupCap) },
 	{ tag:"NeighborPortNum", format:'u', IXML_FIELD_INFO(PortData, PortInfo.NeighborPortNum) },
 	{ tag:"LinkDownReason_Int", format:'u', IXML_FIELD_INFO(PortData, PortInfo.LinkDownReason) },
 	{ tag:"NeighborLinkDownReason_Int", format:'u', IXML_FIELD_INFO(PortData, PortInfo.NeighborLinkDownReason) },
 	{ tag:"PassThroughControlEgressPort", format:'u', IXML_FIELD_INFO(PortData, PortInfo.PassThroughControl.EgressPort) },
+	{ tag: "Rc29bControl", format: 'H', IXML_FIELD_INFO(PortData, PortInfo.Rc29bControl.AsReg8) },
 	{ tag:"SubnetClientReregister_Int", format:'k', format_func:PortDataXmlOutputSubnetClientReregister, end_func:PortDataXmlParserEndSubnetClientReregister },
 	{ tag:"SubnetMulticastPKeyTrapSuppressionEnabled_Int", format:'u', format_func:PortDataXmlOutputSubnetMulticastPKeyTrapSuppressionEnabled, end_func:PortDataXmlParserEndSubnetMulticastPKeyTrapSuppressionEnabled },
 	{ tag:"PassThroughControlDRControl_Int", format:'k', format_func:PortDataXmlOutputPassThroughControlDRControl, end_func:PortDataXmlParserEndPassThroughControlDRControl },
 	{ tag:"HFICongestionControlTableIndexLimit", format:'h', IXML_FIELD_INFO(PortData, CCTI_Limit) },
 	{ tag:"HFICongestionControlTable", format:'k', format_func:PortDataXmlOutputHFICCT, subfields:(IXML_FIELD*)HFICCTFields, start_func:HFICCTXmlParserStart},
-	{ tag:"BundleNextPort", format:'u', IXML_FIELD_INFO(PortData, PortInfo.BundleNextPort) },
-	{ tag:"BundleLane", format:'u', IXML_FIELD_INFO(PortData, PortInfo.BundleLane) },
 	{ tag:"LinkDownReasonLog", format:'k', format_func:PortDataXmlOutputLDRLog, subfields:LDRLogFields, start_func:LDRLogXmlParserStart, end_func:LDRLogXmlParserEnd }, // structure
+	{ tag:"ParentPortNum", format:'k', format_func: PortDataXmlOutputPsdParentPortNum, end_func:IXmlParserEndNoop }, // output only
+	{ tag:"PortSubdivisionPortType", format:'k', format_func: PortDataXmlOutputPsdPortType, end_func:IXmlParserEndNoop }, // output only
+	{ tag:"PortSubdivisionPortType_Int", format:'U', format_func: IXmlOutputNoop, IXML_FIELD_INFO(PortData, PsdPortType) },	// input only
+	{ tag:"PortSubdivisionEnabled", format:'k', format_func: PortDataXmlOutputPsdEnabled, end_func:IXmlParserEndNoop }, // output only
+	{ tag:"PortSubdivisionEnabled_Int", format:'U', format_func: IXmlOutputNoop, IXML_FIELD_INFO(PortData, PortInfoExtension.PortSubdivision.PortSubdivisionPolicy.Enabled) }, // input only
+	{ tag:"PortSubdivisionSupported", format:'k', format_func: PortDataXmlOutputPsdSupported, end_func:IXmlParserEndNoop }, // output only bitfield
+	{ tag:"PortSubdivisionSupported_Int", format:'U', format_func: IXmlOutputNoop, IXML_FIELD_INFO(PortData, PortInfoExtension.PortSubdivision.PortSubdivisionPolicy.Supported) }, // input only
+	{ tag:"PortSubdivisionActive", format:'k', format_func: PortDataXmlOutputPsdActive, end_func:IXmlParserEndNoop }, // output only bitfield
+	{ tag:"PortSubdivisionActive_Int", format:'U', format_func: IXmlOutputNoop, IXML_FIELD_INFO(PortData, PortInfoExtension.PortSubdivision.PortSubdivisionPolicy.Active) }, // input only
+	{ tag:"TelemSrcSel", format:'X', IXML_FIELD_INFO(PortData, PortInfoExtension.TelemSrcSel.AsReg64) }, // input and output
+	{ tag:"HFICongestionControlExchange", format:'k', format_func:PortDataXmlOutputHFICongCtrlExch, subfields:HFICongestionControlExchangeFields }, // structure
+	{ tag:"TelemetryExchange", format:'k', format_func:PortDataXmlOutputTelem, subfields:TelemExgFields, start_func:TelemExgParserStart, end_func:TelemExgParserEnd},
+	{ tag:"CongestionExchange", format:'k', format_func:PortDataXmlOutputCongExg, subfields:CongExgFields, start_func:CongExgParserStart, end_func:CongExgParserEnd},
 	{ NULL }
 };
 
@@ -3034,7 +4516,7 @@ static int Snapshot_PortDataComplete(IXmlParserState_t * state, void * object, v
 
 	ASSERT(nodep == (NodeData*)parent);
 
-	// technically <Port> could preceed <NodeType> within <Node>
+	// technically <Port> could precede <NodeType> within <Node>
 	if (nodep->NodeInfo.NodeType == STL_NODE_SW) {
 		// a switch only gets 1 port Guid, we save it for switch
 		// port 0 (the "virtual management port")
@@ -3066,7 +4548,7 @@ static int Snapshot_PortDataComplete(IXmlParserState_t * state, void * object, v
 		goto failinsert2;
 	}
 
-	// Handling to deal with fields not defined in STL Gen 1, but required in Gen 2. Allows forward compatability
+	// Handling to deal with fields not defined in STL Gen 1, but required in Gen 2. Allows forward compatibility
 	// of snapshots.
 	for (p=state->current.subfields,i=0; p->tag != NULL; ++i,++p) {
 		if (strcmp(p->tag, "PortPacketFormatsSupported") == 0) {
@@ -3211,7 +4693,7 @@ static void IocDataXmlParserEndSubSystemVendorId(IXmlParserState_t *state, const
 }
 
 /* this is a cheat, we need to allocate IocData.Services array.
- * we depend on ServicesCount preceeding 1st Service entry in XML input
+ * we depend on ServicesCount preceding 1st Service entry in XML input
  */
 static void IocDataXmlParserEndServicesCount(IXmlParserState_t *state, const IXML_FIELD *field, void *object, void *parent, XML_Char *content, unsigned len, boolean valid)
 {
@@ -3500,6 +4982,15 @@ static void SwitchDataXmlParserEnd(IXmlParserState_t *state, const IXML_FIELD *f
 
 	nodep->switchp = switchp;
 
+	if (switchp && switchp->Hft &&
+		switchp->Hft[STL_HFT_CONTROL_DATA] &&
+		switchp->Hft[STL_HFT_SELECT_DATA]) {
+		int i;
+		for (i=0; i<=nodep->NodeInfo.NumPorts; i++) {
+				StlAddPortToPortMask(switchp->Hft[STL_HFT_CONTROL_DATA]->Ports, i);
+				StlAddPortToPortMask(switchp->Hft[STL_HFT_SELECT_DATA]->Ports, i);
+		}
+	}
 
 	return;
 
@@ -3601,7 +5092,7 @@ static void *SwitchDataXmlParserStartLinearFDB(IXmlParserState_t *state, void *p
 		return NULL;
 	}
 
-	memset(pPort, 255, ROUNDUP(switchp->LinearFDBSize, MAX_LFT_ELEMENTS_BLOCK) ); //Make sure to memset a full block not just whats used
+	memset(pPort, 255, ROUNDUP(switchp->LinearFDBSize, MAX_LFT_ELEMENTS_BLOCK) ); //Make sure to memset a full block not just what's used
 	switchp->LinearFDB = pPort;
 	fbFDB = TRUE;
 	return (switchp);
@@ -3824,6 +5315,1375 @@ fail:
 	}
 }
 
+static void SwitchDataOutputHftBlockNumAttr(IXmlOutputState_t *state, void *data)
+{
+	IXmlOutputPrint(state, " BlockNum=\"%u\"", *(uint8 *)data);
+}
+
+static void SwitchDataOutputHftVLAttr(IXmlOutputState_t *state, void *data)
+{
+	IXmlOutputPrint(state, " VL=\"%02d\"", *(uint8 *)data);
+}
+
+static void HierarchicalDataOutputHierarchicalFDB(IXmlOutputState_t *state, const char *tag, void *data)
+{
+	SwitchData *switchp = (SwitchData *)data;
+	STL_HFT_DATA *hftp;
+	uint8_t blk;
+	uint8_t oport;
+	uint16_t totalBlocks;
+
+	if (!switchp->Hft[STL_HFT_ROUTE_DATA])
+		return;
+
+	IXmlOutputStartTag(state, tag);
+	for (hftp=switchp->Hft[STL_HFT_ROUTE_DATA]; hftp; hftp=hftp->next){
+		if (hftp->TableSize == 0)	continue;
+
+		char buf[80];
+		FormatStlPortMask(buf, hftp->Ports, MAX_STL_PORTS, 80);
+		char *pbuf = buf;
+		if (strncmp(buf, "ports: ", 7) == 0)  pbuf += 7;
+
+		IXmlOutputStartTag(state, "Entries");
+		IXmlOutputAttrFmt(state, "Table", "%u", hftp->TableNum);
+		IXmlOutputAttrFmt(state, "Ports", "%s", pbuf);
+
+		totalBlocks = STL_HFT_BLOCKS(hftp->TableSize, OPORTS_PER_BLOCK);
+		for (blk = 0; blk < totalBlocks; blk++){
+			IXmlOutputStartAttrTag(state, "Values", &blk, SwitchDataOutputHftBlockNumAttr);
+
+			for (oport = 0; oport < OPORTS_PER_BLOCK; oport++){
+				if (oport % OPORTS_PER_FDB_ENTRY == 0) {
+					IXmlOutputStartTag(state, "Oports");
+					IXmlOutputPrint(state, "0x");
+				}
+				IXmlOutputPrint(state, "%02x", hftp->Hft.Routes[blk].Oports[oport].AsReg8);
+				if (oport % OPORTS_PER_FDB_ENTRY == OPORTS_PER_FDB_ENTRY-1)
+					IXmlOutputEndTag(state, "Oports");
+			}
+			IXmlOutputEndTag(state, "Values");
+		}
+		IXmlOutputEndTag(state, "Entries");
+	}
+	IXmlOutputEndTag(state, tag);
+}
+
+static void XmlOutputHierarchicalTableControlMaskShift(IXmlOutputState_t *state, const char *tag, void *mask, void *shift)
+{
+	IXmlOutputStartTag(state, tag);
+	IXmlOutputStartTag(state, "Mask");
+	IXmlOutputPrint(state, "0x%x", *(uint64 *)mask);
+	IXmlOutputEndTag(state, "Mask");
+
+	IXmlOutputStartTag(state, "Shift");
+	IXmlOutputPrint(state, "0x%x", *(uint8 *)shift);
+	IXmlOutputEndTag(state, "Shift");
+	IXmlOutputEndTag(state, tag);
+}
+
+static void HierarchicalDataOutputHierarchicalTableControl(IXmlOutputState_t *state, const char *tag, void *data)
+{
+	SwitchData *switchp = (SwitchData *)data;
+	STL_HFT_DATA *hftp;
+
+	if (!switchp->Hft[STL_HFT_TABLE_CONTROL_DATA])
+		return;
+
+	IXmlOutputStartTag(state, tag);
+
+	for (hftp=switchp->Hft[STL_HFT_TABLE_CONTROL_DATA]; hftp; hftp=hftp->next){
+		if (!hftp->Hft.TableControl)	continue;
+
+		char buf[80];
+		FormatStlPortMask(buf, hftp->Ports, MAX_STL_PORTS, 80);
+		char *pbuf = buf;
+		if (strncmp(buf, "ports: ", 7) == 0)  pbuf += 7;
+
+		IXmlOutputStartTag(state, "TableControl");
+		IXmlOutputAttrFmt(state, "Table", "%u", hftp->TableNum);
+		IXmlOutputAttrFmt(state, "Ports", "%s", pbuf);
+
+		STL_HFT_TBL_CONTROL *pHft = hftp->Hft.TableControl;
+		if (pHft->AtTargetMask || pHft->AtTargetCompare) {
+			IXmlOutputStartTag(state, "AtTarget");
+			IXmlOutputStartTag(state, "Mask");
+			IXmlOutputPrint(state, "0x%x", pHft->AtTargetMask);
+			IXmlOutputEndTag(state, "Mask");
+
+			IXmlOutputStartTag(state, "Compare");
+			IXmlOutputPrint(state, "0x%x", pHft->AtTargetCompare);
+			IXmlOutputEndTag(state, "Compare");
+			IXmlOutputEndTag(state, "AtTarget");
+		}
+
+		IXmlOutputStartTag(state, "FDBTop");
+		IXmlOutputPrint(state, "%u", pHft->FDBTop);
+		IXmlOutputEndTag(state, "FDBTop");
+
+		IXmlOutputStartTag(state, "FDBEntrySize");
+		IXmlOutputPrint(state, "0x%x", pHft->FDBEntrySize);
+		IXmlOutputEndTag(state, "FDBEntrySize");
+
+		if (pHft->TableSelect.DSelect1.Mask || pHft->TableSelect.DSelect1.Shift)
+			XmlOutputHierarchicalTableControlMaskShift(state, "Select1", &pHft->TableSelect.DSelect1.Mask, &pHft->TableSelect.DSelect1.Shift);
+
+		if (pHft->TableSelect.DSelect2.Mask || pHft->TableSelect.DSelect2.Shift)
+			XmlOutputHierarchicalTableControlMaskShift(state, "Select2", &pHft->TableSelect.DSelect2.Mask, &pHft->TableSelect.DSelect2.Shift);
+
+		if (pHft->TableSelect.HashRand.Mask || pHft->TableSelect.HashRand.Shift)
+			XmlOutputHierarchicalTableControlMaskShift(state, "SelectHash", &pHft->TableSelect.HashRand.Mask, &pHft->TableSelect.HashRand.Shift);
+
+		if (pHft->TableSelectAdaptive.DSelect1.Mask || pHft->TableSelectAdaptive.DSelect1.Shift)
+			XmlOutputHierarchicalTableControlMaskShift(state, "AdaptSelect1", &pHft->TableSelectAdaptive.DSelect1.Mask, &pHft->TableSelectAdaptive.DSelect1.Shift);
+
+		if (pHft->TableSelectAdaptive.DSelect2.Mask || pHft->TableSelectAdaptive.DSelect2.Shift)
+			XmlOutputHierarchicalTableControlMaskShift(state, "AdaptSelect2", &pHft->TableSelectAdaptive.DSelect2.Mask, &pHft->TableSelectAdaptive.DSelect2.Shift);
+
+		if (pHft->TableSelectAdaptive.HashRand.Mask || pHft->TableSelectAdaptive.HashRand.Shift)
+			XmlOutputHierarchicalTableControlMaskShift(state, "AdaptSelectRand", &pHft->TableSelectAdaptive.HashRand.Mask, &pHft->TableSelectAdaptive.HashRand.Shift);
+
+		if (pHft->OportSelect.DSelect1.Mask || pHft->OportSelect.DSelect1.Shift)
+			XmlOutputHierarchicalTableControlMaskShift(state, "Oport1", &pHft->OportSelect.DSelect1.Mask, &pHft->OportSelect.DSelect1.Shift);
+
+		if (pHft->OportSelect.DSelect2.Mask || pHft->OportSelect.DSelect2.Shift)
+			XmlOutputHierarchicalTableControlMaskShift(state, "Oport2", &pHft->OportSelect.DSelect2.Mask, &pHft->OportSelect.DSelect2.Shift);
+
+		if (pHft->OportSelect.HashRand.Mask || pHft->OportSelect.HashRand.Shift)
+			XmlOutputHierarchicalTableControlMaskShift(state, "OportHash", &pHft->OportSelect.HashRand.Mask, &pHft->OportSelect.HashRand.Shift);
+
+		if (pHft->OportSelectAdaptive.DSelect1.Mask || pHft->OportSelectAdaptive.DSelect1.Shift)
+			XmlOutputHierarchicalTableControlMaskShift(state, "AdaptOport1", &pHft->OportSelectAdaptive.DSelect1.Mask, &pHft->OportSelectAdaptive.DSelect1.Shift);
+
+		if (pHft->OportSelectAdaptive.DSelect2.Mask || pHft->OportSelectAdaptive.DSelect2.Shift)
+			XmlOutputHierarchicalTableControlMaskShift(state, "AdaptOport2", &pHft->OportSelectAdaptive.DSelect2.Mask, &pHft->OportSelectAdaptive.DSelect2.Shift);
+
+		if (pHft->OportSelectAdaptive.HashRand.Mask || pHft->OportSelectAdaptive.HashRand.Shift)
+			XmlOutputHierarchicalTableControlMaskShift(state, "AdaptOportRand", &pHft->OportSelectAdaptive.HashRand.Mask, &pHft->OportSelectAdaptive.HashRand.Shift);
+
+		IXmlOutputEndTag(state, "TableControl");
+	}
+	IXmlOutputEndTag(state, tag);
+}
+
+static void XmlOutputHftUtypeScModLutField(IXmlOutputState_t *state, const char *tag, const uint64_t value)
+{
+	IXmlOutputStartTag(state, tag);
+	IXmlOutputPrint(state, "0x%"PRIx64, value);
+	IXmlOutputEndTag(state, tag);
+}
+
+static void HierarchicalDataOutputHierarchicalControl(IXmlOutputState_t *state, const char *tag, void *data)
+{
+	uint8_t i;
+	SwitchData *switchp = (SwitchData *)data;
+
+	if (switchp->Hft[STL_HFT_CONTROL_DATA]) {
+		IXmlOutputStartTag(state, tag);
+
+		STL_HIERARCHICAL_CONTROL *pHft = switchp->Hft[STL_HFT_CONTROL_DATA]->Hft.Control;
+
+		IXmlOutputStartTag(state, "OportSelectMask");
+		IXmlOutputPrint(state, "0x%x", pHft->OportSelectMask.AsReg32);
+		IXmlOutputEndTag(state, "OportSelectMask");
+
+		IXmlOutputStartTag(state, "SelectTop");
+		IXmlOutputPrint(state, "%u", pHft->SelectTop);
+		IXmlOutputEndTag(state, "SelectTop");
+
+		IXmlOutputStartTag(state, "OverrideEnabled");
+		IXmlOutputPrint(state, "%d", pHft->s.IsOverrideEnabled);
+		IXmlOutputEndTag(state, "OverrideEnabled");
+
+		IXmlOutputStartTag(state, "HashID");
+		IXmlOutputPrint(state, "0x%x", pHft->HashID);
+		IXmlOutputEndTag(state, "HashID");
+
+		for(i=0; i < MAX_STL2_VLS; ++i){
+			IXmlOutputStartAttrTag(state, "Level", &i, SwitchDataOutputHftVLAttr);
+			IXmlOutputPrint(state, "%d", pHft->VLLevel[i]);
+			IXmlOutputEndTag(state, "Level");
+		}
+		i=15;
+		IXmlOutputStartAttrTag(state, "Level", &i, SwitchDataOutputHftVLAttr);
+		IXmlOutputPrint(state, "%d", pHft->VLLevel[i]);
+		IXmlOutputEndTag(state, "Level");
+
+		XmlOutputHftUtypeScModLutField(state, "URTTypes", pHft->URTTypes.AsReg64);
+
+		XmlOutputHftUtypeScModLutField(state, "SCMod0Lut", pHft->SCModLUT.SCMod0Lut.AsReg64);
+		XmlOutputHftUtypeScModLutField(state, "SCMod1Lut", pHft->SCModLUT.SCMod1Lut.AsReg64);
+		XmlOutputHftUtypeScModLutField(state, "SCMod2Lut", pHft->SCModLUT.SCMod2Lut.AsReg64);
+		XmlOutputHftUtypeScModLutField(state, "SCMod3Lut", pHft->SCModLUT.SCMod3Lut.AsReg64);
+
+		IXmlOutputEndTag(state, tag);
+	}
+}
+
+static void HierarchicalDataOutputHierarchicalTableSelect(IXmlOutputState_t *state, const char *tag, void *data)
+{
+	SwitchData *switchp = (SwitchData *)data;
+	STL_HFT_DATA *hftp;
+	uint8_t i;
+
+	if (!switchp->Hft[STL_HFT_SELECT_DATA])
+		return;
+
+	IXmlOutputStartTag(state, tag);
+
+	hftp=switchp->Hft[STL_HFT_SELECT_DATA];
+
+	for (i=0; i<hftp->TableSize; i++) {
+		IXmlOutputStartTag(state, "Select");
+		IXmlOutputAttrFmt(state, "idx", "%04d", i);
+
+		IXmlOutputStartTag(state, "Mask");
+		IXmlOutputPrint(state, "0x%x", hftp->Hft.Select[i].Mask.AsReg32);
+		IXmlOutputEndTag(state, "Mask");
+
+		IXmlOutputStartTag(state, "Compare");
+		IXmlOutputPrint(state, "0x%x", hftp->Hft.Select[i].Compare.AsReg32);
+		IXmlOutputEndTag(state, "Compare");
+
+		IXmlOutputStartTag(state, "ScExt");
+		IXmlOutputPrint(state, "0x%x", hftp->Hft.Select[i].ScExt);
+		IXmlOutputEndTag(state, "ScExt");
+
+		IXmlOutputStartTag(state, "Override");
+		IXmlOutputPrint(state, "0x%x", hftp->Hft.Select[i].Override);
+		IXmlOutputEndTag(state, "Override");
+
+		IXmlOutputStartTag(state, "Action");
+		IXmlOutputPrint(state, "0x%x", hftp->Hft.Select[i].Action);
+		IXmlOutputEndTag(state, "Action");
+
+		IXmlOutputEndTag(state, "Select");
+	}
+	IXmlOutputEndTag(state, tag);
+}
+
+static void HierarchicalDataOutputHierarchicalOverride(IXmlOutputState_t *state, const char *tag, void *data)
+{
+	SwitchData *switchp = (SwitchData *)data;
+	STL_HFT_DATA *hftp;
+	STL_HFT_OVERRIDE *pHft;
+	int i, j;
+	char buf[80];
+	char *pbuf;
+
+	if (!switchp->Hft[STL_HFT_SELECT_DATA])
+		return;
+
+	IXmlOutputStartTag(state, tag);
+
+	for (hftp=switchp->Hft[STL_HFT_OVERRIDE_DATA]; hftp; hftp=hftp->next){
+		if (hftp->TableSize == 0)   continue;
+
+		pHft = hftp->Hft.Overrides;
+
+		FormatStlPortMask(buf, hftp->Ports, MAX_STL_PORTS, 80);
+		pbuf = buf;
+		if (strncmp(buf, "ports: ", 7) == 0)  pbuf += 7;
+
+		IXmlOutputStartTag(state, "Entries");
+		IXmlOutputAttrFmt(state, "Ports", "%s", pbuf);
+
+		for (i=0; i<hftp->TableSize; i++) {
+			if (!pHft[i].s.Valid) continue;
+
+			IXmlOutputStartTag(state, "Entry");
+			IXmlOutputAttrFmt(state, "idx", "%d", pHft[i].Index);
+
+			IXmlOutputStartTag(state, "MaskAux");
+			IXmlOutputPrint(state, "0x%x", pHft[i].Mask.u.AsReg8);
+			IXmlOutputEndTag(state, "MaskAux");
+
+			IXmlOutputStartTag(state, "MaskDLID");
+			IXmlOutputPrint(state, "0x%x", pHft[i].Mask.DLID);
+			IXmlOutputEndTag(state, "MaskDLID");
+
+			IXmlOutputStartTag(state, "CompareAux");
+			IXmlOutputPrint(state, "0x%x", pHft[i].Compare.u.AsReg8);
+			IXmlOutputEndTag(state, "CompareAux");
+
+			IXmlOutputStartTag(state, "CompareDLID");
+			IXmlOutputPrint(state, "0x%x", pHft[i].Compare.DLID);
+			IXmlOutputEndTag(state, "CompareDLID");
+
+			IXmlOutputStartTag(state, "Mode");
+			IXmlOutputPrint(state, "0x%x", pHft[i].Mode);
+			IXmlOutputEndTag(state, "Mode");
+
+			for (j = 0; j < OPORTS_PER_BLOCK; j++){
+				if (j % OPORTS_PER_FDB_ENTRY == 0) {
+					IXmlOutputStartTag(state, "Oports");
+					IXmlOutputPrint(state, "0x");
+				}
+				IXmlOutputPrint(state, "%02x", pHft[i].RouteData.Oports[j].s.PortNum);
+				if (j % OPORTS_PER_FDB_ENTRY == OPORTS_PER_FDB_ENTRY-1)
+					IXmlOutputEndTag(state, "Oports");
+			}
+
+			IXmlOutputEndTag(state, "Entry");
+		}
+		IXmlOutputEndTag(state, "Entries");
+	}
+	IXmlOutputEndTag(state, tag);
+}
+
+static void HierarchicalDataOutputHierarchicalBcamOverride(IXmlOutputState_t *state, const char *tag, void *data)
+{
+	SwitchData *switchp = (SwitchData *)data;
+	STL_HFT_DATA *hftp;
+	STL_HFT_BCAM_OVERRIDE *pHft;
+	int i, j;
+	char buf[80];
+	char *pbuf;
+
+	if (!switchp->Hft[STL_HFT_SELECT_DATA])
+		return;
+
+	IXmlOutputStartTag(state, tag);
+
+	for (hftp=switchp->Hft[STL_HFT_BCAM_OVERRIDE_DATA]; hftp; hftp=hftp->next){
+		if (hftp->TableSize == 0)   continue;
+
+		pHft = hftp->Hft.BcamOverrides;
+
+		FormatStlPortMask(buf, hftp->Ports, MAX_STL_PORTS, 80);
+		pbuf = buf;
+		if (strncmp(buf, "ports: ", 7) == 0)  pbuf += 7;
+
+		IXmlOutputStartTag(state, "Entries");
+		IXmlOutputAttrFmt(state, "Ports", "%s", pbuf);
+
+		for (i=0; i<hftp->TableSize; i++) {
+			if (!pHft[i].s.Valid) continue;
+
+			IXmlOutputStartTag(state, "Entry");
+			IXmlOutputAttrFmt(state, "idx", "%d", pHft[i].Index);
+
+			IXmlOutputStartTag(state, "MaskAux");
+			IXmlOutputPrint(state, "0x%x", hftp->BcamOverridesMask.u.AsReg8);
+			IXmlOutputEndTag(state, "MaskAux");
+
+			IXmlOutputStartTag(state, "MaskDLID");
+			IXmlOutputPrint(state, "0x%x", hftp->BcamOverridesMask.DLID);
+			IXmlOutputEndTag(state, "MaskDLID");
+
+			IXmlOutputStartTag(state, "Mode");
+			IXmlOutputPrint(state, "0x%x", pHft[i].Mode);
+			IXmlOutputEndTag(state, "Mode");
+
+			for (j = 0; j < OPORTS_PER_BLOCK; j++){
+				if (j % OPORTS_PER_FDB_ENTRY == 0) {
+					IXmlOutputStartTag(state, "Oports");
+					IXmlOutputPrint(state, "0x");
+				}
+				IXmlOutputPrint(state, "%02x", pHft[i].RouteData.Oports[j].s.PortNum);
+				if (j % OPORTS_PER_FDB_ENTRY == OPORTS_PER_FDB_ENTRY-1)
+					IXmlOutputEndTag(state, "Oports");
+			}
+
+			IXmlOutputEndTag(state, "Entry");
+		}
+		IXmlOutputEndTag(state, "Entries");
+	}
+	IXmlOutputEndTag(state, tag);
+}
+
+/****************************************************************************/
+uint8 ixOport;				// Index for Oports entry being parsed
+/****************************************************************************/
+
+static void *HierarchicalDataXmlParserStartHierarchicalFDB(IXmlParserState_t *state, void *parent, const char **attr)
+{
+	SwitchData *switchp = (SwitchData *)parent;
+
+	if(!switchp || switchp->Hft[STL_HFT_ROUTE_DATA]) {
+		IXmlParserPrintError(state, "SwitchData improperly allocated");
+		return NULL;
+	}
+
+	return (switchp);
+}
+
+static void HierarchicalDataXmlParserEndHierarchicalFDB(IXmlParserState_t *state, const IXML_FIELD *field, void *object, void *parent, XML_Char *content, unsigned len, boolean valid)
+{
+	SwitchData *switchp = (SwitchData *)object;
+	STL_HFT_DATA *hftp, *curr;
+
+	if (!valid) {
+		if (switchp) {
+			hftp = switchp->Hft[STL_HFT_ROUTE_DATA];
+			while ( hftp ) {
+				curr = hftp;
+				hftp=hftp->next;
+				if(curr->Hft.Routes) {
+					MemoryDeallocate(curr->Hft.Routes);
+					curr->Hft.Routes = NULL;
+				}
+				MemoryDeallocate(curr);
+			}
+			switchp->Hft[STL_HFT_ROUTE_DATA] = NULL;
+		}
+	}
+
+	return;
+}
+
+static void *HierarchicalDataXmlParserStartFDBEntries(IXmlParserState_t *state, void *parent, const char **attr)
+{
+	SwitchData *switchp = (SwitchData *)parent;
+
+	uint8 table = 0;
+	STL_PORTMASK portSelectMask[STL_MAX_PORTMASK] = {0};
+	int portsParsed = 0;
+	int tableParsed = 0;
+
+	if ( !attr || !attr[0] || !attr[2]) {
+		IXmlParserPrintError(state, "Missing Ports and/or Table attribute(s) for HierarchicalFDB Entries");
+		return NULL;
+	}
+
+	if (0 == strcmp(attr[0], "Ports")) {
+		if (FSUCCESS != StringToStlPortMask(portSelectMask, attr[1])) {
+			IXmlParserPrintError(state, "Invalid Ports value in HierarchicalFDB Entries"
+				" Ports: %s", attr[1]);
+			return NULL;
+		}
+		portsParsed = 1;
+	} else if (0 == strcmp(attr[0], "Table")) {
+		if (FSUCCESS != StringToUint8(&table, attr[1], NULL, 0, TRUE)) {
+			IXmlParserPrintError(state, "Invalid Table value in HierarchicalFDB Entries"
+				" Table: %s", attr[1]);
+			return NULL;
+		}
+		tableParsed = 1;
+	} else {
+		IXmlParserPrintError(state, "Invalid attribute in HierarchicalFDB Entries: %s", attr[0]);
+		return NULL;
+	}
+
+	if(0 == strcmp(attr[2], "Ports")) {
+		if (FSUCCESS != StringToStlPortMask(portSelectMask, attr[3])) {
+			IXmlParserPrintError(state, "Invalid Ports value in HierarchicalFDB Entries"
+				" Ports: %s", attr[3]);
+			return NULL;
+		}
+		portsParsed = 1;
+	} else if (0 == strcmp(attr[2], "Table")) {
+		if (FSUCCESS != StringToUint8(&table, attr[3], NULL, 0, TRUE)) {
+			IXmlParserPrintError(state, "Invalid Table value in HierarchicalFDB Entries"
+				" Table: %s", attr[3]);
+			return NULL;
+		}
+		tableParsed = 1;
+	} else {
+		IXmlParserPrintError(state, "Invalid attribute in HierarchicalFDB Entries: %s", attr[2]);
+		return NULL;
+	}
+
+	if (!tableParsed) {
+		IXmlParserPrintError(state, "Missing Table attribute for HierarchicalFDB Entries");
+		return NULL;
+	}
+	if (!portsParsed) {
+		IXmlParserPrintError(state, "Missing Ports attribute for HierarchicalFDB Entries");
+		return NULL;
+	}
+
+	// Check if data block in switch already, if not, add.
+	STL_HFT_DATA *hftp;
+	for (hftp=switchp->Hft[STL_HFT_ROUTE_DATA]; hftp; hftp=hftp->next) {
+		if (hftp->TableNum == table && StlCommonPortsInMasks(portSelectMask, hftp->Ports)){
+			IXmlParserPrintError(state, "Overlapping HierarchicalFDB Entries");
+			return NULL;
+		}
+	}
+	hftp = MemoryAllocate2AndClear(sizeof(STL_HFT_DATA), IBA_MEM_FLAG_PREMPTABLE, MYTAG);
+	if (hftp) {
+		hftp->next = switchp->Hft[STL_HFT_ROUTE_DATA];
+		switchp->Hft[STL_HFT_ROUTE_DATA] = hftp;
+		hftp->TableNum = table;
+		hftp->TableType = STL_HFT_ROUTE_DATA;
+		memcpy(hftp->Ports, portSelectMask, sizeof(STL_PORTMASK)*STL_MAX_PORTMASK);
+	} else {
+		IXmlParserPrintError(state, "Unable to allocate memory");
+		return NULL;
+	}
+
+	return (hftp);
+}
+
+static void HierarchicalDataXmlParserEndFDBEntries(IXmlParserState_t *state, const IXML_FIELD *field, void *object, void *parent, XML_Char *content, unsigned len, boolean valid)
+{
+	SwitchData *switchp = (SwitchData *)parent;
+	STL_HFT_DATA *hftp, *curr;
+
+	if (!valid) {
+		if (switchp) {
+			hftp = switchp->Hft[STL_HFT_ROUTE_DATA];
+			while ( hftp ) {
+				curr = hftp;
+				hftp=hftp->next;
+				if(curr->Hft.Routes) {
+					MemoryDeallocate(curr->Hft.Routes);
+				}
+				MemoryDeallocate(curr);
+			}
+			switchp->Hft[STL_HFT_ROUTE_DATA] = NULL;
+		}
+	}
+
+	return;
+}
+
+static void *HierarchicalDataXmlParserStartFDBValues(IXmlParserState_t *state, void *parent, const char **attr)
+{
+	// parent is STL_HFT_DATA*
+	STL_HFT_DATA *hftp = (STL_HFT_DATA *)parent;
+	hftp->TableSize = hftp->TableSize + OPORTS_PER_BLOCK;
+	uint16 blkNum = (hftp->TableSize / OPORTS_PER_BLOCK) - 1;
+
+	STL_HFT_BLK* tmp;
+	tmp = realloc( hftp->Hft.Routes, sizeof(STL_HFT_BLK)*(blkNum+1) );
+	if (!tmp) {
+		IXmlParserPrintError(state, "Unable to allocate memory");
+		return NULL;
+	}
+	hftp->Hft.Routes = tmp;
+	ixOport = 0;
+
+	return (&hftp->Hft.Routes[blkNum]);
+}
+
+static void HierarchicalDataXmlParserEndFDBValues(IXmlParserState_t *state, const IXML_FIELD *field, void *object, void *parent, XML_Char *content, unsigned len, boolean valid)
+{
+	if (!valid)
+		return;
+
+	if(ixOport != OPORTS_PER_BLOCK)
+		IXmlParserPrintError(state, "Block missing Oports values in HierarchicalFDB Values");
+
+	return;
+}
+
+static void *HierarchicalDataXmlParserStartFDBOports(IXmlParserState_t *state, void *parent, const char **attr)
+{
+	// parent is STL_HFT_BLK*
+	STL_HFT_BLK *pblk = &(((STL_HFT_BLK *)parent)[0]);
+	return (pblk);
+}
+
+static void HierarchicalDataXmlParserEndOports(IXmlParserState_t *state, const IXML_FIELD *field, void *object, void *parent, XML_Char *content, unsigned len, boolean valid)
+{
+	// parent is STL_HFT_BLK*
+	STL_HFT_BLK *pblk = (STL_HFT_BLK *)object;
+	uint8 tagLength = 2+(OPORTS_PER_FDB_ENTRY*2);
+	char buf[tagLength];
+	memset(buf, 0, tagLength);
+	char* pbuf;
+	int i;
+	int baseOport=ixOport;
+	uint8 p;
+
+	if (!valid)
+		return;
+
+	// Should be formatted 0xNNNNNNNNNNNNNNNN
+	// That's 2 chars per oport in an entry, plus 2 for '0x'
+	if (len != tagLength || strncmp(content, "0x", 2) != 0 ) {
+		IXmlParserPrintError(state, "Improperly formatted Oport value in HierarchicalFDB Entries"
+			" Oport: %s", content);
+		return;
+	}
+
+	memcpy(buf, content, tagLength);
+	pbuf = buf;
+	pbuf += 2;	// pass over 0x
+
+	if (baseOport > OPORTS_PER_BLOCK-OPORTS_PER_FDB_ENTRY) {
+		IXmlParserPrintError(state, "Greater than 8 Oports entries for HierarchicalFDB block");
+		return;
+	}
+
+	for(i=0; i < tagLength-2; i++) {
+		if (i % 2) {
+			char oport[5] = {'0', 'x', pbuf[i-1], pbuf[i], '\0'};
+			if (FSUCCESS != StringToUint8(&p, oport, NULL, 0, TRUE)) {
+				IXmlParserPrintError(state, "Invalid Oport value in HierarchicalFDB Entries"
+					" Oport: %s", oport);
+				return;
+			}
+			pblk->Oports[baseOport+(i/2)].AsReg8 = p;
+		}
+	}
+
+	ixOport += OPORTS_PER_FDB_ENTRY;
+	return;
+}
+
+static void *HierarchicalDataXmlParserStartTableControl(IXmlParserState_t *state, void *parent, const char **attr)
+{
+	SwitchData *switchp = (SwitchData *)parent;
+
+	if(!switchp || switchp->Hft[STL_HFT_TABLE_CONTROL_DATA]) {
+		IXmlParserPrintError(state, "SwitchData improperly allocated");
+		return NULL;
+	}
+
+	return (switchp);
+}
+
+static void HierarchicalDataXmlParserEndTableControl(IXmlParserState_t *state, const IXML_FIELD *field, void *object, void *parent, XML_Char *content, unsigned len, boolean valid)
+{
+	SwitchData *switchp = (SwitchData *)object;
+	STL_HFT_DATA *hftp, *curr;
+
+	if (!valid) {
+		if (switchp) {
+			hftp = switchp->Hft[STL_HFT_TABLE_CONTROL_DATA];
+			while ( hftp ) {
+				curr = hftp;
+				hftp=hftp->next;
+				if(curr->Hft.TableControl) {
+					MemoryDeallocate(curr->Hft.TableControl);
+				}
+				MemoryDeallocate(curr);
+			}
+			switchp->Hft[STL_HFT_TABLE_CONTROL_DATA] = NULL;
+		}
+	}
+
+	return;
+}
+
+static void *HierarchicalDataXmlParserStartHftTableControl(IXmlParserState_t *state, void *parent, const char **attr)
+{
+	SwitchData *switchp = (SwitchData *)parent;
+
+	uint8 table = 0;
+	STL_PORTMASK portSelectMask[STL_MAX_PORTMASK] = {0};
+	int portsParsed = 0;
+	int tableParsed = 0;
+
+	if ( !attr || !attr[0] || !attr[2]) {
+		IXmlParserPrintError(state, "Missing Ports and/or Table attribute(s) for HierarchicalTableControl");
+		return NULL;
+	}
+
+	if (0 == strcmp(attr[0], "Ports")) {
+		if (FSUCCESS != StringToStlPortMask(portSelectMask, attr[1])) {
+			IXmlParserPrintError(state, "Invalid Ports value in HierarchicalTableControl"
+				" Ports: %s", attr[1]);
+			return NULL;
+		}
+		portsParsed = 1;
+	} else if (0 == strcmp(attr[0], "Table")) {
+		if (FSUCCESS != StringToUint8(&table, attr[1], NULL, 0, TRUE)) {
+			IXmlParserPrintError(state, "Invalid Table value in HierarchicalTableControl"
+				" Table: %s", attr[1]);
+			return NULL;
+		}
+		tableParsed = 1;
+	} else {
+		IXmlParserPrintError(state, "Invalid attribute in HierarchicalTableControl: %s", attr[0]);
+		return NULL;
+	}
+
+	if(0 == strcmp(attr[2], "Ports")) {
+		if (FSUCCESS != StringToStlPortMask(portSelectMask, attr[3])) {
+			IXmlParserPrintError(state, "Invalid Ports value in HierarchicalTableControl"
+				" Ports: %s", attr[3]);
+			return NULL;
+		}
+		portsParsed = 1;
+	} else if (0 == strcmp(attr[2], "Table")) {
+		if (FSUCCESS != StringToUint8(&table, attr[3], NULL, 0, TRUE)) {
+			IXmlParserPrintError(state, "Invalid Table value in HierarchicalTableControl"
+				" Table: %s", attr[3]);
+			return NULL;
+		}
+		tableParsed = 1;
+	} else {
+		IXmlParserPrintError(state, "Invalid attribute in HierarchicalTableControl: %s", attr[2]);
+		return NULL;
+	}
+
+	if (!tableParsed) {
+		IXmlParserPrintError(state, "Missing Table attribute for HierarchicalTableControl Entries");
+		return NULL;
+	}
+	if (!portsParsed) {
+		IXmlParserPrintError(state, "Missing Ports attribute for HierarchicalTableControl Entries");
+		return NULL;
+	}
+
+	// Check if data block in switch already, if not, add.
+	STL_HFT_DATA *hftp;
+	for (hftp=switchp->Hft[STL_HFT_TABLE_CONTROL_DATA]; hftp; hftp=hftp->next) {
+		if (hftp->TableNum == table && StlCommonPortsInMasks(portSelectMask, hftp->Ports)) {
+			IXmlParserPrintError(state, "Overlapping HierarchicalTableControl Entries");
+			return NULL;
+		}
+	}
+
+	hftp = MemoryAllocate2AndClear(sizeof(STL_HFT_DATA), IBA_MEM_FLAG_PREMPTABLE, MYTAG);
+	if (!hftp) {
+		IXmlParserPrintError(state, "Unable to allocate memory");
+		return NULL;
+	}
+	hftp->next = switchp->Hft[STL_HFT_TABLE_CONTROL_DATA];
+	switchp->Hft[STL_HFT_TABLE_CONTROL_DATA] = hftp;
+	hftp->TableNum = table;
+	hftp->TableType = STL_HFT_TABLE_CONTROL_DATA;
+	memcpy(hftp->Ports, portSelectMask, sizeof(STL_PORTMASK)*STL_MAX_PORTMASK);
+	hftp->Hft.TableControl = MemoryAllocate2AndClear(sizeof(STL_HFT_TBL_CONTROL), IBA_MEM_FLAG_PREMPTABLE, MYTAG);
+	if(!hftp->Hft.TableControl) {
+		IXmlParserPrintError(state, "Unable to allocate memory");
+		return NULL;
+	}
+
+	// returns STL_HFT_TBL_CONTROL*
+	return (hftp->Hft.TableControl);
+}
+
+static void HierarchicalDataXmlParserEndHftTableControl(IXmlParserState_t *state, const IXML_FIELD *field, void *object, void *parent, XML_Char *content, unsigned len, boolean valid)
+{
+	SwitchData *switchp = (SwitchData *)parent;
+	STL_HFT_DATA *hftp, *curr;
+
+	if (!valid) {
+		if (switchp) {
+			hftp = switchp->Hft[STL_HFT_TABLE_CONTROL_DATA];
+			while ( hftp ) {
+				curr = hftp;
+				hftp=hftp->next;
+				if(curr->Hft.TableControl) {
+					MemoryDeallocate(curr->Hft.TableControl);
+				}
+				MemoryDeallocate(curr);
+			}
+			switchp->Hft[STL_HFT_TABLE_CONTROL_DATA] = NULL;
+		}
+	}
+	return;
+}
+
+static void *HierarchicalDataXmlParserStartControl(IXmlParserState_t *state, void *parent, const char **attr)
+{
+	SwitchData *switchp = (SwitchData *)parent;
+
+	if(!switchp || switchp->Hft[STL_HFT_CONTROL_DATA]) {
+		IXmlParserPrintError(state, "SwitchData improperly allocated");
+		return NULL;
+	}
+
+	switchp->Hft[STL_HFT_CONTROL_DATA] = MemoryAllocate2AndClear(sizeof(STL_HFT_DATA), IBA_MEM_FLAG_PREMPTABLE, MYTAG);
+
+	if(!switchp->Hft[STL_HFT_CONTROL_DATA]) {
+		IXmlParserPrintError(state, "Unable to allocate memory");
+		return NULL;
+	}
+
+	switchp->Hft[STL_HFT_CONTROL_DATA]->TableType = STL_HFT_CONTROL_DATA;
+	switchp->Hft[STL_HFT_CONTROL_DATA]->Hft.Control = MemoryAllocate2AndClear(sizeof(STL_HIERARCHICAL_CONTROL), IBA_MEM_FLAG_PREMPTABLE, MYTAG);
+	return (switchp->Hft[STL_HFT_CONTROL_DATA]->Hft.Control);
+}
+
+static void HierarchicalDataXmlParserEndControl(IXmlParserState_t *state, const IXML_FIELD *field, void *object, void *parent, XML_Char *content, unsigned len, boolean valid)
+{
+	SwitchData *switchp = (SwitchData *)parent;
+
+	if (!valid) {
+		if (switchp && switchp->Hft[STL_HFT_CONTROL_DATA]) {
+			if(switchp->Hft[STL_HFT_CONTROL_DATA]->Hft.Control) {
+				MemoryDeallocate(switchp->Hft[STL_HFT_CONTROL_DATA]->Hft.Control);
+				switchp->Hft[STL_HFT_CONTROL_DATA]->Hft.Control = NULL;
+			}
+			MemoryDeallocate(switchp->Hft[STL_HFT_CONTROL_DATA]);
+			switchp->Hft[STL_HFT_CONTROL_DATA] = NULL;
+		}
+	}
+	return;
+}
+
+static void *HierarchicalDataXmlParserStartControlLevel(IXmlParserState_t *state, void *parent, const char **attr)
+{
+	STL_HIERARCHICAL_CONTROL *pHft = (STL_HIERARCHICAL_CONTROL *)parent;
+	uint8 vlIndex;
+
+	if ( !attr || strcmp(attr[0], "VL") !=0 ) {
+		IXmlParserPrintError(state, "Missing VL attribute for HierarchicalControl");
+		return NULL;
+	}
+
+	if (FSUCCESS != StringToUint8(&vlIndex, attr[1], NULL, 0, TRUE)) {
+		IXmlParserPrintError(state, "Invalid VL value in HierarchicalControl"
+			" VL: %s", attr[1]);
+		return NULL;
+	}
+
+	return(&pHft->VLLevel[vlIndex]);
+}
+
+static void HierarchicalDataXmlParserEndControlLevel(IXmlParserState_t *state, const IXML_FIELD *field, void *object, void *parent, XML_Char *content, unsigned len, boolean valid)
+{
+	uint8* vlLevel = (uint8 *) object;
+	uint8 level;
+
+	if (!valid)
+		return;
+
+	if(!len || !content) {
+		IXmlParserPrintError(state, "No Level set for HierarchicalControl");
+		return;
+	}
+
+	if (FSUCCESS != StringToUint8(&level, content, NULL, 0, TRUE)) {
+		IXmlParserPrintError(state, "Invalid Level in HierarchicalControl"
+			" Level: %s", content);
+		return;
+	}
+
+	memcpy(vlLevel, &level, sizeof(uint8));
+	return;
+}
+
+static void HierarchicalDataXmlParserEndControlOverride(IXmlParserState_t *state, const IXML_FIELD *field, void *object, void *parent, XML_Char *content, unsigned len, boolean valid)
+{
+	STL_HIERARCHICAL_CONTROL *pHft = (STL_HIERARCHICAL_CONTROL *)parent;
+	uint8 override;
+
+	if (!valid)
+		return;
+
+	if(!len || !content) {
+		IXmlParserPrintError(state, "No OverrideEnabled set for HierarchicalControl");
+		return;
+	}
+
+	if (FSUCCESS != StringToUint8(&override, content, NULL, 0, TRUE)) {
+		IXmlParserPrintError(state, "Invalid OverrideEnabled in HierarchicalControl"
+			" OverrideEnabled: %s", content);
+		return;
+	}
+	if(override < 0 || override > 1) {
+		IXmlParserPrintError(state, "Out-of-Range (0-1) OverrideEnabled in HierarchicalControl"
+			" OverrideEnabled: %s", content);
+		return;
+	}
+
+	pHft->s.IsOverrideEnabled = override;
+	return;
+}
+
+static void *HierarchicalDataXmlParserStartTableSelect(IXmlParserState_t *state, void *parent, const char **attr)
+{
+	SwitchData *switchp = (SwitchData *)parent;
+
+	if(!switchp || switchp->Hft[STL_HFT_SELECT_DATA]) {
+		IXmlParserPrintError(state, "SwitchData improperly allocated");
+		return NULL;
+	}
+
+	switchp->Hft[STL_HFT_SELECT_DATA] = MemoryAllocate2AndClear(sizeof(STL_HFT_DATA), IBA_MEM_FLAG_PREMPTABLE, MYTAG);
+
+	if(!switchp->Hft[STL_HFT_SELECT_DATA]) {
+		IXmlParserPrintError(state, "Unable to allocate memory");
+		return NULL;
+	}
+
+	switchp->Hft[STL_HFT_SELECT_DATA]->TableType = STL_HFT_SELECT_DATA;
+
+	return (switchp->Hft[STL_HFT_SELECT_DATA]);
+}
+
+static void HierarchicalDataXmlParserEndTableSelect(IXmlParserState_t *state, const IXML_FIELD *field, void *object, void *parent, XML_Char *content, unsigned len, boolean valid)
+{
+	SwitchData *switchp = (SwitchData *)parent;
+
+	if (!valid) {
+		if (switchp && switchp->Hft[STL_HFT_SELECT_DATA]) {
+			if(switchp->Hft[STL_HFT_SELECT_DATA]->Hft.Select) {
+				MemoryDeallocate(switchp->Hft[STL_HFT_SELECT_DATA]->Hft.Select);
+				switchp->Hft[STL_HFT_SELECT_DATA]->Hft.Select = NULL;
+			}
+			MemoryDeallocate(switchp->Hft[STL_HFT_SELECT_DATA]);
+			switchp->Hft[STL_HFT_SELECT_DATA] = NULL;
+		}
+	}
+
+	return;
+}
+
+static void *HierarchicalDataXmlParserStartSelect(IXmlParserState_t *state, void *parent, const char **attr)
+{
+	// parent is SwitchData*
+	STL_HFT_DATA *hftp = (STL_HFT_DATA *)parent;
+	uint8 selectIdx;
+
+	hftp->TableSize = hftp->TableSize + 1;
+
+	if ( !attr || strcmp(attr[0], "idx") !=0 ) {
+		IXmlParserPrintError(state, "Missing idx attribute for HierarchicalControl");
+		return NULL;
+	}
+
+	if (FSUCCESS != StringToUint8(&selectIdx, attr[1], NULL, 0, TRUE)) {
+		IXmlParserPrintError(state, "Invalid Select idx value in HierarchicalTableSelect"
+			" idx: %s", attr[1]);
+		return NULL;
+	}
+
+	if(selectIdx < 0) {
+		IXmlParserPrintError(state, "Out-of-Range Select idx value in HierarchicalTableSelect"
+			" idx: %s", attr[1]);
+		return NULL;
+	}
+
+	STL_HFT_SELECT* tmp;
+	tmp = realloc( hftp->Hft.Select, sizeof(STL_HFT_SELECT)*(selectIdx+1) );
+	if (!tmp) {
+		IXmlParserPrintError(state, "Unable to allocate memory");
+		return NULL;
+	}
+	hftp->Hft.Select = tmp;
+
+	return (&hftp->Hft.Select[selectIdx]);
+}
+
+static void *HierarchicalDataXmlParserStartOverride(IXmlParserState_t *state, void *parent, const char **attr)
+{
+	SwitchData *switchp = (SwitchData *)parent;
+
+	if(!switchp || switchp->Hft[STL_HFT_OVERRIDE_DATA]) {
+		IXmlParserPrintError(state, "SwitchData improperly allocated");
+		return NULL;
+	}
+
+	return (switchp);
+}
+
+static void HierarchicalDataXmlParserEndOverride(IXmlParserState_t *state, const IXML_FIELD *field, void *object, void *parent, XML_Char *content, unsigned len, boolean valid)
+{
+	SwitchData *switchp = (SwitchData *)object;
+
+	if (!valid) {
+		if (switchp && switchp->Hft[STL_HFT_OVERRIDE_DATA]) {
+			if (switchp->Hft[STL_HFT_OVERRIDE_DATA]->Hft.Overrides) {
+				MemoryDeallocate(switchp->Hft[STL_HFT_OVERRIDE_DATA]->Hft.Overrides);
+				switchp->Hft[STL_HFT_OVERRIDE_DATA]->Hft.Overrides = NULL;
+			}
+			MemoryDeallocate(switchp->Hft[STL_HFT_OVERRIDE_DATA]);
+			switchp->Hft[STL_HFT_OVERRIDE_DATA] = NULL;
+		}
+	}
+
+	return;
+}
+
+static void *HierarchicalDataXmlParserStartOverrideEntries(IXmlParserState_t *state, void *parent, const char **attr)
+{
+	SwitchData *switchp = (SwitchData *)parent;
+	STL_PORTMASK portSelectMask[STL_MAX_PORTMASK] = {0};
+	int i;
+
+	if ( !attr || !attr[0] || !attr[1] || 0 != strcmp(attr[0], "Ports")) {
+		IXmlParserPrintError(state, "Missing Ports attribute for HierarchicalOverride Entries");
+		return NULL;
+	}
+
+	if (FSUCCESS != StringToStlPortMask(portSelectMask, attr[1])) {
+		IXmlParserPrintError(state, "Invalid Ports value in HierarchicalOverride Entries"
+			" Ports: %s", attr[1]);
+		return NULL;
+	}
+
+	// Check if data block in switch already, if not, add.
+	STL_HFT_DATA *hftp;
+	for (hftp=switchp->Hft[STL_HFT_OVERRIDE_DATA]; hftp; hftp=hftp->next) {
+		if (StlCommonPortsInMasks(portSelectMask, hftp->Ports)) {
+			IXmlParserPrintError(state, "Overlapping HierarchicalOverride Entries");
+			return NULL;
+		}
+	}
+	hftp = MemoryAllocate2AndClear(sizeof(STL_HFT_DATA), IBA_MEM_FLAG_PREMPTABLE, MYTAG);
+	if (!hftp) {
+		IXmlParserPrintError(state, "Unable to allocate memory");
+		return NULL;
+	}
+	hftp->next = switchp->Hft[STL_HFT_OVERRIDE_DATA];
+	switchp->Hft[STL_HFT_OVERRIDE_DATA] = hftp;
+	hftp->TableType = STL_HFT_OVERRIDE_DATA;
+	memcpy(hftp->Ports, portSelectMask, sizeof(STL_PORTMASK)*STL_MAX_PORTMASK);
+
+	if (!switchp->HFTOverrideSize) {
+		IXmlParserPrintError(state, "Bad HFT Override size");
+		return NULL;
+	}
+
+	hftp->Hft.HftPtr = MemoryAllocate2AndClear(
+			sizeof(STL_HFT_OVERRIDE)*switchp->HFTOverrideSize, IBA_MEM_FLAG_PREMPTABLE, MYTAG);
+	for (i=0; i<switchp->HFTOverrideSize; i++)
+		hftp->Hft.Overrides[i].Index = i;
+
+	hftp->TableSize = switchp->HFTOverrideSize;
+
+	return (hftp);
+}
+
+static void *HierarchicalDataXmlParserStartOverrideEntry(IXmlParserState_t *state, void *parent, const char **attr)
+{
+	// parent is STL_HFT_DATA*
+	STL_HFT_DATA *hftp = (STL_HFT_DATA *)parent;
+	uint8 overrideIdx;
+
+	if(!attr || !attr[1] || 0 != strcmp(attr[0], "idx")) {
+		IXmlParserPrintError(state, "Missing idx attribute for HierarchicalOverride Entry");
+		return NULL;
+	}
+
+	if (FSUCCESS != StringToUint8(&overrideIdx, attr[1], NULL, 0, TRUE)) {
+		IXmlParserPrintError(state, "Invalid Entry idx value in HierarchicalOverride"
+			" idx: %s", attr[1]);
+		return NULL;
+	}
+
+	if (overrideIdx >= hftp->TableSize) {
+		IXmlParserPrintError(state, "Invalid Entry idx out of range in HierarchicalOverride"
+			" idx: %d", overrideIdx);
+		return NULL;
+	}
+
+	hftp->Hft.Overrides[overrideIdx].s.Valid = 1;
+	hftp->Hft.Overrides[overrideIdx].Index = overrideIdx;
+
+	// return STL_HFT_OVERRIDE*
+	ixOport=0;
+	return (&hftp->Hft.Overrides[overrideIdx]);
+}
+
+static void HierarchicalDataXmlParserEndOverrideEntry(IXmlParserState_t *state, const IXML_FIELD *field, void *object, void *parent, XML_Char *content, unsigned len, boolean valid)
+{
+	if (!valid)
+		return;
+
+	if(ixOport != OPORTS_PER_BLOCK)
+		IXmlParserPrintError(state, "Block missing Oports values in HierarchicalFDB Values");
+	return;
+}
+
+static void *HierarchicalDataXmlParserStartBcamOverride(IXmlParserState_t *state, void *parent, const char **attr)
+{
+	SwitchData *switchp = (SwitchData *)parent;
+
+	if(!switchp || switchp->Hft[STL_HFT_BCAM_OVERRIDE_DATA]) {
+		IXmlParserPrintError(state, "SwitchData improperly allocated");
+		return NULL;
+	}
+
+	return (switchp);
+}
+
+static void HierarchicalDataXmlParserEndBcamOverride(IXmlParserState_t *state, const IXML_FIELD *field, void *object, void *parent, XML_Char *content, unsigned len, boolean valid)
+{
+	SwitchData *switchp = (SwitchData *)object;
+
+	if (!valid) {
+		if (switchp && switchp->Hft[STL_HFT_BCAM_OVERRIDE_DATA]) {
+			if (switchp->Hft[STL_HFT_BCAM_OVERRIDE_DATA]->Hft.BcamOverrides) {
+				MemoryDeallocate(switchp->Hft[STL_HFT_BCAM_OVERRIDE_DATA]->Hft.BcamOverrides);
+				switchp->Hft[STL_HFT_BCAM_OVERRIDE_DATA]->Hft.BcamOverrides = NULL;
+			}
+			MemoryDeallocate(switchp->Hft[STL_HFT_BCAM_OVERRIDE_DATA]);
+			switchp->Hft[STL_HFT_BCAM_OVERRIDE_DATA] = NULL;
+		}
+	}
+
+	return;
+}
+
+static void *HierarchicalDataXmlParserStartBcamOverrideEntries(IXmlParserState_t *state, void *parent, const char **attr)
+{
+	SwitchData *switchp = (SwitchData *)parent;
+	STL_PORTMASK portSelectMask[STL_MAX_PORTMASK] = {0};
+	int i;
+
+	if ( !attr || !attr[0] || !attr[1] || 0 != strcmp(attr[0], "Ports")) {
+		IXmlParserPrintError(state, "Missing Ports attribute for HierarchicalBcamOverride Entries");
+		return NULL;
+	}
+
+	if (FSUCCESS != StringToStlPortMask(portSelectMask, attr[1])) {
+		IXmlParserPrintError(state, "Invalid Ports value in HierarchicalBcamOverride Entries"
+			" Ports: %s", attr[1]);
+		return NULL;
+	}
+
+	// Check if data block in switch already, if not, add.
+	STL_HFT_DATA *hftp;
+	for (hftp=switchp->Hft[STL_HFT_BCAM_OVERRIDE_DATA]; hftp; hftp=hftp->next) {
+		if (StlCommonPortsInMasks(portSelectMask, hftp->Ports)) {
+			IXmlParserPrintError(state, "Overlapping HierarchicalBcamOverride Entries");
+			return NULL;
+		}
+	}
+	hftp = MemoryAllocate2AndClear(sizeof(STL_HFT_DATA), IBA_MEM_FLAG_PREMPTABLE, MYTAG);
+	if (!hftp) {
+		IXmlParserPrintError(state, "Unable to allocate memory");
+		return NULL;
+	}
+	hftp->next = switchp->Hft[STL_HFT_BCAM_OVERRIDE_DATA];
+	switchp->Hft[STL_HFT_BCAM_OVERRIDE_DATA] = hftp;
+	hftp->TableType = STL_HFT_BCAM_OVERRIDE_DATA;
+	memcpy(hftp->Ports, portSelectMask, sizeof(STL_PORTMASK)*STL_MAX_PORTMASK);
+
+	if (!switchp->HFTOverrideSize) {
+		IXmlParserPrintError(state, "Bad HFT Override size");
+		return NULL;
+	}
+
+	hftp->Hft.HftPtr = MemoryAllocate2AndClear(
+			sizeof(STL_HFT_OVERRIDE)*switchp->HFTOverrideSize, IBA_MEM_FLAG_PREMPTABLE, MYTAG);
+	for (i=0; i<switchp->HFTOverrideSize; i++)
+		hftp->Hft.BcamOverrides[i].Index = i;
+
+	hftp->TableSize = switchp->HFTOverrideSize;
+
+	return (hftp);
+}
+
+static void *HierarchicalDataXmlParserStartBcamOverrideEntry(IXmlParserState_t *state, void *parent, const char **attr)
+{
+	// parent is STL_HFT_DATA*
+	STL_HFT_DATA *hftp = (STL_HFT_DATA *)parent;
+	uint8 overrideIdx;
+
+	if(!attr || !attr[1] || 0 != strcmp(attr[0], "idx")) {
+		IXmlParserPrintError(state, "Missing idx attribute for HierarchicalBcamOverride Entry");
+		return NULL;
+	}
+
+	if (FSUCCESS != StringToUint8(&overrideIdx, attr[1], NULL, 0, TRUE)) {
+		IXmlParserPrintError(state, "Invalid Entry idx value in HierarchicalBcamOverride"
+			" idx: %s", attr[1]);
+		return NULL;
+	}
+
+	if (overrideIdx >= hftp->TableSize) {
+		IXmlParserPrintError(state, "Invalid Entry idx out of range in HierarchicalBcamOverride"
+			" idx: %d", overrideIdx);
+		return NULL;
+	}
+
+	hftp->Hft.BcamOverrides[overrideIdx].s.Valid = 1;
+	hftp->Hft.BcamOverrides[overrideIdx].Index = overrideIdx;
+
+	// return STL_HFT_OVERRIDE*
+	ixOport=0;
+	return (&hftp->Hft.BcamOverrides[overrideIdx]);
+}
+
+static void HierarchicalDataXmlParserEndBcamOverrideEntry(IXmlParserState_t *state, const IXML_FIELD *field, void *object, void *parent, XML_Char *content, unsigned len, boolean valid)
+{
+	if (!valid)
+		return;
+
+	if(ixOport != OPORTS_PER_BLOCK)
+		IXmlParserPrintError(state, "Block missing Oports values in HierarchicalFDB Values");
+	return;
+}
+
+static void *HierarchicalDataXmlParserStartOverrideOports(IXmlParserState_t *state, void *parent, const char **attr)
+{
+	// parent is STL_HFT_OVERRIDE*
+	STL_HFT_OVERRIDE *pHft = (STL_HFT_OVERRIDE *)parent;
+
+	// return STL_HFT_BLK* for Oports parsing
+	return (&pHft->RouteData);
+}
+
+IXML_FIELD HierarchicalFDBValuesFields [] = {
+	{ tag:"Oports", format:'K', start_func:HierarchicalDataXmlParserStartFDBOports, end_func:HierarchicalDataXmlParserEndOports },
+	{ NULL }
+};
+IXML_FIELD HierarchicalFDBEntriesFields [] = {
+	{ tag:"Values", format:'K', subfields:HierarchicalFDBValuesFields, start_func:HierarchicalDataXmlParserStartFDBValues, end_func:HierarchicalDataXmlParserEndFDBValues },
+	{ NULL }
+};
+IXML_FIELD HierarchicalFDBFields [] = {
+	{ tag:"Entries", format:'k', subfields:HierarchicalFDBEntriesFields, start_func:HierarchicalDataXmlParserStartFDBEntries, end_func:HierarchicalDataXmlParserEndFDBEntries },
+	{ NULL }
+};
+
+
+IXML_FIELD HftAtTargetFields [] = {
+	{ tag:"Mask", format:'U', IXML_FIELD_INFO(STL_HFT_TBL_CONTROL, AtTargetMask) },
+	{ tag:"Compare", format:'U', IXML_FIELD_INFO(STL_HFT_TBL_CONTROL, AtTargetCompare) },
+	{ NULL }
+};
+IXML_FIELD HftSelect1Fields [] = {
+	{ tag:"Mask", format:'U', IXML_FIELD_INFO(STL_HFT_TBL_CONTROL, TableSelect.DSelect1.Mask) },
+	{ tag:"Shift", format:'U', IXML_FIELD_INFO(STL_HFT_TBL_CONTROL, TableSelect.DSelect1.Shift) },
+	{ NULL }
+};
+IXML_FIELD HftSelect2Fields [] = {
+	{ tag:"Mask", format:'U', IXML_FIELD_INFO(STL_HFT_TBL_CONTROL, TableSelect.DSelect2.Mask) },
+	{ tag:"Shift", format:'U', IXML_FIELD_INFO(STL_HFT_TBL_CONTROL, TableSelect.DSelect2.Shift) },
+	{ NULL }
+};
+IXML_FIELD HftSelectHashFields [] = {
+	{ tag:"Mask", format:'U', IXML_FIELD_INFO(STL_HFT_TBL_CONTROL, TableSelect.HashRand.Mask) },
+	{ tag:"Shift", format:'U', IXML_FIELD_INFO(STL_HFT_TBL_CONTROL, TableSelect.HashRand.Shift) },
+	{ NULL }
+};
+IXML_FIELD HftAdaptSelect1Fields [] = {
+	{ tag:"Mask", format:'U', IXML_FIELD_INFO(STL_HFT_TBL_CONTROL, TableSelectAdaptive.DSelect1.Mask) },
+	{ tag:"Shift", format:'U', IXML_FIELD_INFO(STL_HFT_TBL_CONTROL, TableSelectAdaptive.DSelect1.Shift) },
+	{ NULL }
+};
+IXML_FIELD HftAdaptSelect2Fields [] = {
+	{ tag:"Mask", format:'U', IXML_FIELD_INFO(STL_HFT_TBL_CONTROL, TableSelectAdaptive.DSelect2.Mask) },
+	{ tag:"Shift", format:'U', IXML_FIELD_INFO(STL_HFT_TBL_CONTROL, TableSelectAdaptive.DSelect2.Shift) },
+	{ NULL }
+};
+IXML_FIELD HftAdaptSelectRandFields [] = {
+	{ tag:"Mask", format:'U', IXML_FIELD_INFO(STL_HFT_TBL_CONTROL, TableSelectAdaptive.HashRand.Mask) },
+	{ tag:"Shift", format:'U', IXML_FIELD_INFO(STL_HFT_TBL_CONTROL, TableSelectAdaptive.HashRand.Shift) },
+	{ NULL }
+};
+IXML_FIELD HftOport1Fields [] = {
+	{ tag:"Mask", format:'U', IXML_FIELD_INFO(STL_HFT_TBL_CONTROL, OportSelect.DSelect1.Mask) },
+	{ tag:"Shift", format:'U', IXML_FIELD_INFO(STL_HFT_TBL_CONTROL, OportSelect.DSelect1.Shift) },
+	{ NULL }
+};
+IXML_FIELD HftOport2Fields [] = {
+	{ tag:"Mask", format:'U', IXML_FIELD_INFO(STL_HFT_TBL_CONTROL, OportSelect.DSelect2.Mask) },
+	{ tag:"Shift", format:'U', IXML_FIELD_INFO(STL_HFT_TBL_CONTROL, OportSelect.DSelect2.Shift) },
+	{ NULL }
+};
+IXML_FIELD HftOportHashFields [] = {
+	{ tag:"Mask", format:'U', IXML_FIELD_INFO(STL_HFT_TBL_CONTROL, OportSelect.HashRand.Mask) },
+	{ tag:"Shift", format:'U', IXML_FIELD_INFO(STL_HFT_TBL_CONTROL, OportSelect.HashRand.Shift) },
+	{ NULL }
+};
+IXML_FIELD HftAdaptOport1Fields [] = {
+	{ tag:"Mask", format:'U', IXML_FIELD_INFO(STL_HFT_TBL_CONTROL, OportSelectAdaptive.DSelect1.Mask) },
+	{ tag:"Shift", format:'U', IXML_FIELD_INFO(STL_HFT_TBL_CONTROL, OportSelectAdaptive.DSelect1.Shift) },
+	{ NULL }
+};
+IXML_FIELD HftAdaptOport2Fields [] = {
+	{ tag:"Mask", format:'U', IXML_FIELD_INFO(STL_HFT_TBL_CONTROL, OportSelectAdaptive.DSelect2.Mask) },
+	{ tag:"Shift", format:'U', IXML_FIELD_INFO(STL_HFT_TBL_CONTROL, OportSelectAdaptive.DSelect2.Shift) },
+	{ NULL }
+};
+IXML_FIELD HftAdaptOportRandFields [] = {
+	{ tag:"Mask", format:'U', IXML_FIELD_INFO(STL_HFT_TBL_CONTROL, OportSelectAdaptive.HashRand.Mask) },
+	{ tag:"Shift", format:'U', IXML_FIELD_INFO(STL_HFT_TBL_CONTROL, OportSelectAdaptive.HashRand.Shift) },
+	{ NULL }
+};
+
+IXML_FIELD HftTableControlFields [] = {
+	{ tag:"AtTarget", format:'k', subfields:HftAtTargetFields },
+	{ tag:"FDBTop", format:'U', IXML_FIELD_INFO(STL_HFT_TBL_CONTROL, FDBTop) },
+	{ tag:"FDBEntrySize", format:'u', IXML_FIELD_INFO(STL_HFT_TBL_CONTROL, FDBEntrySize) },
+	{ tag:"Select1", format:'k', subfields:HftSelect1Fields },
+	{ tag:"Select2", format:'k', subfields:HftSelect2Fields },
+	{ tag:"SelectHash", format:'k', subfields:HftSelectHashFields },
+	{ tag:"AdaptSelect1", format:'k', subfields:HftAdaptSelect1Fields },
+	{ tag:"AdaptSelect2", format:'k', subfields:HftAdaptSelect2Fields },
+	{ tag:"AdaptSelectRand", format:'k', subfields:HftAdaptSelectRandFields },
+	{ tag:"Oport1", format:'k', subfields:HftOport1Fields },
+	{ tag:"Oport2", format:'k', subfields:HftOport2Fields },
+	{ tag:"OportHash", format:'k', subfields:HftOportHashFields },
+	{ tag:"AdaptOport1", format:'k', subfields:HftAdaptOport1Fields },
+	{ tag:"AdaptOport2", format:'k', subfields:HftAdaptOport2Fields },
+	{ tag:"AdaptOportRand", format:'k', subfields:HftAdaptOportRandFields },
+	{ NULL }
+};
+IXML_FIELD HierarchicalTableControlFields [] = {
+	{ tag:"TableControl", format:'k', subfields:HftTableControlFields, start_func:HierarchicalDataXmlParserStartHftTableControl, end_func:HierarchicalDataXmlParserEndHftTableControl },
+	{ NULL }
+};
+
+IXML_FIELD HierarchicalControlFields [] = {
+	{ tag:"OportSelectMask", format:'U', IXML_FIELD_INFO(STL_HIERARCHICAL_CONTROL, OportSelectMask.AsReg32) },
+	{ tag:"SelectTop", format:'U', IXML_FIELD_INFO(STL_HIERARCHICAL_CONTROL, SelectTop) },
+	{ tag:"OverrideEnabled", format:'K', end_func:HierarchicalDataXmlParserEndControlOverride },
+	{ tag:"HashID", format:'U', IXML_FIELD_INFO(STL_HIERARCHICAL_CONTROL, HashID) },
+	{ tag:"Level", format:'K', start_func:HierarchicalDataXmlParserStartControlLevel, end_func:HierarchicalDataXmlParserEndControlLevel },
+	{ tag:"URTTypes", format:'U', IXML_FIELD_INFO(STL_HIERARCHICAL_CONTROL, URTTypes.AsReg64) },
+	{ tag:"SCMod0Lut", format:'U', IXML_FIELD_INFO(STL_HIERARCHICAL_CONTROL, SCModLUT.SCMod0Lut.AsReg64) },
+	{ tag:"SCMod1Lut", format:'U', IXML_FIELD_INFO(STL_HIERARCHICAL_CONTROL, SCModLUT.SCMod1Lut.AsReg64) },
+	{ tag:"SCMod2Lut", format:'U', IXML_FIELD_INFO(STL_HIERARCHICAL_CONTROL, SCModLUT.SCMod2Lut.AsReg64) },
+	{ tag:"SCMod3Lut", format:'U', IXML_FIELD_INFO(STL_HIERARCHICAL_CONTROL, SCModLUT.SCMod3Lut.AsReg64) },
+	{ NULL }
+};
+
+IXML_FIELD HftTableSelectEntryFields [] = {
+	{ tag:"Mask", format:'U', IXML_FIELD_INFO(STL_HFT_SELECT, Mask.AsReg32) },
+	{ tag:"Compare", format:'U', IXML_FIELD_INFO(STL_HFT_SELECT, Compare.AsReg32) },
+	{ tag:"ScExt", format:'U', IXML_FIELD_INFO(STL_HFT_SELECT, ScExt) },
+	{ tag:"Override", format:'U', IXML_FIELD_INFO(STL_HFT_SELECT, Override) },
+	{ tag:"Action", format:'U', IXML_FIELD_INFO(STL_HFT_SELECT, Action) },
+	{ NULL }
+};
+
+IXML_FIELD HierarchicalTableSelectFields [] = {
+	{ tag:"Select", format:'k', subfields:HftTableSelectEntryFields, start_func:HierarchicalDataXmlParserStartSelect },
+	{ NULL }
+};
+
+IXML_FIELD HierarchicalOverrideEntryFields [] = {
+	{ tag:"MaskAux", format:'U', IXML_FIELD_INFO(STL_HFT_OVERRIDE, Mask.u.AsReg8) },
+	{ tag:"MaskDLID", format:'U', IXML_FIELD_INFO(STL_HFT_OVERRIDE, Mask.DLID) },
+	{ tag:"CompareAux", format:'U', IXML_FIELD_INFO(STL_HFT_OVERRIDE, Compare.u.AsReg8) },
+	{ tag:"CompareDLID", format:'U', IXML_FIELD_INFO(STL_HFT_OVERRIDE, Compare.DLID) },
+	{ tag:"Mode", format:'U', IXML_FIELD_INFO(STL_HFT_OVERRIDE, Mode) },
+	{ tag:"Oports", format:'K', start_func:HierarchicalDataXmlParserStartOverrideOports, end_func:HierarchicalDataXmlParserEndOports },
+	{ NULL }
+};
+IXML_FIELD HierarchicalOverrideEntriesFields [] = {
+	{ tag:"Entry", format:'k', subfields:HierarchicalOverrideEntryFields, start_func:HierarchicalDataXmlParserStartOverrideEntry, end_func:HierarchicalDataXmlParserEndOverrideEntry },
+	{ NULL }
+};
+IXML_FIELD HierarchicalOverrideFields [] = {
+	{ tag:"Entries", format:'k', subfields:HierarchicalOverrideEntriesFields, start_func:HierarchicalDataXmlParserStartOverrideEntries },
+	{ NULL }
+};
+
+IXML_FIELD HierarchicalBcamOverrideEntryFields [] = {
+	{ tag:"MaskAux", format:'U', IXML_FIELD_INFO(STL_HIERARCHICAL_BCAM_OVERRIDE, Mask.u.AsReg8) },
+	{ tag:"MaskDLID", format:'U', IXML_FIELD_INFO(STL_HIERARCHICAL_BCAM_OVERRIDE, Mask.DLID) },
+	{ tag:"Mode", format:'U', IXML_FIELD_INFO(STL_HFT_BCAM_OVERRIDE, Mode) },
+	{ tag:"Oports", format:'K', start_func:HierarchicalDataXmlParserStartOverrideOports, end_func:HierarchicalDataXmlParserEndOports },
+	{ NULL }
+};
+IXML_FIELD HierarchicalBcamOverrideEntriesFields [] = {
+	{ tag:"Entry", format:'k', subfields:HierarchicalBcamOverrideEntryFields, start_func:HierarchicalDataXmlParserStartBcamOverrideEntry, end_func:HierarchicalDataXmlParserEndBcamOverrideEntry },
+	{ NULL }
+};
+IXML_FIELD HierarchicalBcamOverrideFields [] = {
+	{ tag:"Entries", format:'k', subfields:HierarchicalBcamOverrideEntriesFields, start_func:HierarchicalDataXmlParserStartBcamOverrideEntries },
+	{ NULL }
+};
+
+IXML_FIELD HierarchicalDataFields[] = {
+	{ tag:"HierarchicalFDB", format:'k', format_func:HierarchicalDataOutputHierarchicalFDB, subfields:HierarchicalFDBFields, start_func:HierarchicalDataXmlParserStartHierarchicalFDB, end_func:HierarchicalDataXmlParserEndHierarchicalFDB },
+	{ tag:"HierarchicalTableControl", format:'k', format_func:HierarchicalDataOutputHierarchicalTableControl, subfields:HierarchicalTableControlFields, start_func:HierarchicalDataXmlParserStartTableControl, end_func:HierarchicalDataXmlParserEndTableControl },
+	{ tag:"HierarchicalControl", format:'k', format_func:HierarchicalDataOutputHierarchicalControl, subfields:HierarchicalControlFields, start_func:HierarchicalDataXmlParserStartControl, end_func:HierarchicalDataXmlParserEndControl },
+	{ tag:"HierarchicalTableSelect", format:'k', format_func:HierarchicalDataOutputHierarchicalTableSelect, subfields:HierarchicalTableSelectFields, start_func:HierarchicalDataXmlParserStartTableSelect, end_func:HierarchicalDataXmlParserEndTableSelect },
+	{ tag:"HierarchicalOverride", format:'k', format_func:HierarchicalDataOutputHierarchicalOverride, subfields:HierarchicalOverrideFields, start_func:HierarchicalDataXmlParserStartOverride, end_func:HierarchicalDataXmlParserEndOverride },
+	{ tag:"HierarchicalBcamOverride", format:'k', format_func:HierarchicalDataOutputHierarchicalBcamOverride, subfields:HierarchicalBcamOverrideFields, start_func:HierarchicalDataXmlParserStartBcamOverride, end_func:HierarchicalDataXmlParserEndBcamOverride },
+	{ NULL }
+};
+
+static void SwitchDataOutputHierarchicalData(IXmlOutputState_t *state, const char *tag, void *data)
+{
+	IXmlOutputStruct(state, tag, (SwitchData*)data, NULL, HierarchicalDataFields);
+}
 
 static void *SwitchDataXmlParserStartPortGroupElementsValue(IXmlParserState_t *state, void *parent, const char **attr)
 {
@@ -3835,7 +6695,7 @@ static void *SwitchDataXmlParserStartPortGroupElementsValue(IXmlParserState_t *s
 		return NULL;
 	}
 
-	// we depend on PortGroupSize preceeding this tag in XML
+	// we depend on PortGroupSize preceding this tag in XML
 	if (FSUCCESS != StringToUint32(&temp, attr[1], NULL, 0, TRUE)
 		|| temp >= switchp->PortGroupSize) {
 
@@ -4053,6 +6913,40 @@ fail:
 	}
 }
 
+static void SwitchDataOutputBWArb(IXmlOutputState_t *state, const char *tag, void *data)
+{
+	SwitchData *sw = data;
+	if (!sw->pQOS)
+		return;
+
+	XmlOutputBWArb(state, tag, &sw->pQOS->BwArbTable, NULL);
+}
+
+static void *SwitchDataXmlParserStartBWArb(IXmlParserState_t *state, void *parent, const char **attr)
+{
+	SwitchData *sw = (SwitchData *) parent;
+	if (sw->pQOS) {
+		MemoryDeallocate(sw->pQOS);
+		sw->pQOS = NULL;
+    }
+
+	if (SwitchDataAllocateQOS(sw) != FSUCCESS) {
+		IXmlParserPrintError(state, "Unable to allocate memory");
+		return NULL;
+	}
+
+	return &sw->pQOS->BwArbTable;
+}
+
+static void SwitchDataXmlParserEndBWArb(IXmlParserState_t *state, const IXML_FIELD *field, void *object, void *parent, XML_Char *content, unsigned len, boolean valid)
+{
+	SwitchData *sw = (SwitchData*) object;
+
+	if (!valid) {
+		MemoryDeallocate(sw->pQOS);
+		sw->pQOS = NULL;
+	}
+}
 
 static void IXmlParserEndMulticastFDBSize(IXmlParserState_t *state, const IXML_FIELD *field, void *object, void *parent, XML_Char *content, unsigned len, boolean valid)
 {
@@ -4075,10 +6969,13 @@ IXML_FIELD SwitchDataFields[] = {
 	{ tag:"MulticastFDBSize", format:'U', IXML_FIELD_INFO(SwitchData, MulticastFDBSize), end_func:IXmlParserEndMulticastFDBSize},
 	{ tag:"PortGroupFDBSize", format:'u', IXML_FIELD_INFO(SwitchData, PortGroupFDBSize) },
 	{ tag:"PortGroupSize", format:'U', IXML_FIELD_INFO(SwitchData, PortGroupSize) },
+	{ tag:"HFTOverrideSize", format:'u', IXML_FIELD_INFO(SwitchData, HFTOverrideSize) },
 	{ tag:"LinearFDB", format:'k', format_func:SwitchDataOutputLinearFDB, subfields:LinearFDBFields, start_func:SwitchDataXmlParserStartLinearFDB, end_func:SwitchDataXmlParserEndLinearFDB },
 	{ tag:"MulticastFDB", format:'k', format_func:SwitchDataOutputMulticastFDB, subfields:MulticastFDBFields, start_func:SwitchDataXmlParserStartMulticastFDB, end_func:SwitchDataXmlParserEndMulticastFDB },
+	{ tag:"HierarchicalData", format:'k', format_func:SwitchDataOutputHierarchicalData, subfields:HierarchicalDataFields },
 	{ tag:"PortGroupElements", format:'k', format_func:SwitchDataOutputPortGroupElements, subfields:PortGroupElementsFields, start_func:SwitchDataXmlParserStartPortGroupElements, end_func:SwitchDataXmlParserEndPortGroupElements },
 	{ tag:"PortGroupFDB", format:'k', format_func:SwitchDataOutputPortGroupFDB, subfields:PortGroupFDBFields, start_func:SwitchDataXmlParserStartPortGroupFDB, end_func:SwitchDataXmlParserEndPortGroupFDB },
+	{ tag:"BWArbitration", format:'k', format_func:SwitchDataOutputBWArb, subfields:SwitchDataBWArbFields, start_func:SwitchDataXmlParserStartBWArb, end_func:SwitchDataXmlParserEndBWArb },
 	{ NULL }
 };
 
@@ -4153,6 +7050,13 @@ IXML_FIELD CongestionInfoFields[] = {
 	{ NULL }
 };
 
+static void NodeDataXmlOutputTelemConfigWrapper(IXmlOutputState_t *state, const char *tag, void *data)
+{
+	NodeData *nodep = (NodeData*)data;
+	if (nodep->NodeInfo.NodeType != STL_NODE_SW) return;
+	NodeDataXmlOutputTelemConfig(state, tag, nodep);
+}
+
 static void NodeDataXmlOutputCongestionInfo(IXmlOutputState_t *state, const char *tag, void *data)
 {
 	NodeData *nodep = (NodeData*)data;
@@ -4196,6 +7100,7 @@ const IXML_FIELD NodeDataFields[] = {
 	{ tag:"SwitchInfo", format:'k', size:sizeof(STL_SWITCHINFO_RECORD), format_func:NodeDataXmlOutputSwitchInfo, subfields:SwitchInfoFields, start_func:SwitchInfoXmlParserStart, end_func:SwitchInfoXmlParserEnd }, // structure
 	{ tag:"SwitchData", format:'k', size:sizeof(SwitchData), format_func:NodeDataXmlOutputSwitchData, subfields:SwitchDataFields, start_func:SwitchDataXmlParserStart, end_func:SwitchDataXmlParserEnd }, // structure
 	{ tag:"CongestionInfo", format:'k', size:sizeof(STL_CONGESTION_INFO), format_func:NodeDataXmlOutputCongestionInfo, subfields:CongestionInfoFields, start_func:IXmlParserStartStruct, end_func:CongestionInfoXmlParserEnd }, // structure
+	{ tag:"TelemConfig", format:'k', format_func:NodeDataXmlOutputTelemConfigWrapper, subfields:TelemConfigFields, start_func:NodeTelemConfigParserStart, end_func:NodeTelemConfigParserEnd },
 	{ NULL }
 };
 

@@ -1,6 +1,7 @@
 /* BEGIN_ICS_COPYRIGHT7 ****************************************
 
 Copyright (c) 2015-2017, Intel Corporation
+Copyright (c) 2021-2026, Cornelis Networks
 
 Redistribution and use in source and binary forms, with or without
 modification, are permitted provided that the following conditions are met:
@@ -10,7 +11,7 @@ modification, are permitted provided that the following conditions are met:
     * Redistributions in binary form must reproduce the above copyright
       notice, this list of conditions and the following disclaimer in the
       documentation and/or other materials provided with the distribution.
-    * Neither the name of Intel Corporation nor the names of its contributors
+    * Neither the name of Cornelis Networks nor the names of its contributors
       may be used to endorse or promote products derived from this software
       without specific prior written permission.
 
@@ -207,7 +208,7 @@ MAIN(int argc, char *argv[])
 	max=mai_get_max_filters();
     else
       {
-	printf("ERROR: %d - Max filters to to create too small\n", max);
+	printf("ERROR: %d - Max filters to create too small\n", max);
 	printf("ERROR: %d - MAI Max filters\n", mai_get_max_filters());
         EXIT(1);
       }
@@ -279,7 +280,7 @@ MAIN(int argc, char *argv[])
 		printf("********** ONCE MODE  *************************\n");
 		break;
 	    default:
-		printf("********** UNKOWN MODE  ***********************\n");
+		printf("********** UNKNOWN MODE  ***********************\n");
 		EXIT(-1);
 		break;
 	    }
@@ -658,9 +659,9 @@ MAIN(int argc, char *argv[])
 	       );
 
 	  // Now try and create duplicates of one of the filters ..
-	  // Since the the filters are identical, it should pass.
+	  // Since the filters are identical, it should pass.
 
-	  // Chose on of the filters to duplicate
+	  // Choose one of the filters to duplicate
 	  i = rand() % max;
 
 	  printf("INFO: Testing DUPLICATING filter %d\n", i);
@@ -837,7 +838,7 @@ MAIN(int argc, char *argv[])
 	  else
 	    {
 		printf
-		    ("INFO:  Duplicate filter passed successsfully %d\n",
+		    ("INFO:  Duplicate filter passed successfully %d\n",
 		     i);
 	    }
 
@@ -846,7 +847,7 @@ MAIN(int argc, char *argv[])
 	      ("\n\n************* Filter create phase %d passed ***********\n\n",
 	       3);
 
-	  // Whe need to test that the filters are indeed active by
+	  // We need to test that the filters are indeed active by
 	  // sending
 	  // an INTERNAL message that the filter describes.
 	  // We should then receive the message
@@ -943,7 +944,7 @@ MAIN(int argc, char *argv[])
 
 				if (i < 0)
 				  {
-				      // try the othe direction
+				      // try the other direction
 				      // search right.
 				      for (i = start; i < max; i++)
 					{
@@ -971,7 +972,7 @@ MAIN(int argc, char *argv[])
 
 				if (i >= max)
 				  {
-				      // try the othe direction
+				      // try the other direction
 				      // search left.
 				      for (i = start; i >= 0; i--)
 					{
@@ -1341,7 +1342,7 @@ MAIN(int argc, char *argv[])
 		    ("\n************* Filter PURGE phase %d starting  ***********\n",
 		     4);
 
-		// If purge was active we need to execise the different
+		// If purge was active we need to exercise the different
 		// cases
 		// Case 1. Only the purge filter is on the handle
 		// (validated above)
@@ -1359,7 +1360,7 @@ MAIN(int argc, char *argv[])
 		// 
 		// 
 		// on the handle.
-		// Irrespective of the fileter delete order the purged
+		// Irrespective of the filter delete order the purged
 		// MADs should
 		// not be seen.
 
@@ -1749,9 +1750,9 @@ MAIN(int argc, char *argv[])
 		      EXIT(-1);
 		  }
 
-		// If we get here we have passsed the purge test.
+		// If we get here, we have passed the purge test.
 		printf
-		    ("\n********* Filter PURGE phase %d completed sucessfully  ********\n",
+		    ("\n********* Filter PURGE phase %d completed successfully  ********\n",
 		     4);
 
 	    }
@@ -1962,7 +1963,7 @@ MAIN(int argc, char *argv[])
 		      EXIT(-1);
 		  }
 
-		// Now close the hanle with the stuff on it.
+		// Now close the handle with the stuff on it.
 		rc = mai_close(fd[1]);
 
 		if (rc != VSTATUS_OK)
@@ -1980,7 +1981,7 @@ MAIN(int argc, char *argv[])
 	    }
 	}
 
-	  // Determine the we have the same number of resouces
+	  // Determine the we have the same number of resources
 	  // as we did before we started all this stuff.
 
     // now close the handles 

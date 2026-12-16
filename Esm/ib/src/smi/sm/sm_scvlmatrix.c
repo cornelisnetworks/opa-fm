@@ -1,6 +1,7 @@
 /* BEGIN_ICS_COPYRIGHT7 ****************************************
 
 Copyright (c) 2015-2017, Intel Corporation
+Copyright (c) 2021-2026, Cornelis Networks
 
 Redistribution and use in source and binary forms, with or without
 modification, are permitted provided that the following conditions are met:
@@ -10,7 +11,7 @@ modification, are permitted provided that the following conditions are met:
     * Redistributions in binary form must reproduce the above copyright
       notice, this list of conditions and the following disclaimer in the
       documentation and/or other materials provided with the distribution.
-    * Neither the name of Intel Corporation nor the names of its contributors
+    * Neither the name of Cornelis Networks nor the names of its contributors
       may be used to endorse or promote products derived from this software
       without specific prior written permission.
 
@@ -56,7 +57,7 @@ static const uint8_t sm_globalSCVLMatrix[SCVLMAP_BASE + 1][SCVLMAP_MAX_INDEX] = 
      0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0},
 };
 
-void sm_fill_SCVLMap(Qos_t *qos)
+void sm_fill_SCVLMaps(Qos_t *qos)
 {
 	uint8_t vlsel = qos->numVLs;
 	uint8_t i;
@@ -87,6 +88,17 @@ void sm_fill_SCVLMap(Qos_t *qos)
 			bitset_set(&scvl_activevl_bitmap, sm_globalSCVLMatrix[vlsel][i]);
 		}
 		qos->scvl.SCVLMap[i].VL = sm_globalSCVLMatrix[vlsel][i];
+
+		SIT_SC2VLT sitScVl = {
+				.s.SC = i,
+				.s.VL = sm_globalSCVLMatrix[vlsel][i],
+				.s.Reserved = 0
+			};
+
+		qos->sitscvlt.SitSC2VLtMap[i].s.Sit0ScVl = sitScVl.AsReg16;
+		qos->sitscvlt.SitSC2VLtMap[i].s.Sit1ScVl = sitScVl.AsReg16;
+		qos->sitscvlt.SitSC2VLtMap[i].s.Sit2ScVl = sitScVl.AsReg16;
+		qos->sitscvlt.SitSC2VLtMap[i].s.Sit3ScVl = sitScVl.AsReg16;
 	}
 
 	/* count actual data VLs in use (except SCs mapped to VL15) */

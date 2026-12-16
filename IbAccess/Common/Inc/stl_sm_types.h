@@ -1,6 +1,7 @@
 /* BEGIN_ICS_COPYRIGHT7 ****************************************
 
 Copyright (c) 2015-2020, Intel Corporation
+Copyright (c) 2021-2026, Cornelis Networks
 
 Redistribution and use in source and binary forms, with or without
 modification, are permitted provided that the following conditions are met:
@@ -10,7 +11,7 @@ modification, are permitted provided that the following conditions are met:
     * Redistributions in binary form must reproduce the above copyright
       notice, this list of conditions and the following disclaimer in the
       documentation and/or other materials provided with the distribution.
-    * Neither the name of Intel Corporation nor the names of its contributors
+    * Neither the name of Cornelis Networks nor the names of its contributors
       may be used to endorse or promote products derived from this software
       without specific prior written permission.
 
@@ -63,6 +64,15 @@ extern "C" {
 #define STL_MCLASS_ATTRIB_ID_LED_INFO			0x0031  /* Turn on/off beaconing LED */
 #define STL_MCLASS_ATTRIB_ID_CABLE_INFO			0x0032  /* Cable Information */
 
+/* IBTA Volume 1, Release 1.4, Annex A18.4.2 - Virtualization Subnet Management Attributes */
+#define STL_MCLASS_ATTRIB_ID_VIRTUALIZATION_INFO		0x0040  /* VirtualizationInfo */
+#define STL_MCLASS_ATTRIB_ID_VNODE_INFO				0x0041  /* VNodeInfo */
+#define STL_MCLASS_ATTRIB_ID_VNODE_DESCRIPTION			0x0042  /* VNodeDescription */
+#define STL_MCLASS_ATTRIB_ID_VPORT_INFO				0x0043  /* VPortInfo */
+#define STL_MCLASS_ATTRIB_ID_VPORT_GUID_INFO			0x0044  /* VPortGUIDInfo */
+#define STL_MCLASS_ATTRIB_ID_VPORT_PARTITION_TABLE		0x0045  /* VPortPartitionTable */
+#define STL_MCLASS_ATTRIB_ID_VPORT_STATE				0x0046  /* VPortState */
+
 #define STL_MCLASS_ATTRIB_ID_AGGREGATE			0x0080  /* Aggregate */
 #define STL_MCLASS_ATTRIB_ID_SC_SC_MAPPING_TABLE	0x0081  /* Service Channel to */
 															/* Service Channel Mapping Table */
@@ -85,8 +95,26 @@ extern "C" {
 #define STL_MCLASS_ATTRIB_ID_HFI_CONGESTION_LOG		0x008F	/* Congestion Log */
 #define STL_MCLASS_ATTRIB_ID_HFI_CONGESTION_SETTING	0x0090	/* HFI Congestion Setting */
 #define STL_MCLASS_ATTRIB_ID_HFI_CONGESTION_CONTROL_TABLE	0x0091	/* HFI Congestion Control Table */
+#define STL_MCLASS_ATTRIB_ID_BW_ARBITRATION         0x0092  /* BW Limiting Arbitration */
 
+#define STL_MCLASS_ATTRIB_ID_HIERARCHICAL_FWD_TABLE 0x0093  /* Hierarchical Forwarding Table */
 #define STL_MCLASS_ATTRIB_ID_SC_SC_MULTI_SET        0x0094  /* Service Channel to Service */
+#define STL_MCLASS_ATTRIB_ID_SWITCH_CONGESTION_EXCHANGE		0x0096	/* Switch Congestion Exchange */
+#define STL_MCLASS_ATTRIB_ID_HIER_CONTROL			0x0098  /* Hierarchical Control */
+#define STL_MCLASS_ATTRIB_ID_HIER_TBL_SELECT		0x0099  /* Hierarchical Table  Select*/
+#define STL_MCLASS_ATTRIB_ID_HIER_TBL_CONTROL		0x009A  /* Hierarchical Table Control */
+#define STL_MCLASS_ATTRIB_ID_HIER_OVERRIDE			0x009B  /* Hierarchical Override */
+
+
+#define STL_MCLASS_ATTRIB_ID_PORT_INFO_EXTENSION                0x009F  /* Extended Port Information */
+
+#define STL_MCLASS_ATTRIB_ID_HFI_CONGESTION_CONTROL_EXCHANGE	0x00A0	/* HFI Congestion Control Exchange */
+#define STL_MCLASS_ATTRIB_ID_SWITCH_TELEMETRY_EXCHANGE			0x00A1	/* Switch Telemetry Exchange */
+
+#define STL_MCLASS_ATTRIB_ID_HIER_BCAM_OVERRIDE					0x00A2  /* Hierarchical BCAM Override */
+
+#define STL_MCLASS_ATTRIB_ID_SIT_SC_VLT_MAPPING_TABLE			0x00A3  /* Situation to SC to VLt Map Table */
+#define STL_MCLASS_ATTRIB_ID_SIT_SC_VLT_MAPPING_TABLE_MULTI_SET	0x00A4  /* Situation to SC to VLt Map Table (only set) */
 
 /* SMP Attribute Modifiers */
 #define STL_SM_CONF_START_ATTR_MOD 0x00000200  /* PortInfo & PortStateInfo Attr Mod Flag */
@@ -180,6 +208,12 @@ typedef struct {
 #define STL_SMA_TRAP_LINK_WIDTH			0x800
 #define STL_TRAP_COST_MATRIX_CHANGE		0x801
 
+/* IBTA Volume 1, Release 1.4, Annex A18.4.2.1 - Virtualization Traps (Table 632) */
+#define STL_TRAP_VPORT_LOCAL_CHANGE		1144	/* 0x478 - Informational */
+#define STL_TRAP_VPORT_STATE_CHANGE		1146	/* 0x47A - Urgent */
+#define STL_TRAP_VPORT_P_KEY_VIOLATION		1257	/* 0x4E9 - Security */
+#define STL_TRAP_VPORT_Q_KEY_VIOLATION		1258	/* 0x4EA - Security */
+
 typedef struct {
 	IB_GID		Gid;
 } PACK_SUFFIX STL_TRAP_GID;
@@ -219,6 +253,26 @@ typedef STL_FIELDUNION16(STL_CAPABILITY_MASK, 32,
 		IsSM:   							1,
 		CmReserved1:						1 );	/* shall be zero */
 
+/* Capability Mask 2 - a bit set to 1 for affirmation of supported capability
+ * by a given port. Valid only when the IsCapabilityMask2Supported bit is
+ * set in PortInfo:CapabilityMask (IBTA Vol 1, Release 1.4, Table 164).
+ */
+typedef STL_FIELDUNION11(STL_CAPABILITY_MASK2, 16,
+		IsSetNodeDescriptionSupported:		1,		/* RO NodeDescription set via Set() */
+													/* persists across reinit */
+		IsPortInfoExtendedSupported:		1,		/* RO PortInfoExtension attribute */
+		IsVirtualizationSupported:			1,		/* RO Annex A18 Virtualization */
+		IsSwitchPortStateTableSupported:	1,		/* RO PortStateInfo attribute */
+		IsLinkWidth2xSupported:				1,		/* RO 2x link widths incl SA rates */
+		IsLinkSpeedHDRSupported:			1,		/* RO HDR link speed incl SA rates; */
+													/* requires CapabilityMask. */
+													/* IsExtendedSpeeds also set */
+		IsMKeyProtectBitsExtSupported:		1,		/* RO Extended M_Key protect bits */
+		IsEnhancedTrap128Supported:			1,		/* RO Enhanced Trap 128 */
+		IsPartitionTopSupported:			1,		/* RO PartitionTop field valid */
+		IsEnhancedQoSArbiterSupported:		1,		/* RO EnhancedQoSArbiterEnabled valid */
+		Reserved:							6 );	/* shall be zero */
+
 /* Capability Mask 3 - a bit set to 1 for affirmation of supported capability
  * by a given port
  */
@@ -249,10 +303,24 @@ typedef STL_FIELDUNION15(STL_CAPABILITY_MASK3, 16,
 											/* Port 0 indicates whole switch */
 		IsVLrSupported: 			1 );	/* RO/H-PE SC->VL_r table */
 
+/* Capability Mask 4 - a bit set to 1 for affirmation of supported capability
+ * by a given port
+ */
+typedef STL_FIELDUNION8(STL_CAPABILITY_MASK4, 32,
+                CmReserved:                     25,
+                IsSitSCVLtSupported:            1,              /* RO/H-PE Situation->SC->VL_t table */
+                IsVirtualLIDSupported:          1,              /* RO/HSPE Virtual LID Subfields */
+                IsPortSubdivisionSupported:     1,              /* RO/HSPE Port Sub-division */
+                IsSRIOVEnabled:                         1,
+                CmReserved3:                            1,
+                CmReserved4:                            1,
+                CmReserved5:                            1
+                                                );
 
 typedef enum {
 	VL_SCHED_MODE_VLARB			= 0,	/* VL Arbitration Tables */
-	VL_SCHED_MODE_AUTOMATIC		= 2,	/* harcoded, not configurable */
+	VL_SCHED_MODE_BW_METER		= 1,	/* BW Metering Tables */
+	VL_SCHED_MODE_AUTOMATIC		= 2,	/* hardcoded, not configurable */
 	/* reserved 3 */
 } STL_VL_SCHEDULING_MODE;
 
@@ -268,6 +336,7 @@ typedef struct {
 							LinkWidthEnabledChange:1,
 							NodeDescriptionChange:1);
 
+	STL_CAPABILITY_MASK4	CapabilityMask4;
 } PACK_SUFFIX STL_TRAP_CHANGE_CAPABILITY_DATA;
 
 typedef struct {
@@ -355,6 +424,70 @@ typedef struct {
 } PACK_SUFFIX STL_SMA_TRAP_DATA_LINK_WIDTH;
 
 /*
+ * VPort Local Change (Table 633, Trap 1144)
+ * IBTA Volume 1, Release 1.4, Annex A18.4.2.1.1
+ */
+typedef struct {
+	STL_LID		Lid;			/* Local Identifier of VPort0 */
+	/*	4 bytes */
+	STL_FIELDUNION3(u1, 16,
+			Reserved:			14,
+			CapabilityMaskChange:	1,
+			OtherLocalChanges:		1);
+	/*	6 bytes */
+	uint16		Reserved1;
+	/*	8 bytes */
+	STL_FIELDUNION6(u2, 32,
+			Reserved:				27,
+			HierarchyInfoChange:	1,
+			SMPriorityChange:		1,
+			Reserved2:				1,
+			SystemImageGUIDChange:	1,
+			VNodeDescriptionChange:	1);
+	/*	12 bytes */
+	uint8		Reserved3[44];
+	/*	56 bytes */
+} PACK_SUFFIX STL_TRAP_VPORT_LOCAL_CHANGE_DATA;
+
+/* VPort State Change (Trap 1146) is coalesced and carries no DataDetails */
+
+/*
+ * VPort P_Key/Q_Key Violation (Table 634, Traps 1257/1258)
+ * IBTA Volume 1, Release 1.4, Annex A18.4.2.1.3, A18.4.2.1.4
+ */
+typedef struct {
+	STL_LID		Lid1;
+	STL_LID		Lid2;
+	/*	8 bytes */
+	uint32		Key;	// pkey or qkey
+	STL_FIELDUNION2(u,8,
+			SL:5,
+			Reserved:3);
+	uint8		Reserved[3];
+	/*	16 bytes */
+	IB_GID		Gid1;
+	/*	32 bytes */
+	IB_GID		Gid2;
+	/*	48 bytes */
+	STL_FIELDUNION2(qp1,32,
+			Reserved:8,
+			qp:24);
+	/*	52 bytes */
+	STL_FIELDUNION2(qp2,32,
+			Reserved:8,
+			qp:24);
+	/*	56 bytes */
+	uint16		VPortIndex;
+	uint16		Reserved2;
+	/*	60 bytes */
+	uint32		Reserved3;
+	/*	64 bytes */
+} PACK_SUFFIX STL_TRAP_VPORT_BAD_KEY_DATA;
+
+#define STL_TRAP_VPORT_P_KEY_VIOLATION_DATA STL_TRAP_VPORT_BAD_KEY_DATA
+#define STL_TRAP_VPORT_Q_KEY_VIOLATION_DATA STL_TRAP_VPORT_BAD_KEY_DATA
+
+/*
  * NodeInfo
  *
  * Attribute Modifier as: 0 (not used)
@@ -416,17 +549,23 @@ typedef struct {
 #define STL_ROUTE_NOP			0	/* No change */
 #define STL_ROUTE_LINEAR		1	/* Linear routing algorithm */
 
+#define STL_ROUTE_HIERARCHICAL	2	/* Hierarchical routing algorithm */
 
+#define STL_ROUTE_DRAGONFLY		4	/* Dragonfly routing algorithm */
 
 typedef	union {
 	uint16	AsReg16;
-	struct { IB_BITFIELD5( uint16,
-		Reserved:						12,
+	struct { IB_BITFIELD8( uint16,
+		Reserved:						9,
+		IsFineGrainedSupported:         1,
+
+		IsBcamOverrideSupported:		1,	/* RO BCAM override */
+		IsTelemetryExchangeSupported:	1,	/* RO Telemetry exchange */
 
 		IsExtendedSCSCSupported:		1,	/* RO Extended SCSC */
 		IsAddrRangeConfigSupported:		1,	/* Can addr range for Multicast */
 											/* and Collectives be configured */
-		Reserved2:						1,
+		IsCongestionExchangeSupported:	1,  /* RO Congestion exchange */
 		IsAdaptiveRoutingSupported:		1 )
 	} s; 
 } SWITCH_CAPABILITY_MASK;
@@ -447,6 +586,8 @@ typedef struct {
 								/*  Multicast Forwarding Database */
 	STL_LID  LinearFDBTop;		/* RW Indicates the maximum DLID programmed */
 								/*  in the routing tables */
+								/* Applies to both Linear and Hierarchical */
+								/*  routing modes */
 								/* POD: 0 */
 	STL_LID  MulticastFDBTop;	/* RW Indicates the top of the Multicast */
 								/*  Forwarding Table */
@@ -457,19 +598,27 @@ typedef struct {
 	STL_LID  CollectiveTop;		/* RW Indicates the top of the Collective Table */
 								/* POD: 0 */
 								/* Reserved in Gen1 */
+
 	uint32  Reserved;
 
 	STL_IPV6_IP_ADDR  IPAddrIPV6;	       /* RO IP Address - IPV6 */
 
 	STL_IPV4_IP_ADDR  IPAddrIPV4;	       /* RO IP Address - IPV4 */
 
-	uint32  Reserved26;
+	STL_FIELDUNION3(u3, 16,
+		MulticastVLMask:			8,		/* RW Multicast VL selection mask */
+		Reserved:					3,
+		MulticastLifeTimeValue:		5 );	/* RW Multicast LifeTimeValue */
+
+	uint16  Reserved26;
+
 	uint32  Reserved27;
 
-	uint32	Reserved28;
-	uint8	Reserved21;
-	uint8	Reserved22;
-	uint8	Reserved23;
+	uint16  HierarchicalFDBCap;	/* RO Number of entries supported in the */
+								/* Hierarchical Unicast Forwarding Database */
+	uint16  HierarchicalOverrideCap;	/* RO Size of override table */
+	uint16	HierarchicalSelectCap;		/* RO Size of the select table */
+	uint8	HierarchicalRouteTableCap;	/* RO Number routing tables */
 
 	union {
 		uint8   AsReg8;
@@ -481,7 +630,9 @@ typedef struct {
 		} s;
 	} u1;
 
-	uint16	Reserved24;
+	uint8	Reserved24;
+	uint8	CongestionThresholdCap;	/* RO Specifies the number of entries in the */
+									/*  Local/Remote congestion threshold tables */
 	uint16  PartitionEnforcementCap;	/* RO Specifies the number of entries in the */
 										/*  partition enforcement table */
 	uint8	PortGroupCap;			/* RO Specifies the maximum number of */
@@ -525,7 +676,7 @@ typedef struct {
 		LostRoutesOnly:		1,  /* RW. Indicates that AR should only be done */
 								/* for failed links. */
 		Threshold:			3,  /* CCA-level at which switch uses AR. */
-		Reserved2:			1,
+		FineGrained:		1,  /* RW - Is fgar in use */
 		Reserved:			3);
 
 	SWITCH_CAPABILITY_MASK  CapabilityMask;		/* RO */
@@ -582,7 +733,7 @@ typedef struct {
 													 * cause */
 /* reserved 11 */
 #define STL_OFFDIS_REASON_SWITCH_MGMT			12	/* user disabled via switch
-													 * mangement interface
+													 * management interface
 													 */
 #define STL_OFFDIS_REASON_SMA_DISABLED			13	/* user disabled via SMA
 													 * Set to phys port state
@@ -595,11 +746,11 @@ typedef struct {
 /* Link Init Reason, indicated as follows: */
 #define STL_LINKINIT_REASON_NOP			 0	/* None on Get/no change on Set */
 #define STL_LINKINIT_REASON_LINKUP		 1	/* link just came up */
-/* values from 2-7 will not be altered by transistions from Polling to Linkup/Init */
+/* values from 2-7 will not be altered by transitions from Polling to Linkup/Init */
 /* these can represent persistent reasons why the SM is ignoring a link */
 #define STL_LINKINIT_REASON_FLAPPING	 2	/* FM ignoring flapping port */
 /* reserved 3-7 */
-/* values from 8-15 will be altered by transistions from Polling to LinkUp/Init */
+/* values from 8-15 will be altered by transitions from Polling to LinkUp/Init */
 /* these can represent transient reasons why the SM is ignoring a link */
 #define STL_LINKINIT_OUTSIDE_POLICY		 8	/* FM ignoring, width or speed outside FM configured policy */
 #define STL_LINKINIT_QUARANTINED		 9	/* FM ignoring, quarantined for security */
@@ -685,7 +836,7 @@ typedef struct {
 /* reserved 64-255 */
 
 
-/* STL PORT TYPE values imply cable info availabilty and format */
+/* STL PORT TYPE values imply cable info availability and format */
 #define STL_PORT_TYPE_UNKNOWN		0
 #define STL_PORT_TYPE_DISCONNECTED		1	/* the port is not currently usable � CableInfo not available */
 #define STL_PORT_TYPE_FIXED				2	/* A fixed backplane port in a director class switch � All STL ASICS */
@@ -735,6 +886,8 @@ typedef union {
 										/* LinkSpeeed.Active: link is LinkDown*/
 #define STL_LINK_SPEED_12_5G	 0x0001	/* 12.5 Gbps */
 #define STL_LINK_SPEED_25G		 0x0002	/* 25.78125? Gbps (EDR) */
+#define STL_LINK_SPEED_50G       0x0004 /* 51.5625 Gbps (STL2) */
+#define STL_LINK_SPEED_100G       0x0008 /* 103.125 Gbps (CN5000) */
 
 
 /* STL Link width, continued from IB_LINK_WIDTH and indicated as follows:
@@ -752,6 +905,8 @@ typedef union {
 #define		STL_LINK_WIDTH_2X					 0x0002
 #define		STL_LINK_WIDTH_3X					 0x0004
 #define 	STL_LINK_WIDTH_4X					 0x0008
+
+#define STL_MAX_ATOMIC_LINK_WIDTH	STL_LINK_WIDTH_2X	/* Max link width for an atomic port */
 
 /* STL Port link mode, indicated as follows:
  * values are additive for Supported and Enabled fields
@@ -789,6 +944,7 @@ typedef union {
 /* STL VL Scheduling mode, indicated as follows:
  */
 #define STL_VL_SCHED_MODE_VLARB		0	/* Gen1 VLARB */
+#define STL_VL_SCHED_MODE_BW_METER	1	/* BW Meter */
 #define STL_VL_SCHED_MODE_AUTOMATIC	2	/* hardcoded, not configurable */
 
 /* STL Port Flit preemption limits of unlimited */
@@ -841,6 +997,9 @@ typedef struct {
 			uint8   ArbitrationHighCap;	/* RO/HS-E VL Arbitration table cap */
 						/* only used when VLSchedulingConfig */
 						/* is VL_SCHED_MODE_VLARB, otherwise reserved */
+			uint8	BwGroupCap;	/* RO/HS-E BW group cap */
+						/* only used when VLSchedulingConfig */
+						/* is VL_SCHED_BW_METER, otherwise reserved */
 		};
 
 		uint8   ArbitrationLowCap;	/* RO/HS-E VL Arbitration table cap */
@@ -878,7 +1037,7 @@ typedef struct {
 
 	struct { IB_BITFIELD2( uint8,
 		Reserved:			3,
-		MasterSMSL:			5 )	/* RW/H-PE The adminstrative SL of the master */
+		MasterSMSL:			5 )	/* RW/H-PE The administrative SL of the master */
 								/* SM that is managing this port */
 	} s2;
 
@@ -969,17 +1128,18 @@ typedef struct {
 		Active:		4 );		/* RO/HS-E Active port LTP mode */
 						/* reserved when PortLinkMode.Active is not STL */
 
-	STL_FIELDUNION7(PortMode, 16, 		/* General port modes */
-		Reserved:				9,
+	STL_FIELDUNION9(PortMode, 16,		/* General port modes */
+		Reserved:					8,
+		IsPortSubdivisionEnabled:	1,	/* RW/-S-- Port Subdivision LUD: 0 */
 		IsActiveOptimizeEnabled:	1,	/* RW/HS-- Optimized Active handling */
 										/* POD/LUD: 0 */
-		IsPassThroughEnabled:	1,		/* RW/-S-- Pass-Through LUD: 0 */
-		IsVLMarkerEnabled:		1,		/* RW/HS-- VL Marker LUD: 0 */
-		Reserved2:				2,
-		Is16BTrapQueryEnabled:	1,		/* RW/H-PE 16B Traps & SA/PA Queries (else 9B) */
+		IsPassThroughEnabled:		1,	/* RW/-S-- Pass-Through LUD: 0 */
+		IsVLMarkerEnabled:			1,	/* RW/HS-- VL Marker LUD: 0 */
+		Reserved1:					1,
+		Reserved2:					1,
+		Is16BTrapQueryEnabled:		1,		/* RW/H-PE 16B Traps & SA/PA Queries (else 9B) */
 										/* LUD: 0 */
-		Reserved3:				1 );	/* RW/-S-- SMA Security Checking */
-										/* LUD: 1 */
+		Reserved3:					1 );
 
 	struct {						/* Packet formats */
 									/* (see STL_PORT_PACKET_FORMAT_XXX) */
@@ -1081,8 +1241,8 @@ typedef struct {
 		BufferAlloc:	3 );	/* RO/HS-E Buffer alloc unit (8*2^N) */
 
 	uint16  Reserved14;
-	uint8   BundleNextPort;		/* RO/HS-- next logical port in a bundled connector */
-	uint8   BundleLane;			/* RO/HS-- first lane in connector associated with this port */
+	uint8   Reserved29;
+	uint8   Reserved30;
 
 	STL_LID MasterSMLID;		/* RW/H-PE The base LID of the master SM that is */
 								/* managing this port */
@@ -1114,8 +1274,9 @@ typedef struct {
 
 	STL_IPV4_IP_ADDR  IPAddrIPV4;	/* RO/H-PE IP Address - IPV4 */
 
-	uint32  Reserved26;
-	uint32  Reserved27;
+	STL_PORT_NAME PortName;
+	uint16  Reserved27;
+
 
 	uint32 Reserved28;
 
@@ -1123,11 +1284,11 @@ typedef struct {
 
 	STL_CAPABILITY_MASK  CapabilityMask;	/* RO/H-PE Capability Mask */
 
-	uint16  Reserved20;
+	STL_CAPABILITY_MASK2  CapabilityMask2;	/* RO/H-PE Capability Mask 2 */
 
 	STL_CAPABILITY_MASK3  CapabilityMask3;	/* RO/H-PE Capability Mask 3 */
 
-	uint32	Reserved23;
+	STL_CAPABILITY_MASK4  CapabilityMask4;	/* RO/HSPE Capability Mask 4 */
 
 	uint16  OverallBufferSpace;		/* RO/HS-E Overall dedicated + shared space */
 
@@ -1171,10 +1332,108 @@ typedef struct {
 	
 	uint8   LocalPortNum;			/* RO/HSPE The link port number this SMP came on in */
 
-	uint8   Reserved25;
+	STL_FIELDUNION4(Rc29bControl, 8,
+		Reserved:		3,
+		Rc29bEnable:	1,	/* RW/-S-- Enable port to use RC2 bit in 9B packets */
+		Rc109bRc21:		2,	/* RW/-S-- Value for RC[1:0] when RC2 = 1 in a 9B packet */
+		Rc109bRc20:		2);	/* RW/-S-- Value for RC[1:0] when RC2 = 0 in a 9B packet */
 	uint8	Reserved24;
 
 } PACK_SUFFIX STL_PORT_INFO;
+
+
+/*
+ * Extended PortInfo
+ *
+ * Attribute Modifier as NNNN NNNN 0000 0000 0000 000A PPPP PPPP
+ *
+ *   N = number of ports
+ *   A = 1 - All ports starting at P
+ *   P = port number
+ *
+ */
+
+typedef struct {		/* Port Subdivision options relative to the Native Port Width.	*/
+	uint16 Supported;	/* RO/HS--, All Port Subdivision options supported				*/
+	uint16 Enabled;		/* RW/HS--,	All user-allowed Port Subdivision options			*/
+	uint16 Active;		/* RO/HS--, All in-use Port Subdivision configuration. Only		*/
+						/*          applicable when the Physical Port State is LinkUp.	*/
+						/*		    In all other states, this attribute will be 0.		*/
+} PACK_SUFFIX STL_PORT_SUBDIVISION_POLICY;
+
+typedef enum {
+	STL_TELEM_SRC_SEL_COORD_0 = 0,
+	STL_TELEM_SRC_SEL_COORD_1 = 1,
+	STL_TELEM_SRC_SEL_COORD_2 = 2,
+	STL_TELEM_SRC_SEL_COORD_3 = 3
+} STL_TELEM_SRC_SEL_COORD;
+
+typedef struct {
+	/* CSR TPORT_CFG_CTRL:
+	 * selects a per-VL congestion metric as the basis for transmitted telemetry
+	 */
+	STL_FIELDUNION9(TelemSrcSel, 64,
+		Unused3:		50,		/* RO/-S--, POD: 0													*/
+		DropEnAge:		1,		/* RW/-S--, POD: 1, enable/disable dropping packets with excess age */
+		IncEnAge:		1,		/* RW/-S--, POD: 1, enable/disable incrementing the age value 		*/
+		Unused2:		1,		/* RO/-S--, POD: 0													*/
+		MaxAge:			3,		/* RW/-S--, POD: 7, Maximum value of output age in packet header. 	*/
+								/*					If increment exceeds this, do not increment.	*/
+		Unused1:		3,		/* RO/-S--, POD: 0													*/
+		TelemSrcSel:	1,		/* RW/-S--, POD: 0, 0 = PortXmit_VL#_Wait_Cnt, 						*/
+								/*					1 = PortXmitCsgTime_VL#_Cnt						*/
+		Unused0:		2,		/* RO/-S--, POD: 0													*/
+		Coord:			2 );	/* RW/-S--, POD: 0x1, Coordinate on the Ring corresponding to this	*/
+								/*					for encoding values(ref STL_TELEM_SRC_SEL_COORD)*/
+
+	/* Virtual LID Subfields support:
+	 * All LID checks in a fabric using virtual LID subfields shall mask off the bits
+	 * used this way, permitting an endpoint to drive and receive arbitrary values in
+	 * these subfields.
+	 */
+	struct {
+		uint8 Enable;				/* RW/HS--, POD: 0, SLID and DLID checking enabled. 				*/
+		uint8 Reserved[7];
+
+		STL_FIELDUNION6(SLIDCheck, 64,
+			Unused2:		 8,		/* RO/HS--, POD: 0x0												*/
+			Mask:			24,		/* RW/HS--, POD: 0x00000, Bitwise ternary mask for SLID check.		*/
+									/*						  Polarity is device dependent: on an HFI	*/
+									/*						  (JKR SendCtxtCheckSLID) a 1 bit means the	*/
+									/*						  LID bit is COMPARED; switch ports (MYR	*/
+									/*						  TM_SLID_CHK_CTRL) treat a 1 bit as ignored.	*/
+			Unused1:		 3,		/* RO/HS--, POD: 0													*/
+			NeighborDevice:	 1,		/* RW/HS--, POD: 0x0, Neighbor device type connected to this port.	*/
+									/*					  1 = Neighbor port is an HFI					*/
+									/*					  0 = Neighbor port is a switch port			*/
+			Unused0:		 4,		/* RO/HS--, POD: 0													*/
+			SLIDFilter:		24 );	/* RW/-S--, POD: 0x00000, Neighbor SLID filter register. 			*/
+									/*						  For 9B packets: bits 23:16 = 0x00.		*/
+									/*						  This is the LID of the neighbor device	*/
+									/*						  when it’s an HFI, subject to bitwise		*/
+									/*						  ternary masking with the Mask field.		*/
+		STL_FIELDUNION4(DLIDCheck, 64,
+			Unused1:		 8,		/* RO/HS--, POD: 0x0 												*/
+			Mask:			24,		/* RW/HS--, POD: 0x00000, Bitwise ternary mask for DLID check.  This	*/
+									/*						  is FPE_CFG_PORT_DLID.dlid_mask: a 1 bit means	*/
+									/*						  the LID bit is COMPARED (0xFFFFFF matches a	*/
+									/*						  single DLID, 0x000000 matches all DLIDs).	*/
+			Unused0:		 8,		/* RO/HS--, POD: 0x0 												*/
+			target_dlid:	24 ); 	/* RW/H---, POD: 0x0, Target DLID for the HFI endpoint.				*/
+
+		STL_FIELDUNION2(DLIDTop, 64,
+			Unused:			40,		/* RO/HS--, POD: 0x0 												*/
+			DLID:			24 );	/* RW/HS--, POD: 0x0, Highest DLID allowed for this Rport. Must be	*/
+									/*					  set to non-zero or all unicast packets will	*/
+									/*					  be dropped.									*/
+	} VirtualLIDSubfields;
+
+	struct {
+		uint8 PortNum;										/* RO/HS--	*/
+		uint8 ParentPortNum;								/* RO/HS--	*/
+		STL_PORT_SUBDIVISION_POLICY PortSubdivisionPolicy;
+	} PortSubdivision;
+} PACK_SUFFIX STL_PORT_INFO_EXTENSION;
 
 
 /*
@@ -1192,17 +1451,19 @@ typedef struct {
  * Table is a linear array of blocks[2**11].
  */
 
-#define NUM_PKEY_ELEMENTS_BLOCK		(32)	/* Num elements per block; currently same as IB */
-#define MAX_PKEY_BLOCK_NUM			0x7FF
-#define PKEY_BLOCK_NUM_MASK			0x7FF
-#define STL_DEFAULT_PKEY		    0x7FFF
-#define STL_DEFAULT_APP_PKEY		0x8001
-#define STL_DEFAULT_FM_PKEY         0xFFFF
-#define STL_DEFAULT_CLIENT_PKEY		0x7FFF
-#define STL_DEFAULT_APP_PKEY_IDX	0
-#define STL_DEFAULT_CLIENT_PKEY_IDX	1
-#define STL_DEFAULT_FM_PKEY_IDX     2
-#define STL_MIN_PKEY_COUNT          3
+#define NUM_PKEY_ELEMENTS_BLOCK_PER_MAD		3		/* Num element blocks per MAD */
+#define NUM_PKEY_ELEMENTS_BLOCK				(32)	/* Num elements per block; currently same as IB */
+#define NUM_PKEYS_PER_MAD					(NUM_PKEY_ELEMENTS_BLOCK * NUM_PKEY_ELEMENTS_BLOCK_PER_MAD)
+#define MAX_PKEY_BLOCK_NUM					0x7FF
+#define PKEY_BLOCK_NUM_MASK					0x7FF
+#define STL_DEFAULT_PKEY					0x7FFF
+#define STL_DEFAULT_APP_PKEY				0x8001
+#define STL_DEFAULT_FM_PKEY					0xFFFF
+#define STL_DEFAULT_CLIENT_PKEY				0x7FFF
+#define STL_DEFAULT_APP_PKEY_IDX			0
+#define STL_DEFAULT_CLIENT_PKEY_IDX			1
+#define STL_DEFAULT_FM_PKEY_IDX				2
+#define STL_MIN_PKEY_COUNT					3
 
 typedef union {
 	uint16  AsReg16;
@@ -1219,7 +1480,6 @@ typedef union {
 #define STL_NUM_PKEY_BLOCKS_PER_LID_SMP ((uint8_t)(STL_MAX_PAYLOAD_SMP_LR / sizeof(STL_PARTITION_TABLE)))
 
 typedef struct {
-
 	STL_PKEY_ELEMENT PartitionTableBlock[NUM_PKEY_ELEMENTS_BLOCK];	/* RW List of P_Key Block elements */
 
 } PACK_SUFFIX STL_PARTITION_TABLE;
@@ -1372,6 +1632,52 @@ typedef union {
 #define STL_NUM_VLARB_PORTS_PER_DRSMP ((uint8_t)(STL_MAX_PAYLOAD_SMP_DR / sizeof(STL_VLARB_TABLE)))
 #define STL_NUM_VLARB_PORTS_PER_LID_SMP ((uint8_t)(STL_MAX_PAYLOAD_SMP_LR / sizeof(STL_VLARB_TABLE))) 
 
+/*
+ * BW Arbitration
+ *
+ * Attribute Modifier as: NNNN NNNN SSSS SSSS 0000 00IA 0000 0000
+ *						N:		Number of blocks/ports
+ *						S:		Section
+ * 								0: BW Group
+ * 								1: Preemption Matrix
+ * 						I=1:	Internal arbitration tables (switch only)
+ * 						A=1:	Apply specified block to all ports indicated in port mask
+ *
+ */
+
+#define STL_BWARB_NUM_SECTIONS		2
+
+/* STL BW Section */
+#define STL_BWARB_BW_GROUP     		0
+#define STL_BWARB_PREEMPT_MATRIX	1
+
+/* STL VL Priorities */
+#define STL_VL_PRIORITY_LOW			0				/* Low Priority VLs */
+#define STL_VL_PRIORITY_MEDIUM		1				/* Medium Priority VLs */
+#define STL_VL_PRIORITY_HIGH		2				/* High Priority VLs */
+
+typedef struct {
+	// Used to setup BW meter
+	uint8			Priority;						/* RW */
+	uint8			BwPercentage;					/* RW */
+	uint8			Reserved[2];
+	uint32 			VLMask; 						/* RW */
+} PACK_SUFFIX STL_BW_ELEMENT;
+
+
+typedef union {
+	STL_BW_ELEMENT	BwGroup[STL_MAX_BW_GROUPS];		/* RW */
+	uint32			Matrix[STL_MAX_VLS];			/* RW POD: 0 */
+} PACK_SUFFIX STL_BW_ARB_TABLE;
+
+typedef struct {
+	STL_PORTMASK		PortSelectMask[STL_MAX_PORTMASK];
+	STL_BW_ARB_TABLE	ArbBlock;
+} PACK_SUFFIX STL_BW_ARB;
+
+#define STL_NUM_BWARB_PORTS_PER_DRSMP ((uint8_t)((STL_MAX_PAYLOAD_SMP_DR - STL_PORT_SELECTMASK_SIZE) / sizeof(STL_BW_ARB_TABLE)))
+#define STL_NUM_BWARB_PORTS_PER_LID_SMP ((uint8_t)((STL_MAX_PAYLOAD_SMP_LR - STL_PORT_SELECTMASK_SIZE) / sizeof(STL_BW_ARB_TABLE))) 
+
 
 /*
  * Linear Forwarding Table (LFT)
@@ -1395,6 +1701,389 @@ typedef struct {
 
 } PACK_SUFFIX STL_LINEAR_FORWARDING_TABLE;
 
+
+
+/*
+ * Hierarchical Control
+ *
+ * Attribute Modifier as: 0 (not used)
+ *
+ */
+
+/* STL HFT Control */
+typedef union {
+	uint32		AsReg32;
+	struct { IB_BITFIELD6(uint32,
+				RC:			3,
+				VLLevel:	3,			/* VL Level Mapping */
+										/* Logical transition for group */
+									 	/* of VLs used for deadlock avoidance */
+				Reserved:	2,
+				AtTarget:	8,
+				XBit1:		8,
+				XBit0:		8)
+	} s;
+} PACK_SUFFIX HFT_SELECT_DATA;
+
+typedef	STL_FIELDUNION9(HFT_URT_TYPE_DATA, 64,
+		Reserved0:			55,		/* RO/-S--, POD: 0										*/
+		LutflagPktdropEn:	1,		/* RW/-S--, POD: 0x0, 1 enables any LUT flag to drop	*/
+									/*		packets that produced the flag. Expect set to	*/
+									/*		1 in production, may be 0 in internal testing.	*/
+		Reserved1:			2,		/* RO/-S--, POD: 0 										*/
+		UtypeUrt5:			1,		/* RW/-S--, POD: 0x0, URT5 has this u_type value. 		*/
+		UtypeUrt4:			1,		/* RW/-S--, POD: 0x0, URT4 has this u_type value. 		*/
+		UtypeUrt3:			1,		/* RW/-S--, POD: 0x0, URT3 has this u_type value. 		*/
+		UtypeUrt2:			1,		/* RW/-S--, POD: 0x0, URT2 has this u_type value. 		*/
+		UtypeUrt1:			1,		/* RW/-S--, POD: 0x0, URT1 has this u_type value. 		*/
+		UtypeUrt0:			1 );	/* RW/-S--, POD: 0x0, URT0 has this u_type value.		*/
+
+typedef	STL_FIELDUNION48(HFT_SC_MOD_LUT, 64,
+		FlagS11Ep11:	1,	/* RW/-S--, POD: 0x0, flag value when s=11 & ep_type=11 	*/
+		Reserved0:		1,	/* RO/-S--, POD: 0 											*/
+		SCModS11Ep11:	2,	/* RW/-S--, POD: 0x0, sc_mod value when s=11 & ep_type=11 	*/
+		FlagS11Ep10:	1,	/* RW/-S--, POD: 0x0, flag value when s=11 & ep_type=10 	*/
+		Reserved1:		1,  /* RO/-S--, POD: 0 											*/
+		SCModS11Ep10:	2,	/* RW/-S--, POD: 0x0, sc_mod value when s=11 & ep_type=10 	*/
+		FlagS11Ep01:	1,	/* RW/-S--, POD: 0x0, flag value when s=11 & ep_type=01 	*/
+		Reserved2:		1,  /* RO/-S--, POD: 0 											*/
+		SCModS11Ep01:	2,	/* RW/-S--, POD: 0x0, sc_mod value when s=11 & ep_type=01 	*/
+		FlagS11Ep00:	1,	/* RW/-S--, POD: 0x0, flag value when s=11 & ep_type=00 	*/
+		Reserved3:		1,  /* RO/-S--, POD: 0 											*/
+		SCModS11Ep00:	2,	/* RW/-S--, POD: 0x0, sc_mod value when s=11 & ep_type=00 	*/
+		FlagS10Ep11:	1,	/* RW/-S--, POD: 0x0, flag value when s=10 & ep_type=11 	*/
+		Reserved4:		1,  /* RO/-S--, POD: 0 											*/
+		SCModS10Ep11:	2,	/* RW/-S--, POD: 0x0, sc_mod value when s=10 & ep_type=11 	*/
+		FlagS10Ep10:	1,	/* RW/-S--, POD: 0x0, flag value when s=10 & ep_type=10 	*/
+		Reserved5:		1,  /* RO/-S--, POD: 0 											*/
+		SCModS10Ep10:	2,	/* RW/-S--, POD: 0x0, sc_mod value when s=10 & ep_type=10 	*/
+		FlagS10Ep01:	1,	/* RW/-S--, POD: 0x0, flag value when s=10 & ep_type=01 	*/
+		Reserved6:      1,  /* RO/-S--, POD: 0 											*/
+		SCModS10Ep01:	2,	/* RW/-S--, POD: 0x0, sc_mod value when s=10 & ep_type=01 	*/
+		FlagS10Ep00:	1,	/* RW/-S--, POD: 0x0, flag value when s=10 & ep_type=00 	*/
+		Reserved7:      1,  /* RO/-S--, POD: 0 											*/
+		SCModS10Ep00:	2,	/* RW/-S--, POD: 0x0, sc_mod value when s=10 & ep_type=00 	*/
+		FlagS01Ep11:	1,	/* RW/-S--, POD: 0x0, flag value when s=01 & ep_type=11 	*/
+		Reserved8:      1,  /* RO/-S--, POD: 0 											*/
+		SCModS01Ep11:	2,	/* RW/-S--, POD: 0x0, sc_mod value when s=01 & ep_type=11 	*/
+		FlagS01Ep10:	1,	/* RW/-S--, POD: 0x0, flag value when s=01 & ep_type=10 	*/
+		Reserved9:      1,  /* RO/-S--, POD: 0 											*/
+		SCModS01Ep10:	2,	/* RW/-S--, POD: 0x0, sc_mod value when s=01 & ep_type=10 	*/
+		FlagS01Ep01:	1,	/* RW/-S--, POD: 0x0, flag value when s=01 & ep_type=01 	*/
+		Reserved10:     1,  /* RO/-S--, POD: 0 											*/
+		SCModS01Ep01:	2,	/* RW/-S--, POD: 0x0, sc_mod value when s=01 & ep_type=01 	*/
+		FlagS01Ep00:	1,	/* RW/-S--, POD: 0x0, flag value when s=01 & ep_type=00 	*/
+		Reserved11:		1,  /* RO/-S--, POD: 0 											*/
+		SCModS01Ep00:	2,	/* RW/-S--, POD: 0x0, sc_mod value when s=01 & ep_type=00 	*/
+		FlagS00Ep11:	1,	/* RW/-S--, POD: 0x0, flag value when s=00 & ep_type=11 	*/
+		Reserved12:     1,  /* RO/-S--, POD: 0 											*/
+		SCModS00Ep11:	2,	/* RW/-S--, POD: 0x0, sc_mod value when s=00 & ep_type=11 	*/
+		FlagS00Ep10:	1,	/* RW/-S--, POD: 0x0, flag value when s=00 & ep_type=10 	*/
+		Reserved13:     1,  /* RO/-S--, POD: 0 											*/
+		SCModS00Ep10:	2,	/* RW/-S--, POD: 0x0, sc_mod value when s=00 & ep_type=10 	*/
+		FlagS00Ep01:	1,	/* RW/-S--, POD: 0x0, flag value when s=00 & ep_type=01 	*/
+		Reserved14:     1,  /* RO/-S--, POD: 0 											*/
+		SCModS00Ep01:	2,	/* RW/-S--, POD: 0x0, sc_mod value when s=00 & ep_type=01 	*/
+		FlagS00Ep00:	1,	/* RW/-S--, POD: 0x0, flag value when s=00 & ep_type=00 	*/
+		Reserved15:		1,  /* RO/-S--, POD: 0 											*/
+		SCModS00Ep00:	2 );/* RW/-S--, POD: 0x0, sc_mod value when s=00 & ep_type=00	*/
+
+typedef struct {
+	HFT_SC_MOD_LUT SCMod0Lut;	/* RW/-S--, LUT creating SC_mod of oport option 0, input for the SC'/VLt map */
+	HFT_SC_MOD_LUT SCMod1Lut;	/* RW/-S--, LUT creating SC_mod of oport option 1, input for the SC'/VLt map */
+	HFT_SC_MOD_LUT SCMod2Lut;	/* RW/-S--, LUT creating SC_mod of oport option 2, input for the SC'/VLt map */
+	HFT_SC_MOD_LUT SCMod3Lut;	/* RW/-S--, LUT creating SC_mod of oport option 3, input for the SC'/VLt map */
+} PACK_SUFFIX HFT_SC_MOD_LUT_DATA;
+
+typedef struct {
+	HFT_SELECT_DATA	OportSelectMask;		/* RW/-S--, table select mask	*/
+	uint16			SelectTop;				/* RW/-S--, table select top	*/
+
+	uint8			Reserved1;
+	struct { IB_BITFIELD2( uint8,
+		IsOverrideEnabled:	1,
+		Reserved:			7)
+	} s;
+
+	uint32				HashID;			/* RW/-S--, additional hash field							*/
+	uint32				Reserved2[8];
+	uint8				VLLevel[32];	/* RW/-S--, VL level mapping								*/
+	HFT_URT_TYPE_DATA	URTTypes;		/* RW/-S--, u_type values associated with all URTs			*/
+	HFT_SC_MOD_LUT_DATA	SCModLUT;		/* RW/-S--, LUT SC_mod of oport options into FGAR weighting */
+} PACK_SUFFIX STL_HIERARCHICAL_CONTROL;
+
+/*
+ * Hierarchical Table Selects
+ *
+ * Attribute Modifier as: NNNN NNNN 0000 0000 0000 0000 EEEE EEEE
+ *                       N:   Number of entries
+ *                       E:   Entry within table
+ *
+ */
+
+/* STL HFT OPorts Select */
+#define STL_OVERRIDE_NONE				0
+#define STL_OVERRIDE_MINIMAL			1
+#define STL_OVERRIDE_NON_MINIMAL		2
+#define STL_OVERRIDE_ANY                3
+
+typedef struct _STL_HFT_SELECT {
+	HFT_SELECT_DATA		Mask;
+	HFT_SELECT_DATA		Compare;
+	uint8				ScExt;
+	uint8				Override;
+	uint16				Action;
+} PACK_SUFFIX STL_HFT_SELECT;
+
+typedef struct {
+	STL_HFT_SELECT	HftSelect[1];
+} PACK_SUFFIX STL_HIERARCHICAL_TABLE_SELECT;
+
+
+#define STL_NUM_HFT_SELECTS_PER_DRSMP (uint8_t)(STL_MAX_PAYLOAD_SMP_DR/sizeof(STL_HFT_SELECT))
+
+typedef enum {
+	HFT_SEL_1MIN_TBL0		= 1, 		/* 1 MIN from table 0 */
+	HFT_SEL_1MIN_TBL1		= 2, 		/* 1 MIN from table 1 */
+	HFT_SEL_1MIN_TBL2		= 3, 		/* 1 MIN from table 2 */
+	HFT_SEL_1MIN_TBL3		= 4, 		/* 1 MIN from table 3 */
+	HFT_SEL_1MIN_TBL4		= 5, 		/* 1 MIN from table 4 */
+	HFT_SEL_1MIN_TBL5		= 6, 		/* 1 MIN from table 5 */
+	HFT_SEL_1NMIN_TBL0		= 7, 		/* 1 NMIN from table 0 */
+	HFT_SEL_1NMIN_TBL1		= 8, 		/* 1 NMIN from table 1 */
+	HFT_SEL_1NMIN_TBL2		= 9, 		/* 1 NMIN from table 2 */
+	HFT_SEL_1NMIN_TBL3		= 10, 		/* 1 NMIN from table 3 */
+	HFT_SEL_1NMIN_TBL4		= 11, 		/* 1 NMIN from table 4 */
+	HFT_SEL_1NMIN_TBL5		= 12, 		/* 1 NMIN from table 5 */
+	HFT_SEL_2MIN_TBL0		= 13, 		/* 2 MIN from table 0 */
+	HFT_SEL_2MIN_TBL1		= 14, 		/* 2 MIN from table 1 */
+	HFT_SEL_2MIN_TBL2		= 15, 		/* 2 MIN from table 2 */
+	HFT_SEL_2MIN_TBL3		= 16, 		/* 2 MIN from table 3 */
+	HFT_SEL_2MIN_TBL4		= 17, 		/* 2 MIN from table 4 */
+	HFT_SEL_2MIN_TBL5		= 18, 		/* 2 MIN from table 5 */
+	HFT_SEL_2NMIN_TBL0		= 19, 		/* 2 NMIN from table 0 */
+	HFT_SEL_2NMIN_TBL1		= 20, 		/* 2 NMIN from table 1 */
+	HFT_SEL_2NMIN_TBL2		= 21, 		/* 2 NMIN from table 2 */
+	HFT_SEL_2NMIN_TBL3		= 22, 		/* 2 NMIN from table 3 */
+	HFT_SEL_2NMIN_TBL4		= 23, 		/* 2 NMIN from table 4 */
+	HFT_SEL_2NMIN_TBL5		= 24,		/* 2 NMIN from table 5 */
+
+	// The following action codes are restricted in the initial
+	// release of HFT.  Will be required for DF.
+	//
+	HFT_SEL_2NMIN_TBL0_1	= 85, 		/* 2 NMIN from table 0/1 */
+	HFT_SEL_2NMIN_TBL1_0	= 86, 		/* 2 NMIN from table 1/0 */
+	HFT_SEL_2NMIN_TBL2_1	= 87, 		/* 2 NMIN from table 2/1 */
+	HFT_SEL_2NMIN_TBL1_2	= 88, 		/* 2 NMIN from table 1/2 */
+	HFT_SEL_2NMIN_TBL4_1	= 89, 		/* 2 NMIN from table 4/1 */
+	HFT_SEL_2NMIN_TBL1_4	= 90, 		/* 2 NMIN from table 1/4 */
+	// 3 oports
+	HFT_SEL_2MIN0_1NMIN1_1	= 91, 		/* oport2/3 from 0, oport1 from 1 */
+	HFT_SEL_2MIN0_1NMIN0_1	= 92, 		/* oport2/3 from 0, oport0 from 1 */
+	HFT_SEL_2MIN2_1NMIN1_1	= 93, 		/* oport2/3 from 2, oport1 from 1 */
+	HFT_SEL_2MIN4_1NMIN1_1	= 94, 		/* oport2/3 from 4, oport1 from 1 */
+	HFT_SEL_2MIN2_1NMIN0_1	= 95, 		/* oport2/3 from 2, oport0 from 1 */
+	HFT_SEL_2MIN4_1NMIN0_1	= 96, 		/* oport2/3 from 4, oport0 from 1 */
+	// 4 oports
+	HFT_SEL_2MIN0_2NMIN1	= 97, 		/* 2 MIN from 0, 2 NMIN from 1 */
+	HFT_SEL_2MIN2_2NMIN3	= 98, 		/* 2 MIN from 2, 2 NMIN from 3 */
+	HFT_SEL_2MIN4_2NMIN5	= 99, 		/* 2 MIN from 4, 2 NMIN from 5 */
+	HFT_SEL_2MIN2_2NMIN1	= 100, 		/* 2 MIN from 2, 2 NMIN from 1 */
+	HFT_SEL_2MIN4_2NMIN1	= 101, 		/* 2 MIN from 4, 2 NMIN from 1 */
+	HFT_SEL_2MIN4_2NMIN3	= 102, 		/* 2 MIN from 4, 2 NMIN from 3 */
+	HFT_SEL_2MIN1_2NMIN2	= 103, 		/* 2 MIN from 1, 2 NMIN from 2 */
+	HFT_SEL_2MIN1_2NMIN3	= 104, 		/* 2 MIN from 1, 2 NMIN from 3 */
+	HFT_SEL_MAX				= 104,
+} HFT_TABLE_SELECTS;
+
+
+/*
+ * Hierarchical Table Control
+ *
+ * Attribute Modifier as: 0000 0000 TTTT 0000 0000 0000 0000 0000
+ *                       T:   Table Number
+ */
+
+/* STL HFT Table Control */
+typedef struct {
+	uint32		Mask;
+	uint8		Shift;
+	struct { IB_BITFIELD2(uint8,
+				ShiftLeft:1,
+				Reserved1:7)
+	} s;
+	uint8		Reserved2[2];
+} PACK_SUFFIX Select32_t;
+
+typedef struct {
+	uint64		Mask;
+	uint8		Shift;
+	struct { IB_BITFIELD2(uint8,
+				ShiftLeft:1,
+				Reserved1:7)
+	} s;
+	uint8		Reserved2[2];
+	uint32		Reserved3;
+} PACK_SUFFIX Select64_t;
+
+typedef struct {
+	Select32_t	DSelect1;				/* Select bits in DLID */	
+	Select32_t	DSelect2;				/* Select bits in DLID */	
+	Select64_t	HashRand;				/* Select bits in Hash or Random */
+} PACK_SUFFIX Selects_t;
+
+typedef struct {  /* all fields are RW */
+	uint32		AtTargetMask;			/* At Target associated with table */	
+	uint32		AtTargetCompare;
+
+	uint16		FDBTop;
+	uint8		Reserved1;
+	uint8		FDBEntrySize;
+	uint32		Reserved2;
+
+	Selects_t	TableSelect;			/* Deterministic Table Selects */
+	Selects_t	TableSelectAdaptive;	/* Adaptive Table Selects */
+	Selects_t	OportSelect;			/* Deterministic Oport Selects */
+	Selects_t	OportSelectAdaptive;	/* Adaptive Oport Selects */
+
+	uint32		Reserved3[8];
+
+} PACK_SUFFIX STL_HFT_TBL_CONTROL;
+
+typedef struct {
+	STL_PORTMASK  	 	PortSelectMask[STL_MAX_PORTMASK]; /* Ports attribute is applied to */
+	STL_PORTMASK  	 	SamePortsMask[STL_MAX_PORTMASK];  /* Ports with same data */
+	STL_HFT_TBL_CONTROL	HftTableControl;
+} PACK_SUFFIX STL_HIERARCHICAL_TABLE_CONTROL;
+
+
+/*
+ * Hierarchical Forwarding Table (HFT)
+ *
+ * Attribute Modifier as: NNNN NNNN TTTT 0000 0000 00BB BBBB BBBB
+ *                       N:   Number of blocks
+ *                       T:   Table Number
+ *                       B:   Block within table
+ *
+ */
+
+typedef union {
+	uint8  AsReg8;
+	struct { IB_BITFIELD2( uint8,
+		Xbit:		1,					/* An override indicator */
+		PortNum:  	7)					/* Outgoing port in routing table */
+	} s;
+} PACK_SUFFIX OPORT;
+
+#define	OPORTS_PER_BLOCK				64
+#define	OPORTS_PER_FDB_ENTRY			8
+#define	OPORT_ROWS_PER_BLOCK			8
+
+typedef struct {
+	OPORT		Oports[OPORTS_PER_BLOCK];	/* RW Corresponding entries in table */
+} PACK_SUFFIX STL_HFT_BLK;
+
+typedef struct {
+	STL_PORTMASK   	PortSelectMask[STL_MAX_PORTMASK]; /* Ports attribute is applied to */
+	STL_PORTMASK  	SamePortsMask[STL_MAX_PORTMASK];  /* Ports with same data */
+	STL_HFT_BLK		HftBlock[1];
+} PACK_SUFFIX STL_HIERARCHICAL_FORWARDING_TABLE;
+
+typedef enum {
+	FDB_ENTRY_NONE	= 0,
+	FDB_ENTRY_1		= 1,
+	FDB_ENTRY_2		= 2,
+	FDB_ENTRY_4		= 3,
+	FDB_ENTRY_8		= 4,
+} STL_HFT_FDB_ENTRY_SIZE;
+
+#define STL_NUM_HFT_BLOCKS_PER_DRSMP (uint8_t)((STL_MAX_PAYLOAD_SMP_DR-STL_PORT_SELECTMASK_SIZE*2)/sizeof(STL_HFT_BLK))
+#define STL_NUM_HFT_BLOCKS_PER_LRSMP (uint8_t)((STL_MAX_PAYLOAD_SMP_LR-STL_PORT_SELECTMASK_SIZE*2)/sizeof(STL_HFT_BLK))
+#define MAX_HFT_ADDRS_PER_BLOCK (OPORTS_PER_BLOCK/8)
+
+/*
+ * Hierarchical Override Table
+ *
+ * Attribute Modifier as: NNNN NNNN 0000 000I 0000 EEEE EEEE EEEE
+ *                       N:   Number of entries
+ *                       I:   Invalidate all entries
+ *                       E:   First entry (GET only)
+ */
+
+
+/*
+ * STL HFT Override TCAM Constructs
+ */
+typedef struct {  /* all fields are RW */
+	union {
+		uint8		AsReg8;
+		struct { IB_BITFIELD2(uint8,
+					SC: 5,					/* Match on SC */
+					RC: 3);					/* Match on RC */
+		} s;
+	} u;
+	uint8			Reserved[3];
+	uint32			DLID;					/* Match on DLID */
+} PACK_SUFFIX STL_MATCH_DATA;
+
+typedef struct { 
+	uint16				Index;				/* Index of entry in TCAM */
+	uint8				Mode;
+
+	struct { IB_BITFIELD2(uint8,
+		Valid:		1,						/* Valid bit: On Set: add=1, invalidate=0 */	
+		Reserved2:	7)
+	} s;
+
+	STL_MATCH_DATA		Mask;
+	STL_MATCH_DATA		Compare;
+
+	STL_HFT_BLK			RouteData;
+} PACK_SUFFIX STL_HFT_OVERRIDE;
+
+typedef struct {
+	STL_PORTMASK   		PortSelectMask[STL_MAX_PORTMASK]; /* Ports attribute is applied to */
+	STL_PORTMASK  		SamePortsMask[STL_MAX_PORTMASK];  /* Ports with same data */
+	STL_HFT_OVERRIDE	HftOverride[1];
+} PACK_SUFFIX STL_HIERARCHICAL_OVERRIDE;
+
+
+/*
+ * STL HFT Override BCAM Constructs
+ */
+typedef struct { 
+	uint16				Index;				/* Index of entry in TCAM */
+	uint8				Mode;
+
+	struct { IB_BITFIELD2(uint8,
+		Valid:		1,						/* Valid bit: On Set: add=1, invalidate=0 */	
+		Reserved2:	7)
+	} s;
+
+	STL_HFT_BLK			RouteData;
+	uint32				Reserved;
+} PACK_SUFFIX STL_HFT_BCAM_OVERRIDE;
+
+typedef struct {
+	STL_PORTMASK   			PortSelectMask[STL_MAX_PORTMASK]; /* Ports attribute is applied to */
+	STL_PORTMASK  			SamePortsMask[STL_MAX_PORTMASK];  /* Ports with same data */
+	STL_MATCH_DATA			Mask;							  /* BCAM mask is identical for all entries */
+	STL_HFT_BCAM_OVERRIDE	HftOverride[1];
+} PACK_SUFFIX STL_HIERARCHICAL_BCAM_OVERRIDE;
+
+#define STL_NUM_HFT_OVERRIDES_PER_LRSMP (uint8_t)((STL_MAX_PAYLOAD_SMP_LR-STL_PORT_SELECTMASK_SIZE*2)/sizeof(STL_HFT_OVERRIDE))
+#define STL_NUM_HFT_OVERRIDES_PER_DRSMP (uint8_t)((STL_MAX_PAYLOAD_SMP_DR-STL_PORT_SELECTMASK_SIZE*2)/sizeof(STL_HFT_OVERRIDE))
+
+#define STL_NUM_HFT_BCAM_OVERRIDES_PER_LRSMP (uint8_t)((STL_MAX_PAYLOAD_SMP_LR-STL_PORT_SELECTMASK_SIZE*2)/sizeof(STL_HFT_BCAM_OVERRIDE))
+#define STL_NUM_HFT_BCAM_OVERRIDES_PER_DRSMP (uint8_t)((STL_MAX_PAYLOAD_SMP_DR-STL_PORT_SELECTMASK_SIZE*2)/sizeof(STL_HFT_BCAM_OVERRIDE))
+
+typedef enum {
+	HFT_OVERRIDE_REPLACE_NONE	= 0,
+	HFT_OVERRIDE_REPLACE_MIN	= 1,
+	HFT_OVERRIDE_REPLACE_NMIN	= 2,
+	HFT_OVERRIDE_REPLACE_ANY	= 3,
+	HFT_OVERRIDE_MODE_MAX		= 3,
+} STL_HFT_OVERRIDE_MODE;
 
 
 /*
@@ -1424,6 +2113,248 @@ typedef struct {
 } PACK_SUFFIX STL_MULTICAST_FORWARDING_TABLE;
 
 #define STL_NUM_MFT_BLOCKS_PER_DRSMP ((uint8_t)(STL_MAX_PAYLOAD_SMP_DR/sizeof(STL_MULTICAST_FORWARDING_TABLE)))
+
+#define STL_NUM_CONG_TABLE_ENTRIES 16
+#define CONG_TABLE_ENTRY_INCR      (100/(STL_NUM_CONG_TABLE_ENTRIES-1))
+/*
+ * SwitchCongestionExchange
+ *
+ * Attribute Modifier as: NNNN NNNN 0000 00CC 0000 000A 0000 0000
+ *                        N:  Number of blocks/ports
+ *                        C:  Coordinate value to apply MAD
+ *                        A:  Apply same data to all ports in PortSelectMask
+ */
+typedef STL_FIELDUNION2(STL_LOCAL_THRESHOLD, 16,
+	Unused:					4,
+	Entry:					12 );		/* RW/-S--, POD: 0x0000 Threshold entry */
+
+typedef struct { /* All fields RW */
+	uint8			DownstreamWeight;				/* Congestion weights */
+	uint8			RemoteWeight;
+	uint8			LocalWeight;
+	union {
+		uint8 AsReg8;
+		struct { IB_BITFIELD7( uint8,
+			DownstreamBias:		1,			/* 0-Left shift, 1-Right shift */ 
+			RemoteBias:			1,
+			LocalBias:			1,
+			DownstreamEnable:	1,			/* Is downstream exchange enabled */
+			UseMaxBias:			1,			/* Local/remote congestion, use 0=sum, 1=max */
+			UseMaxTbuf:			1,
+			Reserved:			2 )
+		} s;
+	} u;
+	uint32					Reserved;
+	STL_LOCAL_THRESHOLD		LocalThreshold[STL_NUM_CONG_TABLE_ENTRIES];		/* Local Congestion Thresholds */
+	uint16		 			RemoteThreshold[STL_NUM_CONG_TABLE_ENTRIES];	/* Remote Congestion Thresholds */
+	STL_PORTMASK			DownstreamPortEnable[STL_MAX_PORTMASK];			/* Ports reporting congestion */
+} PACK_SUFFIX STL_SWITCH_CONG_EXG_BLK;
+
+typedef struct {
+	STL_PORTMASK			PortSelectMask[STL_MAX_PORTMASK];	/* Ports to apply attribute */
+	STL_SWITCH_CONG_EXG_BLK	Congestion[1];		 				/* RW 1 or more Congestion info blks */
+} PACK_SUFFIX STL_SWITCH_CONGESTION_EXCHANGE;
+
+#define STL_NUM_SW_EXG_EXCHANGE_PER_DRSMP ((uint8_t)((STL_MAX_PAYLOAD_SMP_DR - STL_PORT_SELECTMASK_SIZE) / sizeof(STL_SWITCH_CONG_EXG_BLK)))
+#define STL_NUM_SW_EXG_EXCHANGE_PER_LID_SMP ((uint8_t)((STL_MAX_PAYLOAD_SMP_LR - STL_PORT_SELECTMASK_SIZE) / sizeof(STL_SWITCH_CONG_EXG_BLK)))
+
+#define STL_BITS_TRAFFIC_TYP		2
+#define STL_BITS_GROUP				7
+#define STL_BITS_SW_IN_GROUP		6
+#define STL_BITS_TERMINAL		7
+
+typedef	STL_FIELDUNION7(STL_GROUP_ROUTE, 32,
+		Reserved:		8,
+		TrafficType:	STL_BITS_TRAFFIC_TYP,
+		GroupClass:		1,
+		Group:			STL_BITS_GROUP,
+		SwitchType:		1,
+		SwitchInGroup:	STL_BITS_SW_IN_GROUP,
+		T:				STL_BITS_TERMINAL );
+
+typedef struct {
+	struct {
+		struct {
+			/* Format supports worse case use case and assumes that
+			 * Bifurcated is enabled.  When Bifurcated is disabled
+			 * the minor format difference is the following:
+			 * 		T:				5
+			 * 		SwitchInTier:	6
+			 * 		Tier:           1
+			 * 		Reserved:       20
+			 */
+			STL_FIELDUNION4(TierRoute, 32,
+				Reserved:		18,
+				Tier:			1,
+				SwitchInTier:	7,
+				T:				6 );
+
+			/* 2-Tier Tree HLID - Alternate Approach with 2 pods */
+			STL_GROUP_ROUTE GroupRoute;
+
+			/* 2-Tier Tree HLID - Alternative Approach with Switch field */
+			STL_FIELDUNION3(SwitchRoute, 32,
+				Reserved:		21,
+				SwitchNumber:	6,
+				T:				5 );
+		} TwoTier;
+
+		struct {
+			STL_GROUP_ROUTE GroupRoute;
+
+			STL_FIELDUNION3(SwitchRoute, 32,
+				Reserved:		15,
+				SwitchNumber:	12,
+				T:				5 );
+		} ThreeTier;
+	} Tree;
+} PACK_SUFFIX STL_HLID;
+
+/*
+ * SwitchTelemetryExchange 
+ *
+ * A PortSelectMask indicates the ports to which the attribute is applied.
+ *
+ * If the A bit is specified in the attribute modifier, a single block is
+ * applied to all ports indicated in the port mask.
+ *
+ * If A is not specified, the number of blocks must equal the number of
+ * ports indicated in the PortSelectMask.
+ *
+ * Attribute Modifier:
+ * 		Shall be of the form: NNNN NNNN 0000 0000 0000 000A 0000 0000
+ * 				N:          Number of blocks
+ * 				A:           Apply same data to all ports in PortSelectMask
+ *
+ */
+
+#define STL_TELEM_MAX_COORD         3	/* Based on parameter sweep of supported	*/
+							            /* topologies and scales					*/
+#define STL_TELEM_MAX_THRESH_COORD			14
+#define STL_TELEM_DEFAULT_COORD				1
+#define STL_TELEM_MAX_SCALING_THRESHOLD		5
+#define STL_TELEM_SCALING_THRESHOLD_PER_REG	3
+
+typedef STL_FIELDUNION7(STL_VLT2TVL_SEL, 64,
+		Unused:			16,		/* RO/-S-- 												*/
+		Vlt2TvlSel5:	8,		/* RW/-S--, Bit vector enabling each data VL into TVL5  */
+		Vlt2TvlSel4:	8,		/* RW/-S--, Bit vector enabling each data VL into TVL4  */
+		Vlt2TvlSel3:	8,		/* RW/-S--, Bit vector enabling each data VL into TVL3  */
+		Vlt2TvlSel2:	8,		/* RW/-S--, Bit vector enabling each data VL into TVL2  */
+		Vlt2TvlSel1:	8,		/* RW/-S--, Bit vector enabling each data VL into TVL1  */
+		Vlt2TvlSel0:	8 );	/* RW/-S--, Bit vector enabling each data VL into TVL0  */
+
+typedef STL_FIELDUNION16(STL_VLR2TVL_MAP, 64,
+		Unused7:	33,		/* RO/-S--, POD: 0  													*/
+		Vlr7Tvl:	3,		/* RW/-S--, Use this TVL for congestion information for VL7  			*/
+		Unused6:	1,		/* RO/-S--, POD: 0														*/
+		Vlr6Tvl:	3,		/* RW/-S--, Use this TVL for congestion information for VL6  			*/
+		Unused5:	1,		/* RO/-S--, POD: 0														*/
+		Vlr5Tvl:	3,		/* RW/-S--, Use this TVL for congestion information for VL5  			*/
+		Unused4:	1,		/* RO/-S--, POD: 0														*/
+		Vlr4Tvl:	3,		/* RW/-S--, Use this TVL for congestion information for VL4  			*/
+		Unused3:	1,		/* RO/-S--, POD: 0														*/
+		Vlr3Tvl:	3,		/* RW/-S--, Use this TVL for congestion information for VL3  			*/
+		Unused2:	1,		/* RO/-S--, POD: 0														*/
+		Vlr2Tvl:	3,		/* RW/-S--, Use this TVL for congestion information for VL2  			*/
+		Unused1:	1,		/* RO/-S--, POD: 0														*/
+		Vlr1Tvl:	3,		/* RW/-S--, Use this TVL for congestion information for VL1	  			*/
+		Unused0:	1,		/* RO/-S--, POD: 00  													*/
+		Vlr0Tvl:	3 );		/* RW/-S--, POD: 0x0, Use this TVL for congestion information for VL0 	*/
+
+typedef struct {
+	STL_FIELDUNION2(Low, 64,
+			Unused:				16,		/* RO/-S--,POD: 0											*/
+			DwnstrmPortEnb1Lo:	48 );	/* RW/-S--,POD: 0 Mask of ports contributing to telemetry	*/
+
+	STL_FIELDUNION2(High, 64,
+			Unused:				16,		/* RO/-S--,POD: 0 unused  									*/
+			DwnstrmPortEnb1Hi:	48 );	/* RW/-S--,POD: 0 Mask of ports contributing to telemetry  	*/
+										/*		calculations for coordinate 1. 1=contributes.		*/
+} PACK_SUFFIX STL_DOWNSTREAM_PORT_ENABLE;
+
+typedef STL_FIELDUNION6(STL_CONFIGURABLE_AVERAGE_SCALING_PERIOD, 64,
+		Unused2:	19,		/* RO/-S--															*/
+		ArPeriod3:	13,		/* RW/-S--,	Number of core clock cycles to integrate congestion for	*/
+							/*		creation of the next telemetry flit value for coordinate 3  */
+		Unused1:	3,		/* RO/-S--, unused  												*/
+		ArPeriod2:	13,		/* RW/-S--, Number of core clock cycles to integrate congestion for	*/
+							/*		creation of the next telemetry flit value for coordinate 2  */
+		Unused0:	3,		/* RO/-S--  														*/
+		ArPeriod1:	13 );	/* RW/-S--, Number of core clock cycles to integrate congestion for	*/
+							/*		creation of the next telemetry flit value for coordinate 1  */
+
+typedef STL_FIELDUNION6(STL_SCALING_THRESHOLDS, 64,
+		Unused2:			5,		/* RO/-S--										*/
+		ScaleThreshCC1:		19,		/* RW/-S--, Scaling threshold, ‘n*i +2’ of 14	*/
+		Unused1:			1,		/* RO/-S--										*/
+		ScaleThreshBC1:		19,		/* RW/-S--, Scaling threshold, ‘n*i +1’ of 14	*/
+		Unused0:			1,		/* RO/-S--										*/
+		ScaleThreshAC1:		19 );	/* RW/-S--, Scaling threshold, ‘n*i’ of 14  	*/
+
+typedef STL_FIELDUNION7(STL_TELEM_VALUE_SNAPSHOT, 64,
+		Unused:			40,		/* RO/-S--														*/
+		TelemVLs5:		4,		/* RO/-S--, telem_vls5 RO/V Coordinate 1 TVL5 calculated value	*/
+		TelemVLs4:		4,		/* RO/-S--, telem_vls4 RO/V Coordinate 1 TVL4 calculated value	*/
+		TelemVLs3:		4,		/* RO/-S--, telem_vls3 RO/V Coordinate 1 TVL3 calculated value	*/
+		TelemVLs2:		4,		/* RO/-S--, telem_vls2 RO/V Coordinate 1 TVL2 calculated value	*/
+		TelemVLs1:		4,		/* RO/-S--, telem_vls1 RO/V Coordinate 1 TVL1 calculated value	*/
+		TelemVLs0:		4	);	/* RO/-S--, telem_vls0 RO/V Coordinate 1 TVL0 calculated value	*/
+
+typedef struct {
+	/* CSR SCALING_THRESHOLD_CX_ARRAY (5 CSRs per coordinate) */
+	STL_SCALING_THRESHOLDS ScaleThresh[STL_TELEM_MAX_SCALING_THRESHOLD];
+} PACK_SUFFIX STL_SCALING_THRESHOLD_COORD;
+
+typedef struct {
+	/* CSR TPORT_ADPM_VL2TVL:
+	 * Map congestion information from each data receive transmit lane (VL_t) to its
+	 * telemetry-enabled VL (TVL) to participate in generation of transmit telemetry values.
+	 * The map is also used for receive telemetry. Multiple VL_t’s may map to a given TVL.
+	 * Each field is a bitmap per TVL to receive from each VL_t; the value 1 in the bitmap
+	 * means the VL is included in the TVL.
+	 */
+	STL_VLT2TVL_SEL Vlt2TvlSel;
+
+	/* CSR SEL_CFG_VL2TVL:
+	 * Configuration Register to map the data receive VL (VL_r) of a packet to its
+	 * telemetry-enabled VL (TVL) congestion data, per port. The configuration of this
+	 * CSR must be aligned with the tport VL_t to TVL map in CSR TPORT_ADPM_VL2TVL.
+	 */
+	STL_VLR2TVL_MAP Vlr2TvlMap;
+} PACK_SUFFIX STL_SWITCH_TELEM_EXG_TX_PORT_BLK;
+
+typedef struct {
+	/* CSR DWNSTRM_PORT_ENB1_LO */
+	STL_DOWNSTREAM_PORT_ENABLE DownstreamPortEnable[STL_TELEM_MAX_COORD];
+
+	/* CSR CFG_AR_CFLIT_INJECTION */
+	STL_CONFIGURABLE_AVERAGE_SCALING_PERIOD ConfigurableAverageScalingPeriod;
+
+	/* CSR SCALING_THRESHOLD_C1_ARRAY:
+	 * Each of the 3 coordinate will have 5 SCALING_THRESHOLD_CX_ARRAY CSRs associated with it.
+	 */
+	STL_SCALING_THRESHOLD_COORD ScaleThreshCoord[STL_TELEM_MAX_COORD];
+} PACK_SUFFIX STL_SWITCH_TELEM_EXG_CONFIG;
+
+typedef struct {
+	/* A bit mask.  The meaning of the value 1 in each bit of TVL[] is that
+	 * congestion experienced on the mapped VL/s in a given clock cycle.
+	 * 
+	 * TVL array is ReadOnly, mask values set by the switch.
+	 */
+	STL_TELEM_VALUE_SNAPSHOT TVL[STL_TELEM_MAX_COORD];
+} PACK_SUFFIX STL_SWITCH_TELEM_EXG_MONITOR;
+
+typedef struct {
+	STL_PORTMASK						PortSelectMask[STL_MAX_PORTMASK];	/* Ports to apply attribute 		*/
+	STL_SWITCH_TELEM_EXG_CONFIG			TelemetryConfig;		 			/* RW General telemetry config info */
+	STL_SWITCH_TELEM_EXG_MONITOR		TelemetryMonitor;		 			/* RW General telemetry monitor info */
+	STL_SWITCH_TELEM_EXG_TX_PORT_BLK	TelemetryTxPort[1];		 			/* RW 1 or more Telemetry info blks */
+} PACK_SUFFIX STL_SWITCH_TELEMETRY_EXCHANGE;
+
+#define STL_NUM_SW_TELEM_EXG_EXCHANGE_PER_DRSMP ((uint8_t)((STL_MAX_PAYLOAD_SMP_DR - STL_PORT_SELECTMASK_SIZE - sizeof(STL_SWITCH_TELEM_EXG_CONFIG) - sizeof(STL_SWITCH_TELEM_EXG_MONITOR)) / sizeof(STL_SWITCH_TELEM_EXG_TX_PORT_BLK)))
+#define STL_NUM_SW_TELEM_EXG_EXCHANGE_PER_LID_SMP ((uint8_t)((STL_MAX_PAYLOAD_SMP_LR - STL_PORT_SELECTMASK_SIZE - sizeof(STL_SWITCH_TELEM_EXG_CONFIG) - sizeof(STL_SWITCH_TELEM_EXG_MONITOR)) / sizeof(STL_SWITCH_TELEM_EXG_TX_PORT_BLK)))
 
 /*
  * SMInfo
@@ -1482,7 +2413,7 @@ typedef struct {
 /*
  * CableInfo
  *
- * Attribute Modifier as: 0AAA AAAA AAAA ALLL LLL0 0000 PPPP PPPP
+ * Attribute Modifier as: 0AAA AAAA AAAA ALL LLL0 0000 PPPP PPPP
  *                        A: Starting address of cable data
  *                        L: Length (bytes) of cable data - 1
  *                           (L+1 bytes of data read)  
@@ -1522,6 +2453,7 @@ typedef struct {
 #define STL_CIB_STD_QSFP_PLUS			0xD		// QSFP+ transceiver identifier value
 #define STL_CIB_STD_QSFP_28				0x11	// QSFP28 transceiver identifier value
 #define STL_CIB_STD_QSFP_DD				0x18	// QSFP-DD transceiver identifier value
+#define STL_CIB_STD_CMIS				0x1E	// CMIS format identifier value
 
 // Byte 129: pwr_class_low, pwr_class_high
 #define STL_CIB_STD_PWRLOW_1_5			0		// Pwr class low class 1 (1.5 W)
@@ -1736,6 +2668,181 @@ typedef struct {
 	uint8	cable_type;				// 212: Cable type (optics/passive/active Cu)
 	uint8	reserved3[43];			// 213-255: Reserved
 } PACK_SUFFIX STL_CABLE_INFO_UP0_DD;
+
+/*
+ * VirtualizationInfo (Table 635)
+ * IBTA Volume 1, Release 1.4, Annex A18.4.2.2
+ *
+ * Attribute Modifier: Reserved
+ */
+typedef struct {
+	uint16	VPortIndexCap;		/* RO Maximal supported VPort index on physical port */
+	uint16	VPortIndexTop;		/* RO Top VPort index with PortState != Down */
+	/*	4 bytes */
+	STL_FIELDUNION4(u1, 16,
+			Reserved:			13,
+			PortStateChange:	1,	/* RW Set to 1 on VPort PortState transition to/from Down */
+			ClientReregister:	1,	/* RW Optional, request VPort clients reregister */
+			VirtualizationEnable:	1);	/* RW Enable/disable virtualization. POD: 0 */
+	/*	6 bytes */
+	uint8	Revision;			/* RO Local SMA virtualization revision. Current = 1 */
+	uint8	CapabilityMask;		/* RO Optional virtualization capabilities (Reserved) */
+	/*	8 bytes */
+	uint8	Reserved[56];
+	/*	64 bytes */
+} PACK_SUFFIX STL_VIRTUALIZATION_INFO;
+
+/*
+ * VPortInfo (Table 636)
+ * IBTA Volume 1, Release 1.4, Annex A18.4.2.3
+ *
+ * Attribute Modifier: bits 31:16 = VPort index, bits 15:0 Reserved
+ */
+typedef struct {
+	STL_FIELDUNION4(u1, 8,
+			Reserved:			2,
+			LIDRequired:		1,	/* RO If 1, SM must assign unique LID or keep in Init */
+			ClientReregister:	1,	/* RW Optional, request VPort clients reregister */
+			PortState:			4);	/* RW 0=NoStateChange,1=Down,2=Init,3=Armed,4=Active */
+	uint8	GUIDCap;			/* RO Number of GUID entries supported in VPortGUIDInfo */
+	/*	2 bytes */
+	STL_FIELDUNION7(u2, 16,
+			Reserved:					10,
+			IsSetNodeDescriptionSupported:	1,
+			IsBootManagementSupported:		1,
+			IsVendorClassSupported:			1,
+			IsDeviceManagementSupported:	1,
+			IsSNMPTunnelingSupported:		1,
+			IsCommunicationManagementSupported: 1);
+	/*	4 bytes */
+	uint8	LocalPortNum;		/* RO VHCA local port number for this VPort index */
+	uint8	Reserved1[3];
+	/*	8 bytes */
+	uint16	P_KeyViolations;	/* RW Count of invalid P_Key packets, saturating */
+	uint16	Q_KeyViolations;	/* RW Count of invalid Q_Key packets, saturating */
+	/*	12 bytes */
+	/*
+	 * STL widens the LID to 32 bits (STL_LID), unlike the 16-bit IB LID of
+	 * the IBTA Annex A18 Table 636 layout.  Fields after LID therefore move
+	 * relative to the IBTA offsets; ProfileID is kept 8-byte aligned and
+	 * the overall attribute stays 64 bytes.
+	 */
+	STL_LID	LID;				/* RW If LIDRequired: VPort LID assigned by SM */
+	/*	16 bytes */
+	uint16	LIDByVPortIndex;	/* RO If !LIDRequired: index of VPort this is attached to */
+	uint8	Reserved3[6];
+	/*	24 bytes */
+	uint64	ProfileID;			/* RO VPort profile */
+	/*	32 bytes */
+	uint16	SLMask;				/* RW Set of SLs allowed for this VPort */
+	uint8	Reserved2[30];
+	/*	64 bytes */
+} PACK_SUFFIX STL_VPORT_INFO;
+
+/*
+ * VNodeInfo (Table 637)
+ * IBTA Volume 1, Release 1.4, Annex A18.4.2.4
+ *
+ * Attribute Modifier: bits 31:16 = VPort index, bits 15:0 Reserved
+ */
+typedef struct {
+	uint16	PartitionCap;		/* RO Number of entries in Partition Table for VHCA */
+	uint8	LocalPortNum;		/* RO VHCA local port number for this VPort index */
+	uint8	NumPorts;			/* RO Number of VPorts used by this VHCA */
+	/*	4 bytes */
+	uint64	SystemImageGUID;	/* RO GUID associating this virtual node with others */
+	/*	12 bytes */
+	uint64	NodeGUID;			/* RO GUID of the VHCA */
+	/*	20 bytes */
+	uint64	PortGUID;			/* RO GUID of the VPort */
+	/*	28 bytes */
+	uint8	Reserved[36];
+	/*	64 bytes */
+} PACK_SUFFIX STL_VNODE_INFO;
+
+/*
+ * VPortState (Table 638/639)
+ * IBTA Volume 1, Release 1.4, Annex A18.4.2.5
+ *
+ * Attribute Modifier: bits 9:0 = VPorts block number, bits 31:10 Reserved
+ * Each block reports summarized PortState for 128 VPorts, packed as
+ * 4-bit PortState nibbles (2 per byte).
+ *
+ * In the element comments below, n is the byte index within the block
+ * (VPortStateBlock[n], 0..63), so the VPort index is 128 * blockNum + 2*n
+ * (PortState0) or 128 * blockNum + 2*n + 1 (PortState1).
+ *
+ * NOTE: A18 (Tables 638/639) defines the block as 128 4-bit elements but does
+ * not state which nibble of a byte holds the even-numbered VPort.  The
+ * mapping used here (even VPort index in the low nibble, odd in the high
+ * nibble) is the one the JKR firmware produces: its VPortState Get handler
+ * (JKR/runtime/jkrSma.c, ifs-all PR 3320) stores VPort 2k in bits 3:0 and
+ * VPort 2k+1 in bits 7:4 of byte k.  It differs from the IBTA bit-numbering
+ * order, which would place element 0 in the high nibble.  The FM, the host
+ * tools and the fabric simulator follow the firmware.  The mapping has not
+ * been checked against a captured hardware response.
+ */
+typedef struct {
+	STL_FIELDUNION2(u, 8,
+			PortState1:	4,		/* RO PortState of VPort 128*blockNum + 2*n + 1,*/
+								/*    bits 7:4 (high nibble), as produced by	*/
+								/*    the JKR firmware							*/
+			PortState0:	4);		/* RO PortState of VPort 128*blockNum + 2*n,	*/
+								/*    bits 3:0 (low nibble), as produced by		*/
+								/*    the JKR firmware							*/
+} PACK_SUFFIX STL_VPORT_STATE_ELEMENT;
+
+typedef struct {
+	STL_VPORT_STATE_ELEMENT VPortStateBlock[64];	/* RO List of 128 PortState nibbles */
+	/*	64 bytes */
+} PACK_SUFFIX STL_VPORT_STATE;
+
+/*
+ * VNodeDescription (Table 640)
+ * IBTA Volume 1, Release 1.4, Annex A18.4.2.6
+ *
+ * Attribute Modifier: bits 31:16 = VPort index, bits 15:0 Reserved
+ * Identical in payload to NodeDescription. RO, or RW when
+ * VPortInfo:CapabilityMask.IsSetNodeDescriptionSupported = 1.
+ * Querying a different VPort of the same VHCA returns the same VNodeDescription.
+ */
+typedef struct {
+
+	/* Node String is an array of UTF-8 characters that */
+	/* describes the VHCA in text format. */
+	/* Note that this string MUST BE NULL TERMINATED! */
+	uint8	NodeString[STL_NODE_DESCRIPTION_ARRAY_SIZE];	/* RO/RW */
+
+} PACK_SUFFIX STL_VNODE_DESCRIPTION;
+
+/*
+ * VPortGUIDInfo (Table 641)
+ * IBTA Volume 1, Release 1.4, Annex A18.4.2.7
+ *
+ * Attribute Modifier: bits 31:16 = VPort index, bits 4:0 = GUID block number,
+ * bits 15:5 Reserved. Identical in payload to GUIDInfo attribute. The GUID
+ * Block Element at offset 0 of the first GUIDInfo block (block number 0) is
+ * read-only.
+ */
+#define STL_VPORT_GUID_INFO_BLOCK_SIZE 8
+
+typedef struct {
+	uint64	Gid[STL_VPORT_GUID_INFO_BLOCK_SIZE];	/* RO/RW VPort assigned GUIDs */
+	/*	64 bytes */
+} PACK_SUFFIX STL_VPORT_GUID_INFO;
+
+/*
+ * VPortPartitionTable (Table 642)
+ * IBTA Volume 1, Release 1.4, Annex A18.4.2.8
+ *
+ * Attribute Modifier: bits 31:16 = VPort index, bits 15:0 = P_Key block number.
+ * Identical in payload to the P_KeyTable attribute (STL_PARTITION_TABLE).
+ */
+typedef struct {
+	STL_PKEY_ELEMENT PartitionTableBlock[NUM_PKEY_ELEMENTS_BLOCK];	/* RW List of P_Key Block elements */
+	/*	64 bytes */
+} PACK_SUFFIX STL_VPORT_PARTITION_TABLE;
+
 
 /*
  * Aggregate
@@ -2141,6 +3248,280 @@ typedef struct {						/* RW */
 			STL_NUM_CONGESTION_CONTROL_ELEMENTS_BLOCK_ENTRIES)
 #define CONGESTION_CONTROL_IMPLEMENTATION_LIMIT 895
 
+
+/*
+ * HFI Congestion Control Exchange
+ * 
+ * Attribute Modifier:
+ * 		Shall be of the form: NNNN NNNN 0000 0000 0000 00SA PPPP PPPP
+ * 				N: Number of ports (Must be 1 or 2)
+ * 				A=1: All ports starting at P (Set only)
+ * 				S=1: Start of SM Configuration
+ * 				(0 - NOP, 1 - Start of SM Configuration)
+ * 				P: Port number
+ *
+ * 		If multiple ports are specified (N > 1) sequential ports after P shall be accessed.
+ *
+ */
+typedef struct {
+	/* CcBecnEnabled
+	 * If configured as 0, then BECN generation is disabled.
+	 * On transitions from 0 to 1, the CC_BECN_CAM least recently used (LRU)
+	 * order is reinitialized so the LRU list is logically empty, and the
+	 * BECN generation
+	 */
+	uint8 SendCcBecnEnabled;					/* RO/H--- 								*/
+	/* CcDelayEnabled:
+	 * If configured as 0, then congestion control packet pacing is disabled.
+	 * On transitions from 0 to 1, the CC_DELAY_CAM least recently used (LRU)
+	 * order is reinitialized so the LRU list is logically empty, and the
+	 * congestion control packet pacing feature becomes enabled.
+	 */
+	uint8 SendCcDelayEnabled;					/* RW/H---,    							*/
+	uint16 SendCcBecnDownCount;					/* RW/H---, 100ns increments counter	*/
+	uint16 SendCcDelayDownCountInitial;			/* RW/H---, 100ns increments counter	*/
+	uint16 SendCcDelayDownCountReloadInitial;	/* RW/H---, 100ns increments counter    */
+	uint16 SendCcDelayDownCountReloadInc;		/* RW/H---, 100ns increments counter    */
+	uint16 SendCcDelayDownCountReloadDec;		/* RW/H---, 100ns increments counter    */
+} PACK_SUFFIX STL_HFI_CONGESTION_CONTROL_EXCHANGE;
+
+//
+//	Congestion and telemetry threshold scaling algorithm types
+//
+typedef enum {
+	STL_LINEAR_SCALE = 1,
+	STL_LOGARITHMIC_SCALE = 2,
+} STL_CONG_TELEM_SCALING_ALG_TYPE;
+
+
+//
+//	Chip and Port Personality related types
+//
+typedef enum {
+	PP_NONE					= 0,
+	PP_TIER_TREE_HFI_PORT,
+	PP_TIER_TREE_EDGE_AGG_PORT,
+	PP_TIER_TREE_EDGE_PORT,
+	PP_TIER_TREE_CORE_PORT,
+	PP_TIER_TREE_CORE_AGG_PORT,
+	PP_MEGAFLY_HFI_PORT,
+	PP_MEGAFLY_AGG_LINK_PORT,
+	PP_MEGAFLY_EDGE_PORT,
+	PP_MEGAFLY_GLOBAL_PORT,
+	PP_DRAGONFLY_HFI_PORT,
+	PP_DRAGONFLY_LOCAL_PORT,
+	PP_DRAGONFLY_GLOBAL_PORT,
+	PP_HYPERX_HFI_PORT,
+	PP_HYPERX_X_PORT,
+	PP_HYPERX_Y_PORT,
+	PP_HYPERX_Z_PORT,
+	PP_MAX
+} STL_PORT_PERSONALITIES;
+
+typedef enum {
+	CP_NONE						= 0,
+	CP_TIER_TREE_EDGE_SWITCH,
+	CP_TIER_TREE_AGG_SWITCH,
+	CP_TIER_TREE_CORE_SWITCH,
+	CP_MEGAFLY_EDGE_SWITCH,
+	CP_MEGAFLY_AGG_SWITCH,
+	CP_DRAGONFLY_SWITCH,
+	CP_HYPERX_SWITCH,
+	CP_MAX
+} STL_CHIP_PERSONALITIES;
+
+/*
+ * CSR SC Mapping Table:
+ * The SC mapping table provides the way to map incoming packets on one SC and VL to
+ * a different outbound SC and VL using the packet’s SL or SC. Each SC table contains 32
+ * SC addresses for each egress port for each of the four “situations” encoded by sc_mod.
+ * For details, see Section 5.2.2, “SC’ and VLt Map” and Section 5.3.4, “SC Processing.”
+ *
+ * Each address contains an SC entry’s four “situations”: VL_t and SC.
+ *
+ * {vl_t3,sc3, vl_t2,sc2, vl_t1,sc1, vl_t0,sc0}
+ *
+ * The index is determined by the combination of the native port number and the SC, with
+ * an adjustment for Cport’s port 0 having no entry:
+ *
+ * egress_native_index[5:0] = (oport_final_atomic[6:0] – 1) >> 1;
+ *
+ * {egress_native_index[5:0], sc[4:0]}
+ *
+ * In other words, the two atomic ports for the same native port share the same 32
+ * entries in this table. These 32 entries are contiguous in the table, starting with SC0.
+ * Entries for atomic ports 1 and 2 start at table offset 0, entries for atomic ports 3 and 4
+ * start at table offset 32, and so on up to atomic ports 95 and 96. There are a total of
+ * 1536 (48 x 32) CSR locations in this table. Note that CPORT (aka port 0) is not
+ * represented in the TM_SC_TABLE, since CPORT is an end-point and no modification
+ * needs to be done on the SC and VL values that are passed to CPORT.
+ *
+ * The SC Mapping table is a function of ingress and egress ports. This attribute provides the
+ * ability to specify one block of SC Mapping data and apply it at any combination of ingress
+ * and egress ports.  With this attribute, the SC Mapping tables can conceivably be programmed
+ * with a single SMP, reducing managent traffic during fabric configuration.
+ * 
+ * Each block contains an IngressPortMask, EgressPortMask and an SitSC2VLtMap. All combinations
+ * of selected ports in the IngressPortMask and EgressPortMask will have their SC Mapping table
+ * set to the supplied SitSC2VLtMap.
+ * 
+ * Multiple blocks may be specified such that different sets of port pairs can be set to unique
+ * SitSC2VLtMap values in a single SMP.
+ * 
+ * Attribute Modifier as: NNNN NNNN 0000 0000 0000 0000 0000 0000
+ *						N:	Number of SitSC2VLtMap Blocks
+ *
+ * This attribute is not applicable to HFIs.
+ *
+ * Each block contains 32 SC entries of Sit->SC'VLt data (4 “situations”: VL_t and SC),
+ * and ingress/egress port masks.
+ */
+// Selection indices for SitSCVLt tables
+typedef enum { Enum_Sit0SCVLt, Enum_Sit1SCVLt, Enum_Sit2SCVLt, Enum_Sit3SCVLt } SitScvltEnum_t;
+
+typedef STL_FIELDUNION3(SIT_SC2VLT, 16,
+	Reserved:	7,
+	SC:			5,
+	VL:  		4 );
+
+typedef STL_FIELDUNION8(STL_SIT_SC2VLT, 64,
+	Unused3:        7,      /* RO/-S--, POD: 0                                                  */
+	Sit3ScVl:       9,      /* RW/-S--, POD: 0x0 Situation 3, bits 8:0 = {SC’[4:0], VL_t[3:0]}  */
+	Unused2:        7,      /* RO/-S--, POD: 0                                                  */
+	Sit2ScVl:       9,      /* RW/-S--, POD: 0x0 Situation 2, bits 8:0                          */
+	Unused1:        7,      /* RO/-S--, POD:  0                                                 */
+	Sit1ScVl:       9,      /* RW/-S--, POD: 0x0 Situation 1, bits 8:0                          */
+	Unused0:        7,      /* RO/-S--, POD: 0                                                  */
+	Sit0ScVl:       9 );    /* RW/-S--, POD: 0x0    Situation 0, bits 8:0                       */
+
+typedef struct {
+	STL_SIT_SC2VLT SitSC2VLtMap[STL_MAX_SCS];
+
+} PACK_SUFFIX STL_SIT_SCVLTMAP;
+
+#define STL_NUM_SIT_SCVLT_BLOCKS_PER_DRSMP ((uint8_t)(STL_MAX_PAYLOAD_SMP_DR / sizeof(STL_SIT_SCVLTMAP)))
+#define STL_NUM_SIT_SCVLT_BLOCKS_PER_LID_SMP ((uint8_t)(STL_MAX_PAYLOAD_SMP_LR / sizeof(STL_SIT_SCVLTMAP))) 
+
+/*
+ * CSR SC Mapping Table:
+ * The SC mapping table provides the way to map incoming packets on one SC and VL to
+ * a different outbound SC and VL using the packet’s SL or SC. Each SC table contains 32
+ * SC addresses for each egress port for each of the four “situations” encoded by sc_mod.
+ * For details, see Section 5.2.2, “SC’ and VLt Map” and Section 5.3.4, “SC Processing.”
+ *
+ * Each address contains an SC entry’s four “situations”: VL_t and SC.
+ *
+ * {vl_t3,sc3, vl_t2,sc2, vl_t1,sc1, vl_t0,sc0}
+ *
+ * The index is determined by the combination of the native port number and the SC, with
+ * an adjustment for Cport’s port 0 having no entry:
+ *
+ * egress_native_index[5:0] = (oport_final_atomic[6:0] – 1) >> 1;
+ *
+ * {egress_native_index[5:0], sc[4:0]}
+ *
+ * In other words, the two atomic ports for the same native port share the same 32
+ * entries in this table. These 32 entries are contiguous in the table, starting with SC0.
+ * Entries for atomic ports 1 and 2 start at table offset 0, entries for atomic ports 3 and 4
+ * start at table offset 32, and so on up to atomic ports 95 and 96. There are a total of
+ * 1536 (48 x 32) CSR locations in this table. Note that CPORT (aka port 0) is not
+ * represented in the TM_SC_TABLE, since CPORT is an end-point and no modification
+ * needs to be done on the SC and VL values that are passed to CPORT.
+ *
+ * The SC Mapping table is a function of ingress and egress ports. This attribute provides the
+ * ability to specify one block of SC Mapping data and apply it at any combination of ingress
+ * and egress ports.  With this attribute, the SC Mapping tables can conceivably be programmed
+ * with a single SMP, reducing managent traffic during fabric configuration.
+ * 
+ * Each block contains an IngressPortMask, EgressPortMask and an SitSC2VLtMap. All combinations
+ * of selected ports in the IngressPortMask and EgressPortMask will have their SC Mapping table
+ * set to the supplied SitSC2VLtMap.
+ * 
+ * Multiple blocks may be specified such that different sets of port pairs can be set to unique
+ * SitSC2VLtMap values in a single SMP.
+ * 
+ * Attribute Modifier as: NNNN NNNN 0000 0000 0000 0000 0000 0000
+ *						N:	Number of SitSC2VLtMap Blocks
+ *
+ * This attribute is not applicable to HFIs.
+ *
+ * Each block contains 32 SC entries of Sit->SC'VLt data (4 “situations”: VL_t and SC),
+ * and ingress/egress port masks.
+ */
+typedef struct {
+	STL_PORTMASK   IngressPortMask[STL_MAX_PORTMASK];
+	STL_PORTMASK   EgressPortMask[STL_MAX_PORTMASK];
+	STL_SIT_SC2VLT SitSC2VLtMap[STL_MAX_SCS];
+
+} PACK_SUFFIX STL_SIT_SCVLTMAP_MULTISET;
+
+#define STL_NUM_SIT_SCVLTMAP_MULTISET_BLOCKS_PER_DRSMP ((uint8_t)(STL_MAX_PAYLOAD_SMP_DR / sizeof(STL_SIT_SCVLTMAP_MULTISET)))
+#define STL_NUM_SIT_SCVLTMAP_MULTISET_BLOCKS_PER_LRSMP ((uint8_t)(STL_MAX_PAYLOAD_SMP_LR / sizeof(STL_SIT_SCVLTMAP_MULTISET))) 
+
+/*
+ * The following prototype definitions are included in temporary form
+ * for reference only.  They will be reworked as needed and moved into
+ * the active portion of the header file.
+ */
+#if 0
+
+
+/* Reserved (not supported) in Gen1 */
+/*
+ * PortSnoopInfo
+ *
+ * Attribute Modifier as: NNNN NNNN 0000 0000 0000 000A PPPP PPPP
+ *                        N:   Number of ports
+ *                        A=1: All ports starting at P (Set only)
+ *                        P:   Port number (0 - management port, switches only)
+ */
+
+/* Flit snoop filter:
+ * each instance defines a flit mask/compare filter
+*/
+typedef struct { IB_BITFIELD3( uint16,
+	Reserved1:	4,
+	Include:	1,		/* RW Filter: 1-include packet, 0-exclude packet */
+	Offset:		11 )	/* RW Offset in LTP */
+
+	uint16  Reserved2;
+	uint32  Reserved3;
+	uint64  Mask;				/* RW Filter mask */
+	uint64  CompareValue;		/* RW Filter compare value */
+} PACK_SUFFIX STL_FLIT_FILTER;
+
+typedef struct {
+	struct {					/* RW Snoop mode control */
+		uint8   MirrorPort;		/* RW Mirror port: 0-disable snoop */
+
+		IB_BITFIELD5( uint8,
+		Reserved1:			4,
+		FunctSelect:		1,	/* RW Filter function select: 0-OR, 1-AND */
+		MirrorFlowControl:	1,	/* RW Mirrow flow control: 1-enable */
+		EgressEnable:		1,	/* RW Egress snoop: 1-enable */
+		IngressEnable:		1 )	/* RW Ingress snoop: 1-enable */
+
+		IB_BITFIELD6( uint8,
+		Reserved2:				3,
+		SCFilterSupported:		1,	/* RO SC filter supported */
+		FlitFilter3Supported:	1,	/* RO Flit filter 3 supported */
+		FlitFilter2Supported:	1,	/* RO Flit filter 2 supported */
+		FlitFilter1Supported:	1,	/* RO Flit filter 1 supported */
+		FlitFilter0Supported:	1 )	/* RO Flit filter 0 supported */
+
+		uint8   Reserved3;
+		uint32  SCFilter;					/* RW SC Filter: 1-snoop SC */
+		STL_FLIT_FILTER  FlitFilter0;		/* RW Flit filter 0 */
+		STL_FLIT_FILTER  FlitFilter1;		/* RW Flit filter 1 */
+		STL_FLIT_FILTER  FlitFilter2;		/* RW Flit filter 2 */
+		STL_FLIT_FILTER  FlitFilter3;		/* RW Flit filter 3 */
+	} STL_SnoopControl;
+
+} PACK_SUFFIX STL_PORT_SNOOP_INFO;
+
+
+/* End of reference definitions */
+#endif
 typedef struct {
    uint64  M_Key;  			/* A 64 bit key, */
    STL_LID DrSLID;            /* Directed route source LID */

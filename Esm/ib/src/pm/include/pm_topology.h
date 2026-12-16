@@ -1,6 +1,7 @@
 /* BEGIN_ICS_COPYRIGHT7 ****************************************
 
 Copyright (c) 2015-2020, Intel Corporation
+Copyright (c) 2021-2026, Cornelis Networks
 
 Redistribution and use in source and binary forms, with or without
 modification, are permitted provided that the following conditions are met:
@@ -10,7 +11,7 @@ modification, are permitted provided that the following conditions are met:
     * Redistributions in binary form must reproduce the above copyright
       notice, this list of conditions and the following disclaimer in the
       documentation and/or other materials provided with the distribution.
-    * Neither the name of Intel Corporation nor the names of its contributors
+    * Neither the name of Cornelis Networks nor the names of its contributors
       may be used to endorse or promote products derived from this software
       without specific prior written permission.
 
@@ -84,13 +85,13 @@ extern "C" {
 typedef union {
 	uint64_t	AsReg64;
 	struct {
-		// this is opaque so bitt order doesn't matter, but we use IB_BITFIELD
+		// this is opaque so bit order doesn't matter, but we use IB_BITFIELD
 		// so its more readable when displayed as a uint64 in debug logging
 		IB_BITFIELD5(uint64,
 			type:2,		// type of image
 			clientId:6,	// bit number of client within Freeze Ref Count
 			sweepNum:32,	// NumSweeps to provide uniqueness
-			instanceId:8,	// instanceId ot provide uniqueness between PM instances
+			instanceId:8,	// instanceId to provide uniqueness between PM instances
 			index:16		// look aside index
 		)
 	} s;
@@ -169,7 +170,10 @@ typedef struct PmCompositePortCounters_s {
 		} s;
 	} lq;
 
-	uint8	Reserved2[30];
+	uint8	Reserved2[6];
+	uint64	NodeClocks;
+	uint64	PortXmitReliableLTPs;
+	uint64	PortRcvReliableLTPs;
 
 } PmCompositePortCounters_t;
 
@@ -386,9 +390,9 @@ typedef	struct PmVFImage_s {
 	uint8	MaxIntRate;
 } PmVFImage_t;
 
-// for FI, one instance per Active Port
+// for FI, one instance per Channel Adaptor
 // for Switch, one instance per Switch
-// This is not persee a node, but really a lid'ed port
+// This is not per se a node, but really lid'ed port(s)
 typedef struct PmNode_s {
 	ATOMIC_UINT		refCount;
 	cl_map_item_t	AllNodesEntry;	// engine use only, key is portGuid
@@ -404,9 +408,9 @@ typedef struct PmNode_s {
 		struct PmPort_s **swPorts;	// for switches only
 								// sized by numPorts
 								// some may be NULL
-		struct PmPort_s *caPortp;	// for FI and RTR
-								// exactly 1 port per FI tracked per PmNode_t
-								// one PmNode_t per active FI port
+		struct PmPort_s **caPorts;	// for FI and RTR
+								// sized by numPorts
+								// some may be NULL
 	} up;
 
 	uint8			nodeType;	// for switches only
@@ -419,7 +423,9 @@ typedef struct PmNode_s {
 											//  PM sweeping has been disabled for this Node
 			uint16	PmaGotClassPortInfo:1;	// has Pma capabilities been init'ed
 
-			uint16	Reserved:14;			// 14 spare bits
+			uint16	PmaIsNodeClocksSupported:1; // Is the NodeClocks Gen2 feature supported
+			uint16	PmaIsVirtualizationSupported:1; // PMA supports VPort counters
+			uint16	Reserved:12;			// 12 spare bits
 
 		} s;
 	} u;
@@ -431,6 +437,17 @@ typedef struct PmNode_s {
 	uint32			qpn:24;		// for PMA Redirect
 	uint32			sl:4;		// set when update_path
 	uint32			qkey;		// for PMA Redirect
+
+	// VPortCounters query outcome for the current PM sweep; used to log one
+	// summary per physical node instead of one message per failed VPort.
+	// Reset at the start of each VPort counters pass, engine use only.
+	uint32			vportQueried;		// VPortCounters Gets issued this pass
+	uint32			vportFailed;		// of those, how many failed
+	const char		*vportFailReason;	// first failure: static text
+	Status_t		vportFailStatus;	// first failure: status or MAD status
+	uint64			vportFailGuid;		// first failure: VPort PortGUID
+	uint16			vportFailIndex;		// first failure: VPort index
+	STL_LID			vportFailLid;		// first failure: VPort LID
 
 	// per Image data protected by Pm.Image[].imageLock
 	// must be last in structure so can dynamically size total images in future
@@ -469,6 +486,27 @@ typedef union {
 	} s;
 } BucketMask_t;
 
+#define PM_VPORT_COUNTER_COUNT 9
+
+/*
+ * PM-lifetime VPort counter state.  Values copied from VPort_t must not retain
+ * SM topology pointers because VPort_t and physPortp are released each sweep.
+ */
+typedef struct PmVPort_s {
+	cl_map_obj_t	mapObj;			// vportMap item, keyed by portGuid
+	uint64			portGuid;		// VNodeInfo.PortGUID
+	uint16			vportIndex;
+	STL_LID			lid;
+	boolean			lidRequired;
+	uint8			portState;
+	uint32			lastSeenSweep;	// Pm_t.NumSweeps during topology sync
+	boolean			valid;
+	uint64			prevCtr[PM_VPORT_COUNTER_COUNT];
+	uint64			currCtr[PM_VPORT_COUNTER_COUNT];
+	int64			deltaCtr[PM_VPORT_COUNTER_COUNT];
+	Status_t		lastErrStatus;
+} PmVPort_t;
+
 // This tracks Switch, FI and router ports
 typedef struct PmPort_s {
 	// these fields do not change and are tracked once for the Port
@@ -486,11 +524,9 @@ typedef struct PmPort_s {
 		} s;
 	} u;
 
-	// lid/portnum of neighbor is temp data only used while doing sweep
-	STL_LID 		neighbor_lid;
-	PORT 			neighbor_portNum;	// only valid if neighbor_lid != 0
+	bitset_t dgMember; // Copy of DeviceGroup Membership from SM
 
-	bitset_t dgMember; // Copy of DeviceGroup Memebership from SM
+	cl_qmap_t vportMap;	// PM-lifetime VPort state, keyed by VNodeInfo.PortGUID
 
 	// count warnings
 	uint32 groupWarnings;
@@ -510,26 +546,30 @@ typedef struct PmPort_s {
 				mtu:4,				// enum IB_MTU - due to actual range, 3 bits
 				txActiveWidth:4,	// LinkWidthDowngrade.txActive
 				rxActiveWidth:4,	// LinkWidthDowngrade.rxActive
-				activeSpeed:3,		// LinkSeed.Active
+				activeSpeed:4,		// LinkSeed.Active
 				Initialized:1,		// has group membership been initialized
 				queryStatus:2,		// PMA query or clear result
 				UnexpectedClear:1,	// PMA Counters unexpectedly cleared
 				gotDataCntrs:1,		// Were Data Counters updated
 				gotErrorCntrs:1,	// Were Error Counters updated
 				gotErrorInfo:1,		// Was Error Info captured
-				Reserved:9)
+				Reserved:8)
 			} s;
 		} u;
 		struct PmPort_s	*neighbor;		// Pointer to Neighbor Port
 
-		PmGroup_t 	*Groups[PM_MAX_GROUPS_PER_PORT];	// PortGroups (In additon to All) this port is a member of.
+		PmGroup_t 	*Groups[PM_MAX_GROUPS_PER_PORT];	// PortGroups (In addition to All) this port is a member of.
 		uint8		numGroups;							// Number of PortGroups
 		uint8		InternalBitMask;					// If Port is Internal to PortGroup Bit Mask (this and neighbor in group)
 
 		uint32 		numVFs;                             // Number of VFs
 		vfmap_t 	vfvlmap[MAX_VFABRICS];				// VFs this port is a member of.
 
-		uint32_t 	vlSelectMask;                       // Aggreate of Active VLs used by VFs (also VL 15)
+		STL_LID		lid;				// per-port LID as of sweep time
+		STL_LID		neighbor_lid;		// neighbor port LID as of sweep time (0 if no neighbor)
+		PORT		neighbor_portNum;	// neighbor port number (only valid if neighbor_lid != 0)
+
+		uint32_t 	vlSelectMask;                       // Aggregate of Active VLs used by VFs (also VL 15)
 		CounterSelectMask_t 		clearSelectMask;	// Counter Mask of Counters Cleared after the above data was recorded
 
 		// Raw PortCounters
@@ -559,13 +599,50 @@ typedef struct PmPort_s {
 	(portImage)->StlPortCounters.LinkDowned               + \
 	(portImage)->StlPortCounters.UncorrectableErrors)
 
+#define PM_INFREQUENT_COUNTER_SUMMARY(portImage, lli, ler) (\
+		(portImage)->StlPortCounters.SwPortCongestion + \
+		(portImage)->StlPortCounters.PortRcvFECN + \
+		(portImage)->StlPortCounters.PortRcvBECN + \
+		(portImage)->StlPortCounters.PortMarkFECN + \
+		(portImage)->StlPortCounters.PortRcvConstraintErrors + \
+		(portImage)->StlPortCounters.PortRcvSwitchRelayErrors + \
+		(portImage)->StlPortCounters.PortXmitDiscards + \
+		(portImage)->StlPortCounters.PortXmitConstraintErrors + \
+		(portImage)->StlPortCounters.PortRcvRemotePhysicalErrors + \
+		((portImage)->StlPortCounters.LocalLinkIntegrityErrors >> (lli ? (lli+RES_ADDER_LLI) : 0)) + \
+		(portImage)->StlPortCounters.PortRcvErrors + \
+		(portImage)->StlPortCounters.ExcessiveBufferOverruns + \
+		(portImage)->StlPortCounters.FMConfigErrors + \
+		((portImage)->StlPortCounters.LinkErrorRecovery >> (ler ? (ler+RES_ADDER_LER) : 0)) + \
+		(portImage)->StlPortCounters.LinkDowned + \
+		(portImage)->StlPortCounters.UncorrectableErrors)
 
 typedef	struct PmPortImage_s PmPortImage_t;
 
+static PmPort_t *pm_ca_lided_port(PmNode_t *pmnodep, STL_LID lid, uint32 imageIndex)
+{
+	int i;
+	if (pmnodep->up.caPorts) {
+		for (i=0; i<=pmnodep->numPorts; ++i) {
+			PmPort_t *pmportp = pmnodep->up.caPorts[i];
+			if (!pmportp) continue;
+			if (lid == pmportp->Image[imageIndex].lid)
+				return pmportp;
+		}
+	}
+	return NULL;
+}
+
 // FI port or 1st Port of switch
-#define pm_node_lided_port(pmnodep) \
+#define pm_node_lided_port(pmnodep, lid, imageIndex) \
 		((pmnodep->nodeType == STL_NODE_SW) \
-		 	?pmnodep->up.swPorts[0]:pmnodep->up.caPortp)
+		 	? pmnodep->up.swPorts[0] : pm_ca_lided_port(pmnodep, lid, imageIndex))
+
+// LID of a port: switches use the node-level LID (port 0); CAs use the per-port LID
+#define pm_port_lid(pmportp, imageIndex) \
+		(((pmportp)->pmnodep->nodeType == STL_NODE_SW) \
+			? (pmportp)->pmnodep->Image[imageIndex].lid \
+			: (pmportp)->Image[imageIndex].lid)
 
 // Image States
 #define PM_IMAGE_INVALID 	0	// uninitialized
@@ -646,6 +723,9 @@ typedef struct PmDispatcherSwitchPort_s {
 typedef struct PmDispatcherNode_s {
 	struct {
 		PmNode_t *pmnodep;
+		// LID of the port that triggered this dispatch; used to address node-level
+		// MADs (ClassPortInfo) so that no shared per-node DLID is needed
+		STL_LID dispatchLid;
 		PmDispNodeState_t state;
 		union {
 			uint8	AsReg8;
@@ -664,7 +744,7 @@ typedef struct PmDispatcherNode_s {
         uint8	numOutstandingPackets;	            // num packets in Dispatcher.Nodes[].Packets
 		uint8	numPorts;							// pmnodep structs sometimes wrong; NOW HFI=1 (always) and SW=pmnodep->numPorts+1 to include port 0
         struct  PmDispatcherSwitchPort_s *nextPort; // next port to be dispatched within activePorts
-        PmDispatcherSwitchPort_t *activePorts;      // Array of Structures to keep track usefull information relating to a port
+        PmDispatcherSwitchPort_t *activePorts;      // Array of Structures to keep track useful information relating to a port
 	} info;
 	struct Pm_s *pm;	                // setup once at boot
 	PmDispatcherPacket_t *DispPackets;	// allocated array of PmaBatchSize
@@ -735,10 +815,10 @@ typedef struct PmImage_s {
 
 // --------------- Short-Term PA History --------------------
 //TBD: OPA_VERSION_MAJOR should be moved to a more generic location
-#define OPA_VERSION_MAJOR 10
-#define PM_HISTORY_VERSION (11 | (OPA_VERSION_MAJOR << 24))
-// Old version currently supported by PA
-#define PM_HISTORY_VERSION_OLD 10
+#define OPA_VERSION_MAJOR 11		// OPA Major Revision Number (10=Gen1, 11=Gen2, etc.)
+#define PM_HISTORY_VERSION (12 | (OPA_VERSION_MAJOR << 24))
+// Old version currently supported by PA (Last Customer Release)
+#define PM_HISTORY_VERSION_OLD PM_HISTORY_VERSION
 
 #define PM_HISTORY_FILENAME_LEN 136		// max length of full filepath
 										// MUST BE MULTIPLE OF 8
@@ -758,18 +838,19 @@ typedef struct PmCompositePort_s {
 			mtu:4,				// enum IB_MTU - due to actual range, 3 bits
 			txActiveWidth:4,	// LinkWidthDowngrade.txActive
 			rxActiveWidth:4,	// LinkWidthDowngrade.rxActive
-			activeSpeed:3,		// LinkSeed.Active
+			activeSpeed:4,		// LinkSeed.Active
 			Initialized:1,		// has group membership been initialized
 			queryStatus:2,		// PMA query or clear result
 			UnexpectedClear:1,	// PMA Counters unexpectedly cleared
 			gotDataCntrs:1,		// Were Data Counters updated
 			gotErrorCntrs:1,	// Were Error Counters updated
-			Reserved:10)
+			Reserved:9)
 		} s;
 	} u;
 	STL_LID neighborLid;
 
 	PORT	portNum;
+	STL_LID lid;
 	PORT	neighborPort;
 	uint8   InternalBitMask;
 	uint8	numGroups;
@@ -779,7 +860,6 @@ typedef struct PmCompositePort_s {
 	uint32 vlSelectMask;
 
 	CounterSelectMask_t clearSelectMask;
-	uint32 reserved99;
 
 	PmCompositeVfvlmap_t compVfVlmap[MAX_PM_COMP_VFABRICS];
 
@@ -797,7 +877,9 @@ typedef struct PmCompositeNode_s {
 	uint8				nodeType;
 	uint8				numPorts;
 
-	uint8				Reserved;
+	IB_BITFIELD2(uint8,
+			PmaIsNodeClocksSupported:1,
+			Reserved:7);
 
 	uint8				reserved;
 	PmCompositePort_t	**ports;
@@ -935,6 +1017,9 @@ typedef struct PmDispatcherPerf_s {
 	PmDispatcherPerfPhase_t hfi_get_cntrs;
 	PmDispatcherPerfPhase_t sw_get_data_cntrs;
 	PmDispatcherPerfPhase_t sw_get_error_cntrs;
+	PmDispatcherPerfPhase_t hfi2_get_cntrs;
+	PmDispatcherPerfPhase_t sw2_get_freq_cntrs;
+	PmDispatcherPerfPhase_t sw2_get_infreq_cntrs;
 	PmDispatcherPerfPhase_t hfi_clr_cntrs;
 	PmDispatcherPerfPhase_t sw_clr_cntrs;
 	PmDispatcherPerfPhase_t hfi_get_error_info;
@@ -995,6 +1080,11 @@ typedef struct Pm_s {
 		PmDispatcherPerf_t perf_stats;
 		Event_t sweepDone;
 		uint8	postedEvent;			// have we posted the sweepDone event
+		Event_t vportSweepDone;		// completed VPortCounters pass
+		uint32	numOutstandingVPortQueries;
+		uint32	numFailedVPortQueries;
+		boolean	vportSweepIssuing;	// prevent early completion while issuing requests
+		uint8	vportSweepPosted;		// have we posted the vportSweepDone event
 		STL_LID	nextLid;
 		uint16	numOutstandingNodes;	// num nodes in Dispatcher.Nodes
 		PmDispatcherNode_t *DispNodes;	// allocated array of PmMaxParallelNodes
@@ -1058,6 +1148,9 @@ BSWAP_PM_COMPOSITE_PORT_COUNTERS(PmCompositePortCounters_t *Dest)
 	Dest->LinkErrorRecovery = ntoh32(Dest->LinkErrorRecovery);
 	Dest->LinkDowned = ntoh32(Dest->LinkDowned);
 
+	Dest->NodeClocks = ntoh64(Dest->NodeClocks);
+	Dest->PortXmitReliableLTPs = ntoh64(Dest->PortXmitReliableLTPs);
+	Dest->PortRcvReliableLTPs = ntoh64(Dest->PortRcvReliableLTPs);
 
 #endif
 }	// End of BSWAP_PM_COMPOSITE_PORT_COUNTERS
@@ -1126,11 +1219,14 @@ BSWAP_PM_COMPOSITE_NODE(PmCompositeNode_t *Dest, uint32 numNodes)
 	uint32 i, numPorts;
 
 	for (i = 0; i < numNodes; i++) {
-		numPorts = (cnode->nodeType == STL_NODE_SW ? cnode->numPorts+1 : cnode->numPorts);
+		// Nodes with numPorts==0 have no port data in the flattened
+		// buffer and must be skipped.
+		numPorts = (cnode->numPorts == 0) ? 0 : cnode->numPorts + 1;
 		cnode->NodeGUID = ntoh64(cnode->NodeGUID);
 		cnode->SystemImageGUID = ntoh64(cnode->SystemImageGUID);
 		cnode->lid = ntoh32(cnode->lid);
-		BSWAP_PM_COMPOSITE_PORT((PmCompositePort_t *)&cnode->ports, numPorts);
+		if (numPorts > 0)
+			BSWAP_PM_COMPOSITE_PORT((PmCompositePort_t *)&cnode->ports, numPorts);
 		// Calc address of next (flattened) composite node
 		cnode = (PmCompositeNode_t *)((size_t)cnode
 				+ (sizeof(PmCompositeNode_t) - sizeof(PmCompositePort_t **))
@@ -1247,7 +1343,7 @@ PmNode_t *PmReconstituteNodeImage(PmImage_t *img, PmCompositeNode_t *cnode);
 PmImage_t *PmReconstituteImage(PmCompositeImage_t *cimg);
 FSTATUS PmReconstitute(PmShortTermHistory_t *sth, PmCompositeImage_t *cimg);
 
-// Lock Heirachy (acquire in this order):
+// Lock Hierarchy (acquire in this order):
 // 		SM topology locks
 // 		Pm.stateLock
 // 		Image.imageLock for freeze frames, (in index order, low to high)
@@ -1272,10 +1368,10 @@ FSTATUS PmReconstitute(PmShortTermHistory_t *sth, PmCompositeImage_t *cimg);
 // Pm.totalsLock is a rwlock, protects:
 //     PmPort_t.PortCountersTotal
 //
-// INPROGRESS state helps avoid clients blocking for long duration once
+// IN-PROGRESS state helps avoid clients blocking for long duration once
 // engine starts sweep.  It can also be used in ASSERTs as a secondary check
 // to make sure clients are accessing valid data.
-// Algorithm for stateLock allows client to check state before tring to
+// Algorithm for stateLock allows client to check state before trying to
 // get imageLock.
 //
 // pa_access query (for lastsweep, history or freeze frame query):
@@ -1293,11 +1389,11 @@ FSTATUS PmReconstitute(PmShortTermHistory_t *sth, PmCompositeImage_t *cimg);
 // Engine Sweep
 // 	wrlock Pm.stateLock
 //  index=Pm.SweepIndex	// engine can access SweepIndex anytime w/o a lock
-//  Pm.Image[index].state = INPROGRESS
+//  Pm.Image[index].state = IN-PROGRESS
 //  wrlock Pm.Image[index].imageLock	// make sure clients out
 //  rwunlock Pm.stateLock - we have in progress flag set
 // 	perform sweep - since it is the "active sweep" pa_access should not try to
-// 		lock it while we sweep, INPROGRESS also protects it
+// 		lock it while we sweep, IN-PROGRESS also protects it
 // 		if alloc or resize lidmap, set to NULLs.
 // 			As populate, inc ref count on node
 // 		when done building lidmap, if have old lidmap to free, dec ref counts
@@ -1322,7 +1418,7 @@ FSTATUS PmReconstitute(PmShortTermHistory_t *sth, PmCompositeImage_t *cimg);
 // freeze Frame release:
 //  index must specify a freeze frame type image
 // 	wrlock Pm.stateLock
-//	if Pm.Image[index].state == INVALID or INPROGRESS - error
+//	if Pm.Image[index].state == INVALID or IN-PROGRESS - error
 // 	reset Pm.Image[index].ffRefCount bit for Freeze Frame Client Id
 // 	rwunlock Pm.stateLock
 //
@@ -1517,6 +1613,34 @@ static __inline uint8 ComputeErrBucket(uint32 errCnt, uint32 errThreshold)
 		 return errBucket;
 }
 
+static __inline boolean pm_is_multi_port_ca(PmNode_t *pmnodep)
+{
+	if (!pmnodep)
+		return 0;
+	return (pmnodep->nodeType == STL_NODE_FI && pmnodep->numPorts > 1);
+}
+
+// A multi-port CA is present in LidMap once per active LIDed port, so walking
+// LidMap visits the same PmNode once per LID.  This identifies the single
+// "primary" LID (that of the lowest numbered active LIDed port) at which the node
+// should be processed; all other LIDs of the node are duplicates and must be
+// skipped to avoid dispatching/finalizing/counting the node more than once per sweep.
+// Switches and single-port CAs have one LID, which is always primary.
+static __inline boolean pm_is_primary_lid(PmNode_t *pmnodep, STL_LID lid, uint32 imageIndex)
+{
+	int i;
+	if (!pm_is_multi_port_ca(pmnodep) || !pmnodep->up.caPorts)
+		return 1;
+	for (i=0; i<=pmnodep->numPorts; ++i) {
+		PmPort_t *pmportp = pmnodep->up.caPorts[i];
+		if (!pmportp || !pmportp->Image[imageIndex].lid || !pmportp->Image[imageIndex].u.s.active)
+			continue;
+		return (lid == pmportp->Image[imageIndex].lid);
+	}
+	// A multi-port CA in LidMap has an active LIDed port; preserve processing if that invariant breaks.
+	return 1;
+}
+
 void PmPrintExceededPort(char *buf, size_t bufSize, PmPort_t *pmportp, uint32 index, const char *statistic, uint32 threshold, uint32 value);
 void PmPrintExceededPortDetailsIntegrity(char *exceededMessage, Pm_t *pm, PmPort_t *pmportp, PmPort_t *pmportneighborp, uint32 imageIndex, uint8 printErrorInfo);
 void PmPrintExceededPortDetailsCongestion(char *exceededMessage, Pm_t *pm, PmPort_t *pmportp, PmPort_t *pmportneighborp, uint32 imageIndex, uint8 printErrorInfo);
@@ -1598,7 +1722,7 @@ void PmDispatcherPerfInit(PmDispatcherPerf_t *perf);
 #define for_all_pmnodes(PMIMAGE, PMNODE, LID) \
 	for_some_pmnodes(PMIMAGE, PMNODE, LID, 1, (PMIMAGE)->maxLid)
 
-#define pm_get_port(PMNODE, PORTNUM) ((PMNODE)->nodeType == STL_NODE_SW ? (PMNODE)->up.swPorts[PORTNUM] : (PMNODE)->up.caPortp)
+#define pm_get_port(PMNODE, PORTNUM) ((PMNODE)->nodeType == STL_NODE_SW ? (PMNODE)->up.swPorts[PORTNUM] : (PMNODE)->up.caPorts[PORTNUM])
 #define pm_get_port_idx(PMNODE) ((PMNODE)->nodeType == STL_NODE_SW ? 0 : 1)
 
 #define for_some_pmports(PMNODE, PMPORT, PORTNUM, START, END) \

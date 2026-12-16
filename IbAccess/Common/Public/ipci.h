@@ -1,6 +1,7 @@
 /* BEGIN_ICS_COPYRIGHT3 ****************************************
 
 Copyright (c) 2015, Intel Corporation
+Copyright (c) 2021-2026, Cornelis Networks
 
 Redistribution and use in source and binary forms, with or without
 modification, are permitted provided that the following conditions are met:
@@ -10,7 +11,7 @@ modification, are permitted provided that the following conditions are met:
     * Redistributions in binary form must reproduce the above copyright
       notice, this list of conditions and the following disclaimer in the
      documentation and/or other materials provided with the distribution.
-    * Neither the name of Intel Corporation nor the names of its contributors
+    * Neither the name of Cornelis Networks nor the names of its contributors
       may be used to endorse or promote products derived from this software
       without specific prior written permission.
 
@@ -223,7 +224,7 @@ extern void PciInitState(PCI_DEVICE *pDev);
  * vendorId - PCI vendor ID to search for
  * deviceId - PCI device ID to search for
  * pLastDev - previous device returned during this enumeration loop
- *			(pass NULL for 1st interation of loop)
+ *			(pass NULL for 1st iteration of loop)
  *
  * returns:
  *	FSUCCESS - a device was found, *pDev is initialized to refer to the device
@@ -554,7 +555,7 @@ extern void PciSetDmaFuncs(
  * If this returns TRUE, PciDmaMap functions are required.
  * If this returns FALSE the calls above are benign but not necessary.
  * In which case PciDmaMap functions will simply return CPU physical addresses.
- * When FALSE is returned its up to the caller, who may be able to optimize
+ * When FALSE is returned it's up to the caller, who may be able to optimize
  * by avoiding the PciDmaMap functions.
  */
 //static _inline boolean PciNeedDmaMap(IN PCI_DEVICE *pDev);

@@ -1,6 +1,7 @@
 /* BEGIN_ICS_COPYRIGHT7 ****************************************
 
 Copyright (c) 2015-2020, Intel Corporation
+Copyright (c) 2021-2026, Cornelis Networks
 
 Redistribution and use in source and binary forms, with or without
 modification, are permitted provided that the following conditions are met:
@@ -10,7 +11,7 @@ modification, are permitted provided that the following conditions are met:
     * Redistributions in binary form must reproduce the above copyright
       notice, this list of conditions and the following disclaimer in the
       documentation and/or other materials provided with the distribution.
-    * Neither the name of Intel Corporation nor the names of its contributors
+    * Neither the name of Cornelis Networks nor the names of its contributors
       may be used to endorse or promote products derived from this software
       without specific prior written permission.
 
@@ -40,7 +41,7 @@ void PrintStlLid(PrintDest_t *dest, int indent, STL_LID lid, int printLineByLine
         PrintFunc(dest, "%*s0x%08x\n", indent, "", lid);
 }
 
-// PrintIntWithDots is a local function used when outputing structures in line-by-line format
+// PrintIntWithDots is a local function used when outputting structures in line-by-line format
 void PrintIntWithDots(PrintDest_t *dest, int indent, const char * name, uint64_t value)
 {
 	//            0123456789012345678901234567890123456789012345678901234567890  
@@ -56,7 +57,7 @@ void PrintIntWithDots(PrintDest_t *dest, int indent, const char * name, uint64_t
 	PrintFunc(dest, (const char *)dataFormat, indent, "", name, padLen, pad, value);
 }
 
-// PrintIntWithDotsFull is a local function used when outputing structures in line-by-line format
+// PrintIntWithDotsFull is a local function used when outputting structures in line-by-line format
 void PrintIntWithDotsFull(PrintDest_t *dest, int indent, const char * name, uint64_t value)
 {
 	//            0123456789012345678901234567890123456789012345678901234567890  
@@ -73,7 +74,7 @@ void PrintIntWithDotsFull(PrintDest_t *dest, int indent, const char * name, uint
 }
 
 
-// PrintIntWithDotsDec is a local function used when outputing structures in line-by-line format
+// PrintIntWithDotsDec is a local function used when outputting structures in line-by-line format
 void PrintIntWithDotsDec(PrintDest_t *dest, int indent, const char * name, uint64_t value)
 {
 	//            0123456789012345678901234567890123456789012345678901234567890  
@@ -89,7 +90,7 @@ void PrintIntWithDotsDec(PrintDest_t *dest, int indent, const char * name, uint6
 	PrintFunc(dest, (const char *)dataFormat, indent, "", name, padLen, pad, value);
 }
 
-// PrintStrWithDots is a local function used when outputing structures in line-by-line format
+// PrintStrWithDots is a local function used when outputting structures in line-by-line format
 void PrintStrWithDots(PrintDest_t *dest, int indent, const char * name, const char * value)
 {
 	//            0123456789012345678901234567890123456789012345678901234567890  
@@ -165,6 +166,8 @@ void PrintStlPortInfo(PrintDest_t *dest, int indent, const STL_PORT_INFO *pPortI
 	// The second format (printLineByLine = 1) dumps the record in a line-by-line format
 	// more suitable for record content analysis. 
 	if (printLineByLine) {
+		PrintFunc(dest, "%*sPortName:   %s\n", indent, "",
+			(strlen((char *)pPortInfo->PortName.NameString)) ? ((char *)pPortInfo->PortName.NameString) : "Unknown");
 		PrintIntWithDots(dest, indent, "LID", (uint32)pPortInfo->LID);
 		PrintIntWithDots(dest, indent, "FlowControlMask", (uint32)pPortInfo->FlowControlMask);
 
@@ -177,6 +180,8 @@ void PrintStlPortInfo(PrintDest_t *dest, int indent, const STL_PORT_INFO *pPortI
 			PrintIntWithDots(dest, indent, "VL.ArbitrationHighCap", (uint32)pPortInfo->VL.ArbitrationHighCap);
 			PrintIntWithDots(dest, indent, "VL.ArbitrationLowCap", (uint32)pPortInfo->VL.ArbitrationLowCap);
 		}
+		if (pPortInfo->CapabilityMask3.s.VLSchedulingConfig == VL_SCHED_MODE_BW_METER)
+			PrintIntWithDots(dest, indent, "VL.BwGroupCap", (uint32)pPortInfo->VL.BwGroupCap);
         // STL_PORT_STATES
 		PrintIntWithDots(dest, indent, "PortStates.AsReg32", (uint32)pPortInfo->PortStates.AsReg32);
 		PrintIntWithDots(dest, indent, "PortStates.s.IsSMConfigurationStarted", (uint32)pPortInfo->PortStates.s.IsSMConfigurationStarted);
@@ -187,8 +192,6 @@ void PrintStlPortInfo(PrintDest_t *dest, int indent, const STL_PORT_INFO *pPortI
 		PrintIntWithDots(dest, indent, "PortStates.s.LEDEnabled", (uint32)pPortInfo->PortStates.s.LEDEnabled);
 		PrintIntWithDots(dest, indent, "PortPhysConfig.AsReg8", pPortInfo->PortPhysConfig.AsReg8);
 		PrintIntWithDots(dest, indent, "PortPhysConfig.s.PortType", pPortInfo->PortPhysConfig.s.PortType);
-		PrintIntWithDots(dest, indent, "BundleNextPort", (uint32)pPortInfo->BundleNextPort);
-		PrintIntWithDots(dest, indent, "BundleLane", (uint32)pPortInfo->BundleLane);
 		PrintIntWithDots(dest, indent, "MultiCollectMask.CollectiveMask", (uint32)pPortInfo->MultiCollectMask.CollectiveMask);
 		PrintIntWithDots(dest, indent, "MultiCollectMask.MulticastMask", (uint32)pPortInfo->MultiCollectMask.MulticastMask);
 		PrintIntWithDots(dest, indent, "s1.M_KeyProtectBits", (uint32)pPortInfo->s1.M_KeyProtectBits);
@@ -326,6 +329,18 @@ void PrintStlPortInfo(PrintDest_t *dest, int indent, const STL_PORT_INFO *pPortI
 		PrintIntWithDots(dest, indent, "CapabilityMask.s.IsAutomaticMigrationSupported", (uint32)pPortInfo->CapabilityMask.s.IsAutomaticMigrationSupported);
 		PrintIntWithDots(dest, indent, "CapabilityMask.s.IsSM", (uint32)pPortInfo->CapabilityMask.s.IsSM);
 
+		PrintIntWithDots(dest, indent, "CapabilityMask2.AsReg16", (uint32)pPortInfo->CapabilityMask2.AsReg16);
+		PrintIntWithDots(dest, indent, "CapabilityMask2.s.IsSetNodeDescriptionSupported", (uint32)pPortInfo->CapabilityMask2.s.IsSetNodeDescriptionSupported);
+		PrintIntWithDots(dest, indent, "CapabilityMask2.s.IsPortInfoExtendedSupported", (uint32)pPortInfo->CapabilityMask2.s.IsPortInfoExtendedSupported);
+		PrintIntWithDots(dest, indent, "CapabilityMask2.s.IsVirtualizationSupported", (uint32)pPortInfo->CapabilityMask2.s.IsVirtualizationSupported);
+		PrintIntWithDots(dest, indent, "CapabilityMask2.s.IsSwitchPortStateTableSupported", (uint32)pPortInfo->CapabilityMask2.s.IsSwitchPortStateTableSupported);
+		PrintIntWithDots(dest, indent, "CapabilityMask2.s.IsLinkWidth2xSupported", (uint32)pPortInfo->CapabilityMask2.s.IsLinkWidth2xSupported);
+		PrintIntWithDots(dest, indent, "CapabilityMask2.s.IsLinkSpeedHDRSupported", (uint32)pPortInfo->CapabilityMask2.s.IsLinkSpeedHDRSupported);
+		PrintIntWithDots(dest, indent, "CapabilityMask2.s.IsMKeyProtectBitsExtSupported", (uint32)pPortInfo->CapabilityMask2.s.IsMKeyProtectBitsExtSupported);
+		PrintIntWithDots(dest, indent, "CapabilityMask2.s.IsEnhancedTrap128Supported", (uint32)pPortInfo->CapabilityMask2.s.IsEnhancedTrap128Supported);
+		PrintIntWithDots(dest, indent, "CapabilityMask2.s.IsPartitionTopSupported", (uint32)pPortInfo->CapabilityMask2.s.IsPartitionTopSupported);
+		PrintIntWithDots(dest, indent, "CapabilityMask2.s.IsEnhancedQoSArbiterSupported", (uint32)pPortInfo->CapabilityMask2.s.IsEnhancedQoSArbiterSupported);
+
 		PrintIntWithDots(dest, indent, "CapabilityMask3.AsReg16", (uint32)pPortInfo->CapabilityMask3.AsReg16);
 		PrintIntWithDots(dest, indent, "CapabilityMask3.s.IsMAXLIDSupported", (uint32)pPortInfo->CapabilityMask3.s.IsMAXLIDSupported);
 		PrintIntWithDots(dest, indent, "CapabilityMask3.s.IsSnoopSupported", (uint32)pPortInfo->CapabilityMask3.s.IsSnoopSupported);
@@ -338,6 +353,11 @@ void PrintStlPortInfo(PrintDest_t *dest, int indent, const STL_PORT_INFO *pPortI
 		PrintIntWithDots(dest, indent, "CapabilityMask3.s.IsVLrSupported", (uint32)pPortInfo->CapabilityMask3.s.IsVLrSupported);
 		PrintStrWithDots(dest, indent, "CapabilityMask3.s.VLSchedulingConfig", StlVLSchedulingConfigToText(pPortInfo->CapabilityMask3));
 
+		PrintIntWithDots(dest, indent, "CapabilityMask4.AsReg32", (uint32)pPortInfo->CapabilityMask4.AsReg32);
+		PrintIntWithDots(dest, indent, "CapabilityMask4.s.IsSitSCVLtSupported", (uint32)pPortInfo->CapabilityMask4.s.IsSitSCVLtSupported);
+		PrintIntWithDots(dest, indent, "CapabilityMask4.s.IsVirtualLIDSupported", (uint32)pPortInfo->CapabilityMask4.s.IsVirtualLIDSupported);
+		PrintIntWithDots(dest, indent, "CapabilityMask4.s.IsPortSubdivisionSupported", (uint32)pPortInfo->CapabilityMask4.s.IsPortSubdivisionSupported);
+		PrintIntWithDots(dest, indent, "CapabilityMask4.s.IsSRIOVEnabled", (uint32)pPortInfo->CapabilityMask4.s.IsSRIOVEnabled);
 
 		PrintIntWithDots(dest, indent, "OverallBufferSpace", (uint32)pPortInfo->OverallBufferSpace);
 		PrintIntWithDots(dest, indent, "DiagCode.AsReg16", (uint32)pPortInfo->DiagCode.AsReg16);
@@ -364,6 +384,9 @@ void PrintStlPortInfo(PrintDest_t *dest, int indent, const STL_PORT_INFO *pPortI
 		char cbuf[80];
 		//int i;
 		uint8_t ldr=0;
+
+		PrintFunc(dest, "%*sPortName:   %s\n", indent, "",
+			(strlen((char *)pPortInfo->PortName.NameString)) ? ((char *)pPortInfo->PortName.NameString) : "Unknown");
 
 		if (portGuid) {
 			PrintFunc(dest, "%*sSubnet:   %#018"PRIx64"       GUID: %#018"PRIx64"\n",
@@ -422,10 +445,6 @@ void PrintStlPortInfo(PrintDest_t *dest, int indent, const STL_PORT_INFO *pPortI
 		FormatTimeoutMult(tempBuf2, pPortInfo->Subnet.Timeout);
         PrintFunc(dest,"%*sPortType: %-22s LimtRsp/Subnet:   %s,%s\n",
             indent, "",  StlPortTypeToText(pPortInfo->PortPhysConfig.s.PortType), tempBuf, tempBuf2);
-		PrintFunc(dest, "%*sBundleNextPort:%-3u               BundleLane:       %-3u\n",
-			indent, "",
-			pPortInfo->BundleNextPort,
-			pPortInfo->BundleLane);
 		PrintFunc(dest, "%*sM_KEY:    0x%016"PRIx64"     Lease:   %5u s  Protect: %s\n",
 			indent, "", pPortInfo->M_Key, pPortInfo->M_KeyLeasePeriod,
 			IbMKeyProtectToText(pPortInfo->s1.M_KeyProtectBits));
@@ -481,10 +500,16 @@ void PrintStlPortInfo(PrintDest_t *dest, int indent, const STL_PORT_INFO *pPortI
 		PrintFunc(dest, "%*sCapability:    0x%08x: %s\n",
 			indent, "",
 			pPortInfo->CapabilityMask.AsReg32, cbuf);
+		FormatStlCapabilityMask2(cbuf, pPortInfo->CapabilityMask2, sizeof(cbuf));
+		PrintFunc(dest, "%*sCapability2:   0x%04x: %s\n",
+			indent, "", pPortInfo->CapabilityMask2.AsReg16, cbuf);
 		FormatStlCapabilityMask3(cbuf, pPortInfo->CapabilityMask3, sizeof(cbuf));
 		PrintFunc(dest, "%*sCapability3:   0x%04x: %s\n",
 			indent, "", pPortInfo->CapabilityMask3.AsReg16, cbuf);
 
+		FormatStlCapabilityMask4(cbuf, pPortInfo->CapabilityMask4, sizeof(cbuf));
+		PrintFunc(dest, "%*sCapability4:   0x%04x: %s\n",
+			indent, "", pPortInfo->CapabilityMask4.AsReg32, cbuf);
 
 		PrintFunc(dest, "%*sSM_TrapQP: 0x%x  SA_QP: 0x%x\n",
 			indent, "",
@@ -512,9 +537,13 @@ void PrintStlPortInfo(PrintDest_t *dest, int indent, const STL_PORT_INFO *pPortI
 		}
 		PrintFunc(dest, "\n");
 
-		PrintFunc(dest, "%*sMulticastMask: 0x%x    CollectiveMask: 0x%x\n",
+		PrintFunc(dest, "%*sMulticastMask: 0x%x    CollectiveMask: 0x%x",
 			indent, "", pPortInfo->MultiCollectMask.MulticastMask,
 				pPortInfo->MultiCollectMask.CollectiveMask);
+
+		if (pPortInfo->CapabilityMask3.s.VLSchedulingConfig == VL_SCHED_MODE_BW_METER)
+			PrintFunc(dest, "  BwGroupCap: %d", pPortInfo->VL.BwGroupCap);
+		PrintFunc(dest, "\n");
 
 		PrintFunc(dest, "%*sP_Key Enforcement: In: %3s Out: %3s\n",
 			indent, "",
@@ -648,8 +677,106 @@ void PrintStlPortInfo(PrintDest_t *dest, int indent, const STL_PORT_INFO *pPortI
 			indent, "",
 			pPortInfo->Violations.M_Key, pPortInfo->Violations.P_Key,
 			pPortInfo->Violations.Q_Key);
+
+		PrintFunc(dest, "%*sRC2 9B Control     rc2_9b_enable: 0x%1x    rc10_9b_rc2_1: 0x%1x    rc10_9b_rc2_0: 0x%1x\n",
+			indent, "",
+			pPortInfo->Rc29bControl.s.Rc29bEnable, pPortInfo->Rc29bControl.s.Rc109bRc21, 
+			pPortInfo->Rc29bControl.s.Rc109bRc20);
 	}
 
+}
+
+/*
+ * Print PortInfoExtension.VirtualLIDSubfields.  This is the part of the
+ * extension that applies to HFI ports (virtualization); TelemSrcSel and
+ * PortSubdivision are switch features and are printed by PrintStlPortInfoExt().
+ * Nothing is printed unless the port advertises the subfields.
+ */
+void PrintStlPortInfoExtVirtualLID(PrintDest_t *dest, int indent, const STL_PORT_INFO *pPortInfo, const STL_PORT_INFO_EXTENSION *pPortInfoExt, int printLineByLine)
+{
+	if (!StlPortHasVirtualLIDSubfields(pPortInfo))
+		return;
+
+	if (printLineByLine) {
+		PrintIntWithDots(dest, indent, "VirtualLIDSubfields.Enable", (uint8)pPortInfoExt->VirtualLIDSubfields.Enable);
+		PrintIntWithDots(dest, indent, "VirtualLIDSubfields.SLIDCheck.SLIDFilter", (uint32)pPortInfoExt->VirtualLIDSubfields.SLIDCheck.s.SLIDFilter);
+		PrintIntWithDots(dest, indent, "VirtualLIDSubfields.SLIDCheck.Mask", (uint32)pPortInfoExt->VirtualLIDSubfields.SLIDCheck.s.Mask);
+		PrintIntWithDots(dest, indent, "VirtualLIDSubfields.SLIDCheck.NeighborDevice", (uint8)pPortInfoExt->VirtualLIDSubfields.SLIDCheck.s.NeighborDevice);
+		PrintIntWithDots(dest, indent, "VirtualLIDSubfields.DLIDCheck.target_dlid", (uint32)pPortInfoExt->VirtualLIDSubfields.DLIDCheck.s.target_dlid);
+		PrintIntWithDots(dest, indent, "VirtualLIDSubfields.DLIDCheck.Mask", (uint32)pPortInfoExt->VirtualLIDSubfields.DLIDCheck.s.Mask);
+		PrintIntWithDots(dest, indent, "VirtualLIDSubfields.DLIDTop.DLID", (uint32)pPortInfoExt->VirtualLIDSubfields.DLIDTop.s.DLID);
+	} else {
+		PrintFunc(dest, "%*sVirtualLIDSubfields Enable: %-3u\n",
+			indent, "", pPortInfoExt->VirtualLIDSubfields.Enable);
+		PrintFunc(dest, "%*s                    SLIDCheck  SLIDFilter: 0x%06x Mask: 0x%06x NeighborDevice: %-3u\n",
+			indent, "",
+			pPortInfoExt->VirtualLIDSubfields.SLIDCheck.s.SLIDFilter,
+			pPortInfoExt->VirtualLIDSubfields.SLIDCheck.s.Mask,
+			pPortInfoExt->VirtualLIDSubfields.SLIDCheck.s.NeighborDevice);
+		PrintFunc(dest, "%*s                    DLIDCheck  target_dlid: 0x%06x Mask: 0x%06x\n",
+			indent, "",
+			pPortInfoExt->VirtualLIDSubfields.DLIDCheck.s.target_dlid,
+			pPortInfoExt->VirtualLIDSubfields.DLIDCheck.s.Mask);
+		PrintFunc(dest, "%*s                    DLIDTop    DLID: 0x%06x\n",
+			indent, "", pPortInfoExt->VirtualLIDSubfields.DLIDTop.s.DLID);
+	}
+}
+
+void PrintStlPortInfoExt(PrintDest_t *dest, int indent, const STL_PORT_INFO *pPortInfo, const STL_PORT_INFO_EXTENSION *pPortInfoExt, int printLineByLine)
+{
+	// Note: This output is used by a number of commands, including opaportinfo.
+	// By design, there are two formats. The default format (printLineByLine = 0) puts the 
+	// most useful information first, similar to what the IB command did.
+	// In general, format 0 is patterned after the legacy PrintPortInfo used for IB.
+	// The second format (printLineByLine = 1) dumps the record in a line-by-line format
+	// more suitable for record content analysis. 
+	if (printLineByLine) {
+		PrintIntWithDots(dest, indent, "TelemSrcSel.DropEnAge", (uint8)pPortInfoExt->TelemSrcSel.s.DropEnAge);
+		PrintIntWithDots(dest, indent, "TelemSrcSel.IncEnAge", (uint8)pPortInfoExt->TelemSrcSel.s.IncEnAge);
+		PrintIntWithDots(dest, indent, "TelemSrcSel.MaxAge", (uint8)pPortInfoExt->TelemSrcSel.s.MaxAge);
+		PrintIntWithDots(dest, indent, "TelemSrcSel.TelemSrcSel", (uint8)pPortInfoExt->TelemSrcSel.s.TelemSrcSel);
+		PrintIntWithDots(dest, indent, "TelemSrcSel.Coord", (uint8)pPortInfoExt->TelemSrcSel.s.Coord);
+
+		if (pPortInfo->CapabilityMask4.s.IsPortSubdivisionSupported) {
+			PrintIntWithDots(dest, indent, "PortSubdivision.PortNum", (uint8)pPortInfoExt->PortSubdivision.PortNum);
+			PrintIntWithDots(dest, indent, "PortSubdivision.ParentPortNum", (uint8)pPortInfoExt->PortSubdivision.ParentPortNum);
+			PrintIntWithDots(dest, indent, "PortSubdivisionPolicy.Active", (uint16)pPortInfoExt->PortSubdivision.PortSubdivisionPolicy.Active);
+			PrintIntWithDots(dest, indent, "PortSubdivisionPolicy.Enabled", (uint16)pPortInfoExt->PortSubdivision.PortSubdivisionPolicy.Enabled);
+			PrintIntWithDots(dest, indent, "PortSubdivisionPolicy.Supported", (uint16)pPortInfoExt->PortSubdivision.PortSubdivisionPolicy.Supported);
+		}
+	} else {
+		PrintFunc(dest, "%*sTelemSrcSel         DropEnAge: %-3u IncEnAge: %-3u MaxAge: %-3u\n",
+			indent, "",
+			pPortInfoExt->TelemSrcSel.s.DropEnAge,
+			pPortInfoExt->TelemSrcSel.s.IncEnAge,
+			pPortInfoExt->TelemSrcSel.s.MaxAge);
+		PrintFunc(dest, "%*s                    TelemSrcSel: %-3u Coord: %-3u\n",
+			indent, "",
+			pPortInfoExt->TelemSrcSel.s.TelemSrcSel,
+			pPortInfoExt->TelemSrcSel.s.Coord);
+
+		if (pPortInfo->CapabilityMask4.s.IsPortSubdivisionSupported) {
+			char tempBuf[64];
+			char tempBuf2[64];
+			char tempBuf3[64];
+			STL_PORT_SUBDIVISION_PORT_TYPE psdPortType =
+				(pPortInfoExt->PortSubdivision.PortNum !=
+				 pPortInfoExt->PortSubdivision.ParentPortNum) ? STL_PORT_SUBDIVISION_ATOMIC : STL_PORT_SUBDIVISION_NATIVE;
+
+			PrintFunc(dest, "%*sPortSubdivision     PortType: %-4s PortNum: %-3d   ParentPortNum: %-3d\n",
+				indent, "",
+				StlPortSubdivisionPortTypeToText(psdPortType),
+				pPortInfoExt->PortSubdivision.PortNum,
+				pPortInfoExt->PortSubdivision.ParentPortNum);
+			PrintFunc(dest, "%*sPortSubdivisionPolicy   Act: %-8s   En: %-13s Sup: %-13s\n",
+				indent,"",
+				StlLinkWidthToText(pPortInfoExt->PortSubdivision.PortSubdivisionPolicy.Active, tempBuf, sizeof(tempBuf)),
+				StlLinkWidthToText(pPortInfoExt->PortSubdivision.PortSubdivisionPolicy.Enabled, tempBuf3, sizeof(tempBuf3)),
+				StlLinkWidthToText(pPortInfoExt->PortSubdivision.PortSubdivisionPolicy.Supported, tempBuf2, sizeof(tempBuf2)));
+		}
+	}
+
+	PrintStlPortInfoExtVirtualLID(dest, indent, pPortInfo, pPortInfoExt, printLineByLine);
 }
 
 void PrintStlLedInfo(PrintDest_t *dest, int indent, const STL_LED_INFO *pLedInfo, EUI64 portGuid, int printLineByLine)
@@ -798,6 +925,12 @@ void PrintStlSwitchInfo(PrintDest_t *dest, int indent, const STL_SWITCH_INFO *pS
 
 		if (pSwitchInfo->RoutingMode.Enabled & STL_ROUTE_LINEAR)
 			PrintIntWithDots(dest, indent, "LinearFDBCap", pSwitchInfo->LinearFDBCap);
+		else {
+			PrintIntWithDots(dest, indent, "HierarchicalFDBCap", pSwitchInfo->HierarchicalFDBCap);
+			PrintIntWithDots(dest, indent, "HierarchicalOverrideCap", pSwitchInfo->HierarchicalOverrideCap);
+			PrintIntWithDots(dest, indent, "HierarchicalSelectCap", pSwitchInfo->HierarchicalSelectCap);
+			PrintIntWithDots(dest, indent, "HierarchicalRouteTableCap", pSwitchInfo->HierarchicalRouteTableCap);
+		}
 
 		PrintIntWithDots(dest, indent, "MulticastFDBCap", pSwitchInfo->MulticastFDBCap);
 		PrintIntWithDots(dest, indent, "LinearFDBTop", pSwitchInfo->LinearFDBTop);
@@ -815,6 +948,8 @@ void PrintStlSwitchInfo(PrintDest_t *dest, int indent, const STL_SWITCH_INFO *pS
         PrintIntWithDots(dest, indent, "u1.AsReg8", pSwitchInfo->u1.AsReg8);
         PrintIntWithDots(dest, indent, "u1.s.PortStateChange", pSwitchInfo->u1.s.PortStateChange);
         PrintIntWithDots(dest, indent, "u1.s.LifeTimeValue", pSwitchInfo->u1.s.LifeTimeValue);
+        PrintIntWithDots(dest, indent, "u3.s.MulticastLifeTimeValue", pSwitchInfo->u3.s.MulticastLifeTimeValue);
+        PrintIntWithDots(dest, indent, "u3.s.MulticastVLMask", pSwitchInfo->u3.s.MulticastVLMask);
         PrintIntWithDots(dest, indent, "PartitionEnforcementCap", pSwitchInfo->PartitionEnforcementCap);
         PrintIntWithDots(dest, indent, "PortGroupFDBCap", pSwitchInfo->PortGroupFDBCap);
         PrintIntWithDots(dest, indent, "PortGroupCap", pSwitchInfo->PortGroupCap);
@@ -828,6 +963,7 @@ void PrintStlSwitchInfo(PrintDest_t *dest, int indent, const STL_SWITCH_INFO *pS
         PrintIntWithDots(dest, indent, "AdaptiveRouting.AsReg16", pSwitchInfo->AdaptiveRouting.AsReg16);
         PrintIntWithDots(dest, indent, "AdaptiveRouting.s.Enable", pSwitchInfo->AdaptiveRouting.s.Enable);
         PrintIntWithDots(dest, indent, "AdaptiveRouting.s.Pause", pSwitchInfo->AdaptiveRouting.s.Pause);
+        PrintIntWithDots(dest, indent, "AdaptiveRouting.s.FineGrained", pSwitchInfo->AdaptiveRouting.s.FineGrained);
         PrintIntWithDots(dest, indent, "AdaptiveRouting.s.Algorithm", pSwitchInfo->AdaptiveRouting.s.Algorithm);
         PrintIntWithDots(dest, indent, "AdaptiveRouting.s.Frequency", pSwitchInfo->AdaptiveRouting.s.Frequency);
         PrintIntWithDots(dest, indent, "AdaptiveRouting.s.LostRoutesOnly", pSwitchInfo->AdaptiveRouting.s.LostRoutesOnly);
@@ -835,7 +971,10 @@ void PrintStlSwitchInfo(PrintDest_t *dest, int indent, const STL_SWITCH_INFO *pS
         PrintIntWithDots(dest, indent, "CapabilityMask.AsReg16", pSwitchInfo->CapabilityMask.AsReg16);
         PrintIntWithDots(dest, indent, "CapabilityMask.s.IsAddrRangeConfigSupported", pSwitchInfo->CapabilityMask.s.IsAddrRangeConfigSupported);
         PrintIntWithDots(dest, indent, "CapabilityMask.s.IsExtendedSCSCSupported", pSwitchInfo->CapabilityMask.s.IsExtendedSCSCSupported);
+        PrintIntWithDots(dest, indent, "CapabilityMask.s.IsCongestionExchangeSupported", pSwitchInfo->CapabilityMask.s.IsCongestionExchangeSupported);
+        PrintIntWithDots(dest, indent, "CapabilityMask.s.IsTelemetryExchangeSupported", pSwitchInfo->CapabilityMask.s.IsTelemetryExchangeSupported);
         PrintIntWithDots(dest, indent, "CapabilityMask.s.IsAdaptiveRoutingSupported", pSwitchInfo->CapabilityMask.s.IsAdaptiveRoutingSupported);
+        PrintIntWithDots(dest, indent, "CapabilityMask.s.IsFineGrainedSupported", pSwitchInfo->CapabilityMask.s.IsFineGrainedSupported);
 
 #if 0
         //Not Support in Gen 1.
@@ -856,6 +995,13 @@ void PrintStlSwitchInfo(PrintDest_t *dest, int indent, const STL_SWITCH_INFO *pS
 			PrintFunc(dest, "%*sLinearFDBTop: 0x%08x MCFDBCap: %5u MCFDBTop: 0x%08x\n",
 					indent, "",
 					pSwitchInfo->LinearFDBTop, pSwitchInfo->MulticastFDBCap, pSwitchInfo->MulticastFDBTop);
+		if (pSwitchInfo->RoutingMode.Enabled & STL_ROUTE_HIERARCHICAL)
+			PrintFunc(dest, "%*sHierarchicalRouting: RouteTables: %u FDBCap: %u SelectCap %u OverrideCap %u\n",
+					indent, "",
+					pSwitchInfo->HierarchicalRouteTableCap,
+					pSwitchInfo->HierarchicalFDBCap,
+					pSwitchInfo->HierarchicalSelectCap,
+					pSwitchInfo->HierarchicalOverrideCap);
     	PrintFunc(dest, "%*sCapability: 0x%02x: %s PartEnfCap: %5u PortStateChange: %d SwitchLifeTime: %d\n",
     				indent, "",
     				pSwitchInfo->u2.AsReg8,
@@ -863,10 +1009,16 @@ void PrintStlSwitchInfo(PrintDest_t *dest, int indent, const STL_SWITCH_INFO *pS
     				pSwitchInfo->PartitionEnforcementCap,
     				pSwitchInfo->u1.s.PortStateChange, 
     				pSwitchInfo->u1.s.LifeTimeValue);
+		PrintFunc(dest, "%*sSwitchMulticastLifeTime: %d SwitchMulticastVLMask: %d\n",
+					indent, "",
+					pSwitchInfo->u3.s.MulticastLifeTimeValue,
+					pSwitchInfo->u3.s.MulticastVLMask);
+
 		PrintFunc(dest, "%*sPortGroupFDBCap: %5u PortGroupCap: %3u PortGroupTop: %3u\n",
 					indent, "",
 					pSwitchInfo->PortGroupFDBCap,
 					pSwitchInfo->PortGroupCap, pSwitchInfo->PortGroupTop);
+
     	PrintFunc(dest, "%*sIPAddrIPV6:  %s\n",
     				indent, "", 
     				inet_ntop(AF_INET6, 
@@ -887,24 +1039,29 @@ void PrintStlSwitchInfo(PrintDest_t *dest, int indent, const STL_SWITCH_INFO *pS
     				indent, "", 
     				StlRoutingModeToText(pSwitchInfo->RoutingMode.Supported),
     				StlRoutingModeToText(pSwitchInfo->RoutingMode.Enabled));
-
-    	PrintFunc(dest, "%*sAdaptiveRouting: Enable: %u Pause: %u Alg: %u Freq: %u LostRoutesOnly: %u Thresh: %u\n",
+    	PrintFunc(dest, "%*sAdaptiveRouting: Enable: %u Pause: %u Alg: %u Freq: %u LostRoutesOnly: %u Thresh: %u FineGrained: %u\n",
     				indent, "",
     				pSwitchInfo->AdaptiveRouting.s.Enable,
     				pSwitchInfo->AdaptiveRouting.s.Pause,
     				pSwitchInfo->AdaptiveRouting.s.Algorithm,
     				pSwitchInfo->AdaptiveRouting.s.Frequency,
     				pSwitchInfo->AdaptiveRouting.s.LostRoutesOnly,
-					pSwitchInfo->AdaptiveRouting.s.Threshold);
-
+    				pSwitchInfo->AdaptiveRouting.s.Threshold,
+    				pSwitchInfo->AdaptiveRouting.s.FineGrained);
     	PrintFunc(dest, "%*sCapabilityMask: IsAddrRangeConfigSupported: %u IsAdaptiveRoutingSupported: %u\n",
     				indent, "", 
     				pSwitchInfo->CapabilityMask.s.IsAddrRangeConfigSupported,
                     pSwitchInfo->CapabilityMask.s.IsAdaptiveRoutingSupported);
 
-    	PrintFunc(dest, "%*sCapabilityMask: IsExtendedSCSCSupported: %u\n",
+    	PrintFunc(dest, "%*sCapabilityMask: IsExtendedSCSCSupported: %u IsCongestionExchangeSupported: %u\n",
     				indent, "", 
-                    pSwitchInfo->CapabilityMask.s.IsExtendedSCSCSupported);
+                    pSwitchInfo->CapabilityMask.s.IsExtendedSCSCSupported,
+                    pSwitchInfo->CapabilityMask.s.IsCongestionExchangeSupported);
+    	PrintFunc(dest, "%*sCapabilityMask: IsFineGrainedSupported: %u IsTelemetryExchangeSupported: %u\n",
+    				indent, "",
+                    pSwitchInfo->CapabilityMask.s.IsFineGrainedSupported,
+                    pSwitchInfo->CapabilityMask.s.IsTelemetryExchangeSupported);
+
 
 #if 0
         //Not Support in Gen 1.
@@ -915,6 +1072,316 @@ void PrintStlSwitchInfo(PrintDest_t *dest, int indent, const STL_SWITCH_INFO *pS
 					indent, "", pSwitchInfo->MultiCollectMask.MulticastMask,
 					pSwitchInfo->MultiCollectMask.CollectiveMask);
     }
+}
+void PrintStlHfiCongestionControlExchange(PrintDest_t *dest, int indent, const STL_HFI_CONGESTION_CONTROL_EXCHANGE *pHfiCongestionControlExchange, int printLineByLine)
+{
+
+    char tempBuf[64];
+    if (printLineByLine) {
+			snprintf(tempBuf, sizeof(tempBuf), "SendCcBecnEnabled");
+            PrintIntWithDots(dest, indent, tempBuf, pHfiCongestionControlExchange->SendCcBecnEnabled);
+			snprintf(tempBuf, sizeof(tempBuf), "SendCcDelayEnabled");
+            PrintIntWithDots(dest, indent, tempBuf, pHfiCongestionControlExchange->SendCcDelayEnabled);
+			snprintf(tempBuf, sizeof(tempBuf), "SendCcBecnDownCount");
+            PrintIntWithDots(dest, indent, tempBuf, pHfiCongestionControlExchange->SendCcBecnDownCount);
+			snprintf(tempBuf, sizeof(tempBuf), "SendCcDelayDownCountInitial");
+            PrintIntWithDots(dest, indent, tempBuf, pHfiCongestionControlExchange->SendCcDelayDownCountInitial);
+			snprintf(tempBuf, sizeof(tempBuf), "SendCcDelayDownCountReloadInitial");
+            PrintIntWithDots(dest, indent, tempBuf, pHfiCongestionControlExchange->SendCcDelayDownCountReloadInitial);
+			snprintf(tempBuf, sizeof(tempBuf), "SendCcDelayDownCountReloadInc");
+            PrintIntWithDots(dest, indent, tempBuf, pHfiCongestionControlExchange->SendCcDelayDownCountReloadInc);
+			snprintf(tempBuf, sizeof(tempBuf), "SendCcDelayDownCountReloadDec");
+            PrintIntWithDots(dest, indent, tempBuf, pHfiCongestionControlExchange->SendCcDelayDownCountReloadDec);
+    }
+    else {
+		PrintFunc(dest, "%*s SendCcBecnEnabled: %u\n", indent+4, "", pHfiCongestionControlExchange->SendCcBecnEnabled);
+		PrintFunc(dest, "%*s SendCcDelayEnabled: %u\n", indent+4, "", pHfiCongestionControlExchange->SendCcDelayEnabled);
+		PrintFunc(dest, "%*s SendCcBecnDownCount: %u\n", indent+4, "", pHfiCongestionControlExchange->SendCcBecnDownCount);
+		PrintFunc(dest, "%*s SendCcDelayDownCountInitial: %u\n", indent+4, "", pHfiCongestionControlExchange->SendCcDelayDownCountInitial);
+		PrintFunc(dest, "%*s SendCcDelayDownCountReloadInitial: %u\n", indent+4, "", pHfiCongestionControlExchange->SendCcDelayDownCountReloadInitial);
+		PrintFunc(dest, "%*s SendCcDelayDownCountReloadInc: %u\n", indent+4, "", pHfiCongestionControlExchange->SendCcDelayDownCountReloadInc);
+		PrintFunc(dest, "%*s SendCcDelayDownCountReloadDec: %u\n", indent+4, "", pHfiCongestionControlExchange->SendCcDelayDownCountReloadDec);
+    }
+}
+
+void PrintStlSwitchCongestionExchBlk(PrintDest_t *dest, int indent, STL_LID lid, const STL_SWITCH_CONG_EXG_BLK *pCongE, int printLineByLine)
+{
+	int i;
+    char tempBuf[80] = { '\0' };
+	if (printLineByLine) {
+        if (lid) {
+            PrintIntWithDots(dest, indent, "LID", lid);
+        }
+		PrintIntWithDots(dest, indent, "Use Max Bias", pCongE->u.s.UseMaxBias);
+		PrintIntWithDots(dest, indent, "Use Max Tbuf", pCongE->u.s.UseMaxTbuf);
+		PrintIntWithDots(dest, indent, "Downstream Enable", pCongE->u.s.DownstreamEnable);
+		PrintIntWithDots(dest, indent, "Local Weight", pCongE->LocalWeight);
+		PrintIntWithDots(dest, indent, "Local Shift Bias", pCongE->u.s.LocalBias);
+		PrintIntWithDots(dest, indent, "Remote Weight", pCongE->RemoteWeight);
+		PrintIntWithDots(dest, indent, "Remote Shift Bias", pCongE->u.s.RemoteBias);
+		PrintIntWithDots(dest, indent, "Downstream Weight", pCongE->DownstreamWeight);
+		PrintIntWithDots(dest, indent, "Downstream Shift Bias", pCongE->u.s.DownstreamBias);
+		for (i = 0; i < STL_NUM_CONG_TABLE_ENTRIES; ++i) {
+			snprintf(tempBuf, sizeof(tempBuf), "LCT[%02d]", i);
+			PrintIntWithDots(dest, indent, tempBuf, pCongE->LocalThreshold[i].s.Entry);
+		}
+		for (i = 0; i < STL_NUM_CONG_TABLE_ENTRIES; ++i) {
+			snprintf(tempBuf, sizeof(tempBuf), "RCT[%02d]", i);
+			PrintIntWithDots(dest, indent, tempBuf, pCongE->RemoteThreshold[i]);
+		}
+		FormatStlPortMask(tempBuf, pCongE->DownstreamPortEnable, MAX_STL_PORTS, sizeof(tempBuf));
+		PrintStrWithDots(dest, indent, "DownstreamPortEnable", tempBuf);
+	}
+	else {
+    	if (lid) {
+    		PrintFunc(dest, "%*sLID: 0x%08x\n", indent, "", lid);
+        }
+		PrintFunc(dest, "%*s UseMaxBias: %u UseMaxTbuf: %u DownstreamEnable: %u\n", indent, "",
+			pCongE->u.s.UseMaxBias, pCongE->u.s.UseMaxTbuf, pCongE->u.s.DownstreamEnable);
+		PrintFunc(dest, "%*s Local Weight: %u Local Shift Bias: %s\n", indent, "",
+			pCongE->LocalWeight, pCongE->u.s.LocalBias == 0 ? "Left" : "Right");
+		PrintFunc(dest, "%*s Remote Weight: %u Remote Shift Bias: %s\n", indent, "",
+			pCongE->RemoteWeight, pCongE->u.s.RemoteBias == 0 ? "Left" : "Right");
+		PrintFunc(dest, "%*s Downstream Weight: %u Downstream Shift Bias: %s\n", indent, "",
+			pCongE->DownstreamWeight, pCongE->u.s.DownstreamBias == 0 ? "Left" : "Right");
+		for (i = 0; i < STL_NUM_CONG_TABLE_ENTRIES; ++i) {
+			PrintFunc(dest, "%*s LCT[%02d]: %02d    RCT[%02d]: %02d\n",
+    			indent, "", i, pCongE->LocalThreshold[i].s.Entry, i, pCongE->RemoteThreshold[i]);
+		}
+		FormatStlPortMask(tempBuf, pCongE->DownstreamPortEnable, MAX_STL_PORTS, sizeof(tempBuf));
+		PrintFunc(dest, "%*s DownstreamPortEnable %s\n", indent, "", tempBuf);
+    }
+}
+
+void PrintStlSwitchCongestionExch(PrintDest_t *dest, int indent, int numPorts, const STL_SWITCH_CONGESTION_EXCHANGE *pCongE, int printLineByLine)
+{
+	int portBlk = 0;
+	int port;
+
+	for (port = 0; port <= MAX_STL_PORTS && portBlk < numPorts; port++) {
+		if (!StlIsPortInPortMask(pCongE->PortSelectMask, port)) continue;
+
+		if (printLineByLine) {
+			PrintIntWithDots(dest, indent, "Port:", port);
+		} else {
+			PrintFunc(dest, "%*s Port: %u\n", indent, "", port);
+		}
+		PrintStlSwitchCongestionExchBlk(dest, indent, 0, &pCongE->Congestion[portBlk], printLineByLine);
+		portBlk++;
+	}
+}
+
+void PrintStlVlr2TvlMapHeader(PrintDest_t *dest, int indent)
+{
+	PrintFunc(dest, "%*s\t\t Vlr0Tvl    Vlr1Tvl    Vlr2Tvl    Vlr3Tvl    Vlr4Tvl    Vlr5Tvl    Vlr6Tvl    Vlr7Tvl\n",
+				indent, "");
+}
+
+void PrintStlVlr2TvlMap(PrintDest_t *dest, int indent, const STL_VLR2TVL_MAP *pVlr2Tvl, int printLineByLine)
+{
+	if (printLineByLine) {
+		PrintIntWithDots(dest, indent, "Vlr0Tvl", pVlr2Tvl->s.Vlr0Tvl);
+		PrintIntWithDots(dest, indent, "Vlr1Tvl", pVlr2Tvl->s.Vlr1Tvl);
+		PrintIntWithDots(dest, indent, "Vlr2Tvl", pVlr2Tvl->s.Vlr2Tvl);
+		PrintIntWithDots(dest, indent, "Vlr3Tvl", pVlr2Tvl->s.Vlr3Tvl);
+		PrintIntWithDots(dest, indent, "Vlr4Tvl", pVlr2Tvl->s.Vlr4Tvl);
+		PrintIntWithDots(dest, indent, "Vlr5Tvl", pVlr2Tvl->s.Vlr5Tvl);
+		PrintIntWithDots(dest, indent, "Vlr6Tvl", pVlr2Tvl->s.Vlr6Tvl);
+		PrintIntWithDots(dest, indent, "Vlr7Tvl", pVlr2Tvl->s.Vlr7Tvl);
+	}
+	else {
+		PrintFunc(dest, "%*s    0x%01x        0x%01x        0x%01x        0x%01x        0x%01x        0x%01x        0x%01x        0x%01x\n", indent, "",
+			pVlr2Tvl->s.Vlr0Tvl, pVlr2Tvl->s.Vlr1Tvl, pVlr2Tvl->s.Vlr2Tvl, pVlr2Tvl->s.Vlr3Tvl, pVlr2Tvl->s.Vlr4Tvl, pVlr2Tvl->s.Vlr5Tvl, pVlr2Tvl->s.Vlr6Tvl, pVlr2Tvl->s.Vlr7Tvl);
+	}
+
+}
+
+void PrintStlVlt2TvlSelHeader(PrintDest_t *dest, int indent)
+{
+	PrintFunc(dest, "%*s\t\t Vlt2TvlSel0\t Vlt2TvlSel1\t Vlt2TvlSel2\t Vlt2TvlSel3\t Vlt2TvlSel4\t Vlt2TvlSel5\n",
+				indent, "");
+}
+
+void PrintStlVlt2TvlSel(PrintDest_t *dest, int indent, const STL_VLT2TVL_SEL *pVlt2Tvl, int printLineByLine)
+{
+	if (printLineByLine) {
+		PrintIntWithDots(dest, indent, "Vlt2TvlSel0", pVlt2Tvl->s.Vlt2TvlSel0);
+		PrintIntWithDots(dest, indent, "Vlt2TvlSel1", pVlt2Tvl->s.Vlt2TvlSel1);
+		PrintIntWithDots(dest, indent, "Vlt2TvlSel2", pVlt2Tvl->s.Vlt2TvlSel2);
+		PrintIntWithDots(dest, indent, "Vlt2TvlSel3", pVlt2Tvl->s.Vlt2TvlSel3);
+		PrintIntWithDots(dest, indent, "Vlt2TvlSel4", pVlt2Tvl->s.Vlt2TvlSel4);
+		PrintIntWithDots(dest, indent, "Vlt2TvlSel5", pVlt2Tvl->s.Vlt2TvlSel5);
+	}
+	else {
+		PrintFunc(dest, "%*s\t0x%02x\t\t0x%02x\t\t0x%02x\t\t0x%02x\t\t0x%02x\t\t0x%02x\n", indent, "",
+			pVlt2Tvl->s.Vlt2TvlSel0, pVlt2Tvl->s.Vlt2TvlSel1, pVlt2Tvl->s.Vlt2TvlSel2, pVlt2Tvl->s.Vlt2TvlSel3, pVlt2Tvl->s.Vlt2TvlSel4, pVlt2Tvl->s.Vlt2TvlSel5);
+	}
+
+}
+
+void PrintStlSwitchTelemetryExchBlk(PrintDest_t *dest, int indent, STL_LID lid, const STL_SWITCH_TELEM_EXG_TX_PORT_BLK *pTelemE, int printLineByLine)
+{
+	int i;
+	char tempBuf[80] = { '\0' };
+
+	if (lid) {
+        	if (printLineByLine) {
+            		PrintIntWithDots(dest, indent, "LID", lid);
+        	}
+		else {
+    			PrintFunc(dest, "%*sLID: 0x%08x\n", indent, "", lid);
+		}	
+	}
+	if (!printLineByLine) {
+		PrintStlVlr2TvlMapHeader(dest, indent);
+	}
+
+	if (printLineByLine) {
+		PrintFunc(dest, "%*s Vlr2TvlMap: \n", indent, "");
+	}
+	else {
+		PrintFunc(dest, "%*s Vlr2TvlMap:     ", indent, "");
+	}
+	PrintStlVlr2TvlMap(dest, indent, &pTelemE->Vlr2TvlMap, printLineByLine);
+
+	PrintFunc(dest, "\n\n");
+
+	if (!printLineByLine) {
+		PrintStlVlt2TvlSelHeader(dest, indent);
+	}
+
+	if (printLineByLine) {
+		PrintFunc(dest, "%*s Vlt2TvlSel: \n", indent, "");
+	}
+	else {
+		PrintFunc(dest, "%*s Vlt2TvlSel:     ", indent, "");
+	}
+	PrintStlVlt2TvlSel(dest, indent, &pTelemE->Vlt2TvlSel, printLineByLine);
+
+	PrintFunc(dest, "\n\n");
+}
+
+void PrintDwnstrmPortEnableHeader(PrintDest_t *dest, int indent) {
+	PrintFunc(dest, "%*s\t\t\t  DownstrmPortEnableLo    DownstrmPortEnableHi\n",
+				indent, "");
+}
+
+void PrintAvgScalePeriodHeader(PrintDest_t *dest, int indent) {
+	PrintFunc(dest, "%*s\t\t\t    ArPeriod1    ArPeriod2    ArPeriod3\n",
+				indent, "");
+}
+
+void PrintScaleThreshHeader(PrintDest_t *dest, int indent) {
+	PrintFunc(dest, "%*s\t\t    ScaleThreshAC1    ScaleThreshBC1    ScaleThreshCC1\n",
+				indent, "");
+}
+
+void PrintStlSwitchTelemetryExchCfg(PrintDest_t *dest, int indent, const STL_SWITCH_TELEM_EXG_CONFIG *pTelemE, int printLineByLine)
+{
+	int i, c;
+	char tempBuf[80] = { '\0' };
+	if(printLineByLine)
+	{
+
+		for (i = 0; i < STL_TELEM_MAX_COORD; ++i) {
+			snprintf(tempBuf, sizeof(tempBuf), "DownstreamPort[%02d]", i);
+			PrintIntWithDots(dest, indent, "DownstrmPortEnableLo", pTelemE->DownstreamPortEnable[i].Low.s.DwnstrmPortEnb1Lo);
+			PrintIntWithDots(dest, indent, "DownstrmPortEnableHi", pTelemE->DownstreamPortEnable[i].High.s.DwnstrmPortEnb1Hi);
+		}
+		
+		snprintf(tempBuf, sizeof(tempBuf), "ConfigAvgScalingPeriod");
+		PrintIntWithDots(dest, indent, "ArPeriod1", pTelemE->ConfigurableAverageScalingPeriod.s.ArPeriod1);
+		PrintIntWithDots(dest, indent, "ArPeriod2", pTelemE->ConfigurableAverageScalingPeriod.s.ArPeriod2);
+		PrintIntWithDots(dest, indent, "ArPeriod3", pTelemE->ConfigurableAverageScalingPeriod.s.ArPeriod3);
+
+		for (i = 0; i < STL_TELEM_MAX_COORD; ++i) {
+			/* CSR SCALING_THRESHOLD_C1_ARRAY (5 CSRs per coordinate) */
+			for (c = 0; c < STL_TELEM_MAX_SCALING_THRESHOLD; c++) {
+				snprintf(tempBuf, sizeof(tempBuf), "ScaleThresh[%02d,%02d]", i, c);
+				PrintIntWithDots(dest, indent, "ScaleThreshCC1", pTelemE->ScaleThreshCoord[i].ScaleThresh[c].s.ScaleThreshCC1);
+				PrintIntWithDots(dest, indent, "ScaleThreshBC1", pTelemE->ScaleThreshCoord[i].ScaleThresh[c].s.ScaleThreshBC1);
+				PrintIntWithDots(dest, indent, "ScaleThreshAC1", pTelemE->ScaleThreshCoord[i].ScaleThresh[c].s.ScaleThreshAC1);
+			}
+		}
+
+	}
+	else
+	{
+		PrintDwnstrmPortEnableHeader(dest, indent);
+
+		for (i = 0; i < STL_TELEM_MAX_COORD; ++i) {
+			PrintFunc(dest, "%*s DownstreamPortEnable[%02d]: ", indent, "", i);
+			PrintFunc(dest, "%*s\t0x%012llx\t\t0x%012llx\n", indent, "", 
+				(long long unsigned) pTelemE->DownstreamPortEnable[i].Low.s.DwnstrmPortEnb1Lo,
+				(long long unsigned) pTelemE->DownstreamPortEnable[i].High.s.DwnstrmPortEnb1Hi);
+		}
+
+		PrintFunc(dest, "\n\n");
+		PrintAvgScalePeriodHeader(dest, indent);
+
+		PrintFunc(dest, "%*s ConfigAvgScalingPeriod:     ", indent, "");
+		PrintFunc(dest, "%*s  0x%04x\t    0x%04x\t 0x%04x\n", indent, "", 
+			pTelemE->ConfigurableAverageScalingPeriod.s.ArPeriod1, pTelemE->ConfigurableAverageScalingPeriod.s.ArPeriod2,
+			pTelemE->ConfigurableAverageScalingPeriod.s.ArPeriod3);
+
+		PrintFunc(dest, "\n\n");
+		PrintScaleThreshHeader(dest, indent);
+
+		for (i = 0; i < STL_TELEM_MAX_COORD; ++i) {
+			for (c = 0; c < STL_TELEM_MAX_SCALING_THRESHOLD; c++) {
+				/* CSR SCALING_THRESHOLD_C1_ARRAY (5 CSRs per coordinate) */
+				PrintFunc(dest, "%*s ScaleThresh[%02d,%02d]: ", indent, "", i, c);
+				PrintFunc(dest, "%*s\t   0x%05x\t     0x%05x\t       0x%05x\n", indent, "", 
+					pTelemE->ScaleThreshCoord[i].ScaleThresh[c].s.ScaleThreshAC1,
+					pTelemE->ScaleThreshCoord[i].ScaleThresh[c].s.ScaleThreshBC1,
+					pTelemE->ScaleThreshCoord[i].ScaleThresh[c].s.ScaleThreshCC1);
+			}
+		}
+
+	}
+	PrintFunc(dest, "\n\n");
+}
+
+void PrintStlSwitchTelemetryExchMon(PrintDest_t *dest, int indent, const STL_SWITCH_TELEM_EXG_MONITOR *pTelemE, int printLineByLine)
+{
+	int i;
+	char tempBuf[80] = { '\0' };
+
+	if (printLineByLine) {
+		PrintFunc(dest, "%*s TVL: \n", indent, "");
+		for (i = 0; i < STL_TELEM_MAX_COORD; ++i) {
+			snprintf(tempBuf, sizeof(tempBuf), "TVL[%02d]", i);
+			PrintIntWithDots(dest, indent, tempBuf, pTelemE->TVL[i].AsReg64);
+		}
+	}
+	else {
+		PrintFunc(dest, "%*s\t\t\tMask\n", indent, "");
+		for (i = 0; i < STL_TELEM_MAX_COORD; i+=1) {
+			PrintFunc(dest, "%*s TVL[%02d]: 0x%016lx\n", indent, "", i, pTelemE->TVL[i].AsReg64);
+		}
+	}
+
+	PrintFunc(dest, "\n\n");
+}
+
+void PrintStlSwitchTelemetryExch(PrintDest_t *dest, int indent, int numPorts, const STL_SWITCH_TELEMETRY_EXCHANGE *pTelemE, int printLineByLine)
+{
+	int portBlk = 0;
+	uint8_t port;
+
+	for (port = 0; port <= MAX_STL_PORTS && portBlk < numPorts; port++) {
+		if (!StlIsPortInPortMask(pTelemE->PortSelectMask, port)) continue;
+
+		if (printLineByLine) {
+			PrintIntWithDots(dest, indent, "Port:", port);
+		} else {
+			PrintFunc(dest, "%*s Port: %u\n", indent, "", port);
+		}
+		PrintStlSwitchTelemetryExchCfg(dest, indent, &pTelemE->TelemetryConfig, printLineByLine);
+		PrintStlSwitchTelemetryExchMon(dest, indent, &pTelemE->TelemetryMonitor, printLineByLine);
+		PrintStlSwitchTelemetryExchBlk(dest, indent, 0, &pTelemE->TelemetryTxPort[portBlk], printLineByLine);
+		portBlk++;
+	}
 }
 
 void PrintStlCongestionInfo(PrintDest_t *dest, int indent, const STL_CONGESTION_INFO *pCongestionInfo, int printLineByLine)
@@ -1495,6 +1962,324 @@ void PrintStlSCVLxMapSmp(PrintDest_t *dest, int indent, const STL_SMP *smp, NODE
     }
 }
 
+static void PrintStlSitSCVLtMapSituation(PrintDest_t *dest, int indent, const char* prefix, const uint8_t situation, const STL_SIT_SCVLTMAP *pSitSCVLtMap, int printLineByLine)
+{
+	int i;
+	SIT_SC2VLT sitScVl;
+	char tempBuf[64];
+
+    if (printLineByLine) {
+        PrintStrWithDots(dest, indent, "Type", "VLT");
+        for (i = 0; i < STL_MAX_SCS; i++) {
+			snprintf(tempBuf, sizeof(tempBuf), "SIT%uSCVLtMap[%d].VL", situation, i);
+
+			switch (situation) {
+			case Enum_Sit0SCVLt:
+				sitScVl.AsReg16 = pSitSCVLtMap->SitSC2VLtMap[i].s.Sit0ScVl;
+				PrintIntWithDots(dest, indent, tempBuf, sitScVl.s.VL);
+				break;
+			case Enum_Sit1SCVLt:
+				sitScVl.AsReg16 = pSitSCVLtMap->SitSC2VLtMap[i].s.Sit1ScVl;
+				PrintIntWithDots(dest, indent, tempBuf, sitScVl.s.VL);
+				break;
+			case Enum_Sit2SCVLt:
+				sitScVl.AsReg16 = pSitSCVLtMap->SitSC2VLtMap[i].s.Sit2ScVl;
+				PrintIntWithDots(dest, indent, tempBuf, sitScVl.s.VL);
+				break;
+			case Enum_Sit3SCVLt:
+				sitScVl.AsReg16 = pSitSCVLtMap->SitSC2VLtMap[i].s.Sit3ScVl;
+				PrintIntWithDots(dest, indent, tempBuf, sitScVl.s.VL);
+				break;
+			default:
+				break;
+			}
+        }
+    }
+    else {
+		// Print heading
+		snprintf(tempBuf, sizeof(tempBuf), "   SIT%u", situation);
+		PrintFunc(dest, "%*s%s%s:\n",
+			indent, "", prefix, tempBuf);
+		PrintFunc(dest, "%*s%s       SC: 00 01 02 03 04 05 06 07 08 09 10 11 12 13 14 15 16 17 18 19 20 21 22 23 24 25 26 27 28 29 30 31\n",
+			indent, "", "              |");
+		PrintFunc(dest, "%*s%s%s: ", indent, "", "              |", "      VLT");
+
+		// Print VL values
+		for (i = 0; i < STL_MAX_SCS; i++) {
+			switch (situation) {
+			case 0:
+				sitScVl.AsReg16 = pSitSCVLtMap->SitSC2VLtMap[i].s.Sit0ScVl;
+				break;
+			case 1:
+				sitScVl.AsReg16 = pSitSCVLtMap->SitSC2VLtMap[i].s.Sit1ScVl;
+				break;
+			case 2:
+				sitScVl.AsReg16 = pSitSCVLtMap->SitSC2VLtMap[i].s.Sit2ScVl;
+				break;
+			case 3:
+				sitScVl.AsReg16 = pSitSCVLtMap->SitSC2VLtMap[i].s.Sit3ScVl;
+				break;
+			default:
+				sitScVl.AsReg16 = 0Xff;
+				break;
+			}
+			PrintFunc(dest, "%02u ", sitScVl.s.VL);
+		}
+	}
+	PrintFunc(dest, "\n");
+}
+
+void PrintStlSitSCVLtMap(PrintDest_t *dest, int indent, const char* prefix,
+			const STL_SIT_SCVLTMAP *pSitSCVLtMap, boolean heading,
+			uint16_t attribute, int printLineByLine)
+{
+	const char *subheadingprefix = "              |";
+	PrintStlSitSCVLtMapSituation(dest, indent, prefix, 0,  pSitSCVLtMap, printLineByLine);
+	PrintStlSitSCVLtMapSituation(dest, indent, subheadingprefix, 1,  pSitSCVLtMap, printLineByLine);
+	PrintStlSitSCVLtMapSituation(dest, indent, subheadingprefix, 2,  pSitSCVLtMap, printLineByLine);
+	PrintStlSitSCVLtMapSituation(dest, indent, subheadingprefix, 3,  pSitSCVLtMap, printLineByLine);
+	PrintFunc(dest, "\n");
+}
+
+void PrintStlSitSCVLtMapSmp(PrintDest_t *dest, int indent, const STL_SMP *smp, NODE_TYPE nodetype, boolean heading, int printLineByLine)
+{
+	STL_SIT_SCVLTMAP *pSitSCVLtMap;
+	const char *headingprefix = "";
+	uint32_t sub;
+	uint32_t numBlocks = (smp->common.AttributeModifier >> 24) & 0xff;
+	pSitSCVLtMap = (STL_SIT_SCVLTMAP *)stl_get_smp_data((STL_SMP *)smp);
+	
+	
+    if (printLineByLine) {
+        if (nodetype == STL_NODE_SW) {
+			for (sub = 0; sub < numBlocks; sub++) {
+				PrintIntWithDots(dest, indent, "blockNum", sub);
+				if (smp->common.AttributeModifier & 0x20000) {
+					PrintStrWithDots(dest, indent, "Ingress Ports", "ALL");
+				} else {
+					PrintIntWithDots(dest, indent, "Ingress Port", (smp->common.AttributeModifier >> 8) & 0xff );
+				}
+				if (smp->common.AttributeModifier & 0x10000) {
+					PrintStrWithDots(dest, indent, "Egress Ports", "ALL");
+				} else {
+					PrintIntWithDots(dest, indent, "Egress Port", (smp->common.AttributeModifier & 0xff) + sub);
+				}
+				PrintStlSitSCVLtMap(dest, indent, "", pSitSCVLtMap + sub, FALSE,
+						smp->common.AttributeID, printLineByLine);
+			}
+        }
+    }
+    else {
+        if (nodetype == STL_NODE_SW) {
+    		headingprefix = "InPort,OutPort|    ";
+			if (heading)
+				PrintStlSxSCMapHeading(dest, indent, headingprefix, "  SIT");
+
+			for (sub = 0; sub < numBlocks; sub++) {
+				char prefix[40] = "";
+				int offset;
+				if (smp->common.AttributeModifier & 0x20000) {
+					offset = sprintf(prefix, "  ALL ,");
+				} else {
+					offset = sprintf(prefix, "  %3u ,",
+							(smp->common.AttributeModifier >> 8) & 0xff);
+				}
+				if (smp->common.AttributeModifier & 0x10000) {
+					sprintf(&prefix[offset], "   ALL |");
+				} else {
+					sprintf(&prefix[offset], "   %3u |",
+						(smp->common.AttributeModifier & 0xff)
+							+ sub);
+				}
+				PrintStlSitSCVLtMap(dest, indent, prefix, pSitSCVLtMap + sub, FALSE,
+						smp->common.AttributeID, printLineByLine);
+			}
+        }
+    }
+}
+
+/*
+ * IBTA Volume 1, Release 1.4, Annex A18 Virtualization SMA attribute printers.
+ * Used by opasmaquery's "-o vinfo/vnodeinfo/vnodedesc/vportinfo/vportguidinfo/
+ * vportstate" query functions.  "vpkey" (VPortPartitionTable) reuses the
+ * existing PrintStlPKeyTable() directly since STL_VPORT_PARTITION_TABLE and
+ * STL_PARTITION_TABLE share an identical field layout.
+ */
+void PrintStlVirtualizationInfo(PrintDest_t *dest, int indent,
+		const STL_VIRTUALIZATION_INFO *pVirtInfo, int printLineByLine)
+{
+	if (printLineByLine) {
+		PrintIntWithDots(dest, indent, "VPortIndexCap", pVirtInfo->VPortIndexCap);
+		PrintIntWithDots(dest, indent, "VPortIndexTop", pVirtInfo->VPortIndexTop);
+		PrintIntWithDots(dest, indent, "u1.s.VirtualizationEnable", pVirtInfo->u1.s.VirtualizationEnable);
+		PrintIntWithDots(dest, indent, "u1.s.ClientReregister", pVirtInfo->u1.s.ClientReregister);
+		PrintIntWithDots(dest, indent, "u1.s.PortStateChange", pVirtInfo->u1.s.PortStateChange);
+		PrintIntWithDots(dest, indent, "Revision", pVirtInfo->Revision);
+		PrintIntWithDots(dest, indent, "CapabilityMask", pVirtInfo->CapabilityMask);
+	} else {
+		PrintFunc(dest, "%*sVirtualizationEnable: %-3s Revision: %-3u CapabilityMask: 0x%02x\n",
+			indent, "",
+			pVirtInfo->u1.s.VirtualizationEnable ? "On" : "Off",
+			pVirtInfo->Revision, pVirtInfo->CapabilityMask);
+		PrintFunc(dest, "%*sVPortIndexCap: %-5u VPortIndexTop: %-5u\n",
+			indent, "", pVirtInfo->VPortIndexCap, pVirtInfo->VPortIndexTop);
+		PrintFunc(dest, "%*sClientReregister: %-3s PortStateChange: %-3s\n",
+			indent, "",
+			pVirtInfo->u1.s.ClientReregister ? "On" : "Off",
+			pVirtInfo->u1.s.PortStateChange ? "On" : "Off");
+	}
+}
+
+void PrintStlVNodeInfo(PrintDest_t *dest, int indent,
+		const STL_VNODE_INFO *pVNodeInfo, uint16_t vportIndex, boolean heading, int printLineByLine)
+{
+	if (printLineByLine) {
+		if (heading)
+			PrintIntWithDots(dest, indent, "VPortIndex", vportIndex);
+		PrintIntWithDots(dest, indent, "PartitionCap", pVNodeInfo->PartitionCap);
+		PrintIntWithDots(dest, indent, "LocalPortNum", pVNodeInfo->LocalPortNum);
+		PrintIntWithDots(dest, indent, "NumPorts", pVNodeInfo->NumPorts);
+		PrintIntWithDotsFull(dest, indent, "SystemImageGUID", pVNodeInfo->SystemImageGUID);
+		PrintIntWithDotsFull(dest, indent, "NodeGUID", pVNodeInfo->NodeGUID);
+		PrintIntWithDotsFull(dest, indent, "PortGUID", pVNodeInfo->PortGUID);
+	} else {
+		if (heading)
+			PrintFunc(dest, "%*sVPortIndex: %u\n", indent, "", vportIndex);
+		PrintFunc(dest, "%*sLocalPortNum: %-3u NumPorts: %-3u PartitionCap: %-5u\n",
+			indent, "", pVNodeInfo->LocalPortNum, pVNodeInfo->NumPorts, pVNodeInfo->PartitionCap);
+		PrintFunc(dest, "%*sNodeGuid: 0x%016"PRIx64" PortGuid: 0x%016"PRIx64"\n",
+			indent, "", pVNodeInfo->NodeGUID, pVNodeInfo->PortGUID);
+		PrintFunc(dest, "%*sSystemImageGuid: 0x%016"PRIx64"\n",
+			indent, "", pVNodeInfo->SystemImageGUID);
+	}
+}
+
+void PrintStlVNodeDescription(PrintDest_t *dest, int indent,
+		const STL_VNODE_DESCRIPTION *pVNodeDesc, uint16_t vportIndex, boolean heading, int printLineByLine)
+{
+	if (printLineByLine) {
+		// NodeString is a fixed 64-byte field that is not guaranteed to be NUL
+		// terminated (it comes off the wire); PrintStrWithDots uses %s, so
+		// print from a bounded, always-terminated copy.
+		char nodeString[STL_NODE_DESCRIPTION_ARRAY_SIZE + 1];
+
+		memcpy(nodeString, pVNodeDesc->NodeString, STL_NODE_DESCRIPTION_ARRAY_SIZE);
+		nodeString[STL_NODE_DESCRIPTION_ARRAY_SIZE] = '\0';
+		if (heading)
+			PrintIntWithDots(dest, indent, "VPortIndex", vportIndex);
+		PrintStrWithDots(dest, indent, "NodeString", nodeString);
+	} else {
+#ifndef __VXWORKS__
+		size_t strlength = strnlen((const char *)pVNodeDesc->NodeString, STL_NODE_DESCRIPTION_ARRAY_SIZE);
+#else
+		size_t strlength = min(strlen((const char *)pVNodeDesc->NodeString), STL_NODE_DESCRIPTION_ARRAY_SIZE);
+#endif
+		if (heading)
+			PrintFunc(dest, "%*sVPortIndex: %u\n", indent, "", vportIndex);
+		PrintFunc(dest, "%*s%.*s\n",
+			indent, "", (int)strlength, pVNodeDesc->NodeString);
+	}
+}
+
+void PrintStlVPortInfo(PrintDest_t *dest, int indent,
+		const STL_VPORT_INFO *pVPortInfo, uint16_t vportIndex, boolean heading, int printLineByLine)
+{
+	if (printLineByLine) {
+		if (heading)
+			PrintIntWithDots(dest, indent, "VPortIndex", vportIndex);
+		PrintIntWithDots(dest, indent, "u1.s.PortState", pVPortInfo->u1.s.PortState);
+		PrintIntWithDots(dest, indent, "u1.s.LIDRequired", pVPortInfo->u1.s.LIDRequired);
+		PrintIntWithDots(dest, indent, "u1.s.ClientReregister", pVPortInfo->u1.s.ClientReregister);
+		PrintIntWithDots(dest, indent, "GUIDCap", pVPortInfo->GUIDCap);
+		PrintIntWithDots(dest, indent, "u2.s.IsCommunicationManagementSupported", pVPortInfo->u2.s.IsCommunicationManagementSupported);
+		PrintIntWithDots(dest, indent, "u2.s.IsSNMPTunnelingSupported", pVPortInfo->u2.s.IsSNMPTunnelingSupported);
+		PrintIntWithDots(dest, indent, "u2.s.IsDeviceManagementSupported", pVPortInfo->u2.s.IsDeviceManagementSupported);
+		PrintIntWithDots(dest, indent, "u2.s.IsVendorClassSupported", pVPortInfo->u2.s.IsVendorClassSupported);
+		PrintIntWithDots(dest, indent, "u2.s.IsBootManagementSupported", pVPortInfo->u2.s.IsBootManagementSupported);
+		PrintIntWithDots(dest, indent, "u2.s.IsSetNodeDescriptionSupported", pVPortInfo->u2.s.IsSetNodeDescriptionSupported);
+		PrintIntWithDots(dest, indent, "LocalPortNum", pVPortInfo->LocalPortNum);
+		PrintIntWithDots(dest, indent, "P_KeyViolations", pVPortInfo->P_KeyViolations);
+		PrintIntWithDots(dest, indent, "Q_KeyViolations", pVPortInfo->Q_KeyViolations);
+		PrintIntWithDots(dest, indent, "LID", pVPortInfo->LID);
+		PrintIntWithDots(dest, indent, "LIDByVPortIndex", pVPortInfo->LIDByVPortIndex);
+		PrintIntWithDotsFull(dest, indent, "ProfileID", pVPortInfo->ProfileID);
+		PrintIntWithDots(dest, indent, "SLMask", pVPortInfo->SLMask);
+	} else {
+		if (heading)
+			PrintFunc(dest, "%*sVPortIndex: %u\n", indent, "", vportIndex);
+		PrintFunc(dest, "%*sPortState: %-6s LIDRequired: %-3s LID: 0x%08x LIDByVPortIndex: %-5u\n",
+			indent, "", StlPortStateToText(pVPortInfo->u1.s.PortState),
+			pVPortInfo->u1.s.LIDRequired ? "Yes" : "No",
+			pVPortInfo->LID, pVPortInfo->LIDByVPortIndex);
+		PrintFunc(dest, "%*sLocalPortNum: %-3u GUIDCap: %-3u SLMask: 0x%04x\n",
+			indent, "", pVPortInfo->LocalPortNum, pVPortInfo->GUIDCap, pVPortInfo->SLMask);
+		PrintFunc(dest, "%*sP_KeyViolations: %-6u Q_KeyViolations: %-6u\n",
+			indent, "", pVPortInfo->P_KeyViolations, pVPortInfo->Q_KeyViolations);
+		PrintFunc(dest, "%*sProfileID: 0x%016"PRIx64"\n",
+			indent, "", pVPortInfo->ProfileID);
+	}
+}
+
+void PrintStlVPortGUIDInfo(PrintDest_t *dest, int indent,
+		const STL_VPORT_GUID_INFO *pVPortGuidInfo, uint16_t vportIndex, uint8_t blockNum, boolean heading, int printLineByLine)
+{
+	int i;
+
+	if (printLineByLine) {
+		if (heading) {
+			PrintIntWithDots(dest, indent, "VPortIndex", vportIndex);
+			PrintIntWithDots(dest, indent, "BlockNum", blockNum);
+		}
+		for (i = 0; i < STL_VPORT_GUID_INFO_BLOCK_SIZE; i++) {
+			char buf[32];
+			snprintf(buf, sizeof(buf), "Gid[%d]", i);
+			PrintIntWithDotsFull(dest, indent, buf, pVPortGuidInfo->Gid[i]);
+		}
+	} else {
+		if (heading)
+			PrintFunc(dest, "%*sVPortIndex: %u BlockNum: %u\n", indent, "", vportIndex, blockNum);
+		for (i = 0; i < STL_VPORT_GUID_INFO_BLOCK_SIZE; i++) {
+			PrintFunc(dest, "%*sGid[%d]: 0x%016"PRIx64"\n",
+				indent, "", i, pVPortGuidInfo->Gid[i]);
+		}
+	}
+}
+
+void PrintStlVPortState(PrintDest_t *dest, int indent,
+		const STL_VPORT_STATE *pVPortState, uint16_t blockNum, int printLineByLine)
+{
+	int i;
+	uint16_t base = blockNum * 128;
+
+	if (printLineByLine) {
+		PrintIntWithDots(dest, indent, "BlockNum", blockNum);
+		for (i = 0; i < 64; i++) {
+			char buf[48];
+			snprintf(buf, sizeof(buf), "VPortState[%u]", base + (2*i));
+			PrintIntWithDots(dest, indent, buf, pVPortState->VPortStateBlock[i].u.s.PortState0);
+			snprintf(buf, sizeof(buf), "VPortState[%u]", base + (2*i) + 1);
+			PrintIntWithDots(dest, indent, buf, pVPortState->VPortStateBlock[i].u.s.PortState1);
+		}
+	} else {
+		char buf[256];
+		int offset = 0;
+
+		PrintFunc(dest, "%*sBlockNum: %u\n", indent, "", blockNum);
+		for (i = 0; i < 128; i++) {
+			uint8_t state = (i & 1) ?
+				pVPortState->VPortStateBlock[i/2].u.s.PortState1 :
+				pVPortState->VPortStateBlock[i/2].u.s.PortState0;
+			if (i % 16 == 0) {
+				if (i)
+					PrintFunc(dest, "%*s%s\n", indent, "", buf);
+				offset = sprintf(buf, "   %4u-%4u:", base+i, base+i+15);
+			}
+			offset += sprintf(&buf[offset], " %2s", StlPortStateToText(state));
+		}
+		PrintFunc(dest, "%*s%s\n", indent, "", buf);
+	}
+}
+
 void PrintStlSMInfo(PrintDest_t *dest, int indent, const STL_SM_INFO *pSMInfo, STL_LID lid, int printLineByLine)
 {
     if (printLineByLine) {
@@ -1556,6 +2341,535 @@ void PrintStlLinearFDB(PrintDest_t *dest, int indent, const STL_LINEAR_FORWARDIN
         }
 }
 
+void PrintStlHftScModLut(PrintDest_t *dest, int indent, const HFT_SC_MOD_LUT *pScModLut, const char * pLutName, int printLineByLine)
+{
+	if (printLineByLine) {
+		PrintIntWithDots(dest, indent, "SCModS00Ep00", pScModLut->s.SCModS00Ep00);
+		PrintIntWithDots(dest, indent, "FlagS00Ep00", pScModLut->s.FlagS00Ep00);
+		PrintIntWithDots(dest, indent, "SCModS00Ep01", pScModLut->s.SCModS00Ep01);
+		PrintIntWithDots(dest, indent, "FlagS00Ep01", pScModLut->s.FlagS00Ep01);
+		PrintIntWithDots(dest, indent, "SCModS00Ep10", pScModLut->s.SCModS00Ep10);
+		PrintIntWithDots(dest, indent, "FlagS00Ep10", pScModLut->s.FlagS00Ep10);
+		PrintIntWithDots(dest, indent, "SCModS00Ep11", pScModLut->s.SCModS00Ep11); 
+		PrintIntWithDots(dest, indent, "FlagS00Ep11", pScModLut->s.FlagS00Ep11); 
+
+		PrintIntWithDots(dest, indent, "SCModS01Ep00", pScModLut->s.SCModS01Ep00); 
+		PrintIntWithDots(dest, indent, "FlagS01Ep00", pScModLut->s.FlagS01Ep00); 
+		PrintIntWithDots(dest, indent, "SCModS01Ep01", pScModLut->s.SCModS01Ep01); 
+		PrintIntWithDots(dest, indent, "FlagS01Ep01", pScModLut->s.FlagS01Ep01); 
+		PrintIntWithDots(dest, indent, "SCModS01Ep10", pScModLut->s.SCModS01Ep10); 
+		PrintIntWithDots(dest, indent, "FlagS01Ep10", pScModLut->s.FlagS01Ep10); 
+		PrintIntWithDots(dest, indent, "SCModS01Ep11", pScModLut->s.SCModS01Ep11); 
+		PrintIntWithDots(dest, indent, "FlagS01Ep11", pScModLut->s.FlagS01Ep11); 
+
+		PrintIntWithDots(dest, indent, "SCModS10Ep00", pScModLut->s.SCModS10Ep00); 
+		PrintIntWithDots(dest, indent, "FlagS10Ep00", pScModLut->s.FlagS10Ep00); 
+		PrintIntWithDots(dest, indent, "SCModS10Ep01", pScModLut->s.SCModS10Ep01); 
+		PrintIntWithDots(dest, indent, "FlagS10Ep01", pScModLut->s.FlagS10Ep01); 
+		PrintIntWithDots(dest, indent, "SCModS10Ep10", pScModLut->s.SCModS10Ep10); 
+		PrintIntWithDots(dest, indent, "FlagS10Ep10", pScModLut->s.FlagS10Ep10); 
+		PrintIntWithDots(dest, indent, "SCModS10Ep11", pScModLut->s.SCModS10Ep11);
+		PrintIntWithDots(dest, indent, "FlagS10Ep11", pScModLut->s.FlagS10Ep11);
+
+
+		PrintIntWithDots(dest, indent, "SCModS11Ep00", pScModLut->s.SCModS11Ep00); 
+		PrintIntWithDots(dest, indent, "FlagS11Ep00", pScModLut->s.FlagS11Ep00); 
+		PrintIntWithDots(dest, indent, "SCModS11Ep01", pScModLut->s.SCModS11Ep01);
+		PrintIntWithDots(dest, indent, "FlagS11Ep01", pScModLut->s.FlagS11Ep01);
+		PrintIntWithDots(dest, indent, "SCModS11Ep10", pScModLut->s.SCModS11Ep10);
+		PrintIntWithDots(dest, indent, "FlagS11Ep10", pScModLut->s.FlagS11Ep10);
+		PrintIntWithDots(dest, indent, "SCModS11Ep11", pScModLut->s.SCModS11Ep11);
+		PrintIntWithDots(dest, indent, "FlagS11Ep11", pScModLut->s.FlagS11Ep11);
+	} else {
+		PrintFunc(dest, "%*sSC MOD LUT - %s\n", indent, "", pLutName);
+		PrintFunc(dest, "%*sSCModS00Ep00 %02d\tFlagS00Ep00 %d\n", indent, "", pScModLut->s.SCModS00Ep00, pScModLut->s.FlagS00Ep00);
+		PrintFunc(dest, "%*sSCModS00Ep01 %02d\tFlagS00Ep01 %d\n", indent, "", pScModLut->s.SCModS00Ep01, pScModLut->s.FlagS00Ep01);
+		PrintFunc(dest, "%*sSCModS00Ep10 %02d\tFlagS00Ep10 %d\n", indent, "", pScModLut->s.SCModS00Ep10, pScModLut->s.FlagS00Ep10);
+		PrintFunc(dest, "%*sSCModS00Ep11 %02d\tFlagS00Ep11 %d\n", indent, "", pScModLut->s.SCModS00Ep11, pScModLut->s.FlagS00Ep11); 
+		PrintFunc(dest, "%*sSCModS01Ep00 %02d\tFlagS01Ep00 %d\n", indent, "", pScModLut->s.SCModS01Ep00, pScModLut->s.FlagS01Ep00); 
+		PrintFunc(dest, "%*sSCModS01Ep01 %02d\tFlagS01Ep01 %d\n", indent, "", pScModLut->s.SCModS01Ep01, pScModLut->s.FlagS01Ep01); 
+		PrintFunc(dest, "%*sSCModS01Ep10 %02d\tFlagS01Ep10 %d\n", indent, "", pScModLut->s.SCModS01Ep10, pScModLut->s.FlagS01Ep10); 
+		PrintFunc(dest, "%*sSCModS01Ep11 %02d\tFlagS01Ep11 %d\n", indent, "", pScModLut->s.SCModS01Ep11, pScModLut->s.FlagS01Ep11); 
+		PrintFunc(dest, "%*sSCModS10Ep00 %02d\tFlagS10Ep00 %d\n", indent, "", pScModLut->s.SCModS10Ep00, pScModLut->s.FlagS10Ep00); 
+		PrintFunc(dest, "%*sSCModS10Ep01 %02d\tFlagS10Ep01 %d\n", indent, "", pScModLut->s.SCModS10Ep01, pScModLut->s.FlagS10Ep01); 
+		PrintFunc(dest, "%*sSCModS10Ep10 %02d\tFlagS10Ep10 %d\n", indent, "", pScModLut->s.SCModS10Ep10, pScModLut->s.FlagS10Ep10); 
+		PrintFunc(dest, "%*sSCModS10Ep11 %02d\tFlagS10Ep11 %d\n", indent, "", pScModLut->s.SCModS10Ep11, pScModLut->s.FlagS10Ep11); 
+		PrintFunc(dest, "%*sSCModS11Ep00 %02d\tFlagS11Ep00 %d\n", indent, "", pScModLut->s.SCModS11Ep00, pScModLut->s.FlagS11Ep00); 
+		PrintFunc(dest, "%*sSCModS11Ep01 %02d\tFlagS11Ep01 %d\n", indent, "", pScModLut->s.SCModS11Ep01, pScModLut->s.FlagS11Ep01);
+		PrintFunc(dest, "%*sSCModS11Ep10 %02d\tFlagS11Ep10 %d\n", indent, "", pScModLut->s.SCModS11Ep10, pScModLut->s.FlagS11Ep10);
+		PrintFunc(dest, "%*sSCModS11Ep11 %02d\tFlagS11Ep11 %d\n", indent, "", pScModLut->s.SCModS11Ep11, pScModLut->s.FlagS11Ep11);
+	}
+}
+
+void PrintStlHierarchicalControl(PrintDest_t *dest, int indent, const STL_HIERARCHICAL_CONTROL *pHft, int printLineByLine)
+{
+	int i;
+	char buf[64];
+
+	if (printLineByLine) {
+		PrintIntWithDots(dest, indent, "OportSelectMask", pHft->OportSelectMask.AsReg32);
+		PrintIntWithDots(dest, indent, "SelectTop", pHft->SelectTop);
+		PrintIntWithDots(dest, indent, "IsOverrideEnabled", pHft->s.IsOverrideEnabled);
+		PrintIntWithDots(dest, indent, "HashID", pHft->HashID);
+		for (i=0; i<MAX_STL2_VLS; i++) {
+			snprintf(buf, sizeof(buf), "VLLevel[%d]", i);
+			PrintIntWithDots(dest, indent, buf, pHft->VLLevel[i]);
+		}
+		PrintIntWithDots(dest, indent, "VLLevel[15]", pHft->VLLevel[15]);
+
+		PrintIntWithDots(dest, indent, "UtypeUrt0", pHft->URTTypes.s.UtypeUrt0);
+		PrintIntWithDots(dest, indent, "UtypeUrt1", pHft->URTTypes.s.UtypeUrt1);
+		PrintIntWithDots(dest, indent, "UtypeUrt2", pHft->URTTypes.s.UtypeUrt2);
+		PrintIntWithDots(dest, indent, "UtypeUrt3", pHft->URTTypes.s.UtypeUrt3);
+	} else {
+		if (pHft->OportSelectMask.s.XBit0 || pHft->OportSelectMask.s.XBit1) {
+			PrintFunc(dest, "%*sOportSelectMask: RC 0x%01x VLLevel 0x%01x AtTarget 0x%02x XBit 0x%02x 0x%02x\n", indent, "",
+				pHft->OportSelectMask.s.RC, pHft->OportSelectMask.s.VLLevel,
+				pHft->OportSelectMask.s.AtTarget, pHft->OportSelectMask.s.XBit1, pHft->OportSelectMask.s.XBit0);
+		} else {
+			PrintFunc(dest, "%*sOportSelectMask: RC 0x%01x VLLevel 0x%01x AtTarget 0x%02x\n", indent, "",
+				pHft->OportSelectMask.s.RC, pHft->OportSelectMask.s.VLLevel, pHft->OportSelectMask.s.AtTarget);
+		}
+		PrintFunc(dest, "%*sSelectTop %u\n", indent, "", pHft->SelectTop);
+		PrintFunc(dest, "%*sOverrideEnabled %d HashID 0x%x\n", indent, "",
+						pHft->s.IsOverrideEnabled, pHft->HashID);
+
+		PrintFunc(dest, "%*sVL\tLevel\n", indent, "");
+		for (i=0; i < MAX_STL2_VLS; ++i)
+			PrintFunc(dest, "%*s%02d\t%d\n", indent, "", i, pHft->VLLevel[i]);
+		PrintFunc(dest, "%*s15\t%d\n", indent, "", pHft->VLLevel[15]);
+
+		PrintFunc(dest, "%*sUtypeUrt0 %d\n", indent, "", pHft->URTTypes.s.UtypeUrt0);
+		PrintFunc(dest, "%*sUtypeUrt1 %d\n", indent, "", pHft->URTTypes.s.UtypeUrt1);
+		PrintFunc(dest, "%*sUtypeUrt2 %d\n", indent, "", pHft->URTTypes.s.UtypeUrt2);
+		PrintFunc(dest, "%*sUtypeUrt3 %d\n", indent, "", pHft->URTTypes.s.UtypeUrt3);
+	}
+
+	PrintStlHftScModLut(dest, indent, &pHft->SCModLUT.SCMod0Lut, "SCMod0Lut", printLineByLine);
+	PrintStlHftScModLut(dest, indent, &pHft->SCModLUT.SCMod1Lut, "SCMod1Lut", printLineByLine);
+	PrintStlHftScModLut(dest, indent, &pHft->SCModLUT.SCMod2Lut, "SCMod2Lut", printLineByLine);
+	PrintStlHftScModLut(dest, indent, &pHft->SCModLUT.SCMod3Lut, "SCMod3Lut", printLineByLine);
+}
+
+void PrintStlHierarchicalTableSelect(PrintDest_t *dest, int indent, const STL_HFT_SELECT *pHft, uint8 entry, int printLineByLine)
+{
+	char tempBuf[64];
+
+	if (printLineByLine) {
+		snprintf(tempBuf, sizeof(tempBuf), "Select[%04d]", entry);
+		PrintIntWithDots(dest, indent, "Mask", pHft->Mask.AsReg32);
+		PrintIntWithDots(dest, indent, "Compare", pHft->Compare.AsReg32);
+		PrintIntWithDots(dest, indent, "ScExt", pHft->ScExt);
+		PrintIntWithDots(dest, indent, "Override", pHft->Override);
+		PrintIntWithDots(dest, indent, "Action", pHft->Action);
+	} else {
+		if (pHft->Mask.s.XBit0 || pHft->Mask.s.XBit1){
+			PrintFunc(dest, "%*sSelect[%04d] Mask:    RC 0x%01x VLLevel 0x%01x AtTarget 0x%02x XBit 0x%02x 0x%02x\n", indent, "", entry,
+				pHft->Mask.s.RC, pHft->Mask.s.VLLevel, pHft->Mask.s.AtTarget, pHft->Mask.s.XBit1,  pHft->Mask.s.XBit0);
+			PrintFunc(dest, "%*s             Compare: RC 0x%01x VLLevel 0x%01x AtTarget 0x%02x XBit 0x%02x 0x%02x\n", indent, "",
+				pHft->Compare.s.RC, pHft->Compare.s.VLLevel,  pHft->Compare.s.AtTarget, pHft->Compare.s.XBit1, pHft->Compare.s.XBit0);
+		} else {
+			PrintFunc(dest, "%*sSelect[%04d] Mask:    RC 0x%01x VLLevel 0x%01x AtTarget 0x%02x\n", indent, "", entry,
+				pHft->Mask.s.RC, pHft->Mask.s.VLLevel, pHft->Mask.s.AtTarget);
+			PrintFunc(dest, "%*s             Compare: RC 0x%01x VLLevel 0x%01x AtTarget 0x%02x\n", indent, "",
+				pHft->Compare.s.RC, pHft->Compare.s.VLLevel,  pHft->Compare.s.AtTarget);
+		}
+		PrintFunc(dest, "%*s             ScExt 0x%02x Override 0x%02x Action 0x%04x\n", indent, "",
+			pHft->ScExt, pHft->Override, pHft->Action);
+	}
+}
+
+void PrintStlHierarchicalTableControl(PrintDest_t *dest, int indent, const STL_HFT_TBL_CONTROL *pHft, int printLineByLine)
+{
+	if (printLineByLine) {
+		PrintIntWithDots(dest, indent, "AtTargetMask", pHft->AtTargetMask);
+		PrintIntWithDots(dest, indent, "AtTargetCompare", pHft->AtTargetCompare);
+
+		PrintIntWithDots(dest, indent, "FDBTop", pHft->FDBTop);
+		PrintIntWithDots(dest, indent, "FDBEntrySize", pHft->FDBEntrySize);
+
+		PrintIntWithDots(dest, indent, "Select1Mask", pHft->TableSelect.DSelect1.Mask);
+		PrintIntWithDots(dest, indent, "Select1Shift", pHft->TableSelect.DSelect1.Shift);
+		PrintIntWithDots(dest, indent, "Select2Mask", pHft->TableSelect.DSelect2.Mask);
+		PrintIntWithDots(dest, indent, "Select2Shift", pHft->TableSelect.DSelect2.Shift);
+		PrintIntWithDots(dest, indent, "SelectHashMask", pHft->TableSelect.HashRand.Mask);
+		PrintIntWithDots(dest, indent, "SelectHashShift", pHft->TableSelect.HashRand.Shift);
+
+		PrintIntWithDots(dest, indent, "AdaptSelect1Mask", pHft->TableSelectAdaptive.DSelect1.Mask);
+		PrintIntWithDots(dest, indent, "AdaptSelect1Shift", pHft->TableSelectAdaptive.DSelect1.Shift);
+		PrintIntWithDots(dest, indent, "AdaptSelect2Mask", pHft->TableSelectAdaptive.DSelect2.Mask);
+		PrintIntWithDots(dest, indent, "AdaptSelect2Shift", pHft->TableSelectAdaptive.DSelect2.Shift);
+		PrintIntWithDots(dest, indent, "AdaptiveSelectRandMask", pHft->TableSelectAdaptive.HashRand.Mask);
+		PrintIntWithDots(dest, indent, "AdaptiveSelectRandShift", pHft->TableSelectAdaptive.HashRand.Shift);
+
+		PrintIntWithDots(dest, indent, "Oport1Mask", pHft->OportSelect.DSelect1.Mask);
+		PrintIntWithDots(dest, indent, "Oport1Shift", pHft->OportSelect.DSelect1.Shift);
+		PrintIntWithDots(dest, indent, "Oport2Mask", pHft->OportSelect.DSelect2.Mask);
+		PrintIntWithDots(dest, indent, "Oport2Shift", pHft->OportSelect.DSelect2.Shift);
+		PrintIntWithDots(dest, indent, "OportHashMask", pHft->OportSelect.HashRand.Mask);
+		PrintIntWithDots(dest, indent, "OportHashShift", pHft->OportSelect.HashRand.Shift);
+
+		PrintIntWithDots(dest, indent, "AdaptOport1Mask", pHft->OportSelectAdaptive.DSelect1.Mask);
+		PrintIntWithDots(dest, indent, "AdaptOport1Shift", pHft->OportSelectAdaptive.DSelect1.Shift);
+		PrintIntWithDots(dest, indent, "AdaptOport2Mask", pHft->OportSelectAdaptive.DSelect2.Mask);
+		PrintIntWithDots(dest, indent, "AdaptOport2Shift", pHft->OportSelectAdaptive.DSelect2.Shift);
+		PrintIntWithDots(dest, indent, "AdaptOportRandMask", pHft->OportSelectAdaptive.HashRand.Mask);
+		PrintIntWithDots(dest, indent, "AdaptOportRandShift", pHft->OportSelectAdaptive.HashRand.Shift);
+
+	} else {
+		if (pHft->AtTargetMask || pHft->AtTargetCompare)
+			PrintFunc(dest, "%*sAtTarget:  Mask 0x%x Compare 0x%x\n", indent+2, "",
+						pHft->AtTargetMask, pHft->AtTargetCompare);
+
+		PrintFunc(dest, "%*sFDBTop: %u  FDBEntrySize: 0x%x\n", indent+2, "",
+						pHft->FDBTop, pHft->FDBEntrySize); 
+
+ 		if (pHft->TableSelect.DSelect1.Mask ||
+			pHft->TableSelect.DSelect1.Shift)
+			PrintFunc(dest, "%*sSelect1:  Mask 0x%x Shift 0x%x\n", indent+2, "",
+ 						pHft->TableSelect.DSelect1.Mask,
+						pHft->TableSelect.DSelect1.Shift);
+
+		if (pHft->TableSelect.DSelect2.Mask ||
+			pHft->TableSelect.DSelect2.Shift)
+			PrintFunc(dest, "%*sSelect2:  Mask 0x%x Shift 0x%x\n", indent+2, "",
+						pHft->TableSelect.DSelect2.Mask,
+						pHft->TableSelect.DSelect2.Shift);
+
+		if (pHft->TableSelect.HashRand.Mask ||
+			pHft->TableSelect.HashRand.Shift)
+			PrintFunc(dest, "%*sSelectHash:  Mask 0x%"PRIx64" Shift 0x%x\n", indent+2, "",
+						pHft->TableSelect.HashRand.Mask,
+						pHft->TableSelect.HashRand.Shift);
+ 
+		if (pHft->TableSelectAdaptive.DSelect1.Mask ||
+			pHft->TableSelectAdaptive.DSelect1.Shift)
+			PrintFunc(dest, "%*sAdaptSelect1:  Mask 0x%x Shift 0x%x\n", indent+2, "",
+						pHft->TableSelectAdaptive.DSelect1.Mask,
+						pHft->TableSelectAdaptive.DSelect1.Shift);
+
+		if (pHft->TableSelectAdaptive.DSelect2.Mask ||
+			pHft->TableSelectAdaptive.DSelect2.Shift)
+			PrintFunc(dest, "%*sAdaptSelect2:  Mask 0x%x Shift 0x%x\n", indent+2, "",
+						pHft->TableSelectAdaptive.DSelect2.Mask,
+						pHft->TableSelectAdaptive.DSelect2.Shift);
+
+		if (pHft->TableSelectAdaptive.HashRand.Mask ||
+			pHft->TableSelectAdaptive.HashRand.Shift)
+			PrintFunc(dest, "%*sAdaptSelectRand:  Mask 0x%"PRIx64" Shift 0x%x\n", indent+2, "",
+						pHft->TableSelectAdaptive.HashRand.Mask,
+						pHft->TableSelectAdaptive.HashRand.Shift);
+
+		if (pHft->OportSelect.DSelect1.Mask ||
+			pHft->OportSelect.DSelect1.Shift)
+			PrintFunc(dest, "%*sOport1:  Mask 0x%x Shift 0x%x\n", indent+2, "",
+						pHft->OportSelect.DSelect1.Mask,
+						pHft->OportSelect.DSelect1.Shift);
+
+		if (pHft->OportSelect.DSelect2.Mask ||
+			pHft->OportSelect.DSelect2.Shift)
+			PrintFunc(dest, "%*sOport2:  Mask 0x%x Shift 0x%x\n", indent+2, "",
+						pHft->OportSelect.DSelect2.Mask,
+						pHft->OportSelect.DSelect2.Shift);
+
+		if (pHft->OportSelect.HashRand.Mask ||
+			pHft->OportSelect.HashRand.Shift)
+			PrintFunc(dest, "%*sOportHash:  Mask 0x%"PRIx64" Shift 0x%x\n", indent+2, "",
+						pHft->OportSelect.HashRand.Mask,
+						pHft->OportSelect.HashRand.Shift);
+ 
+		if (pHft->OportSelectAdaptive.DSelect1.Mask ||
+			pHft->OportSelectAdaptive.DSelect1.Shift)
+			PrintFunc(dest, "%*sAdaptOport1:  Mask 0x%x Shift 0x%x\n", indent+2, "",
+						pHft->OportSelectAdaptive.DSelect1.Mask,
+						pHft->OportSelectAdaptive.DSelect1.Shift);
+
+		if (pHft->OportSelectAdaptive.DSelect2.Mask ||
+			pHft->OportSelectAdaptive.DSelect2.Shift)
+			PrintFunc(dest, "%*sAdaptOport2:  Mask 0x%x Shift 0x%x\n", indent+2, "",
+						pHft->OportSelectAdaptive.DSelect2.Mask,
+						pHft->OportSelectAdaptive.DSelect2.Shift);
+
+		if (pHft->OportSelectAdaptive.HashRand.Mask ||
+			pHft->OportSelectAdaptive.HashRand.Shift)
+			PrintFunc(dest, "%*sAdaptOportRand:  Mask 0x%"PRIx64" Shift 0x%x\n", indent+2, "",
+						pHft->OportSelectAdaptive.HashRand.Mask,
+						pHft->OportSelectAdaptive.HashRand.Shift);
+	}
+}
+
+void PrintStlHierarchicalOverride(PrintDest_t *dest, int indent, const STL_HFT_OVERRIDE *pHft, uint16_t entries, uint8_t entrySize, int printLineByLine)
+{
+	int i, j, k;
+	char buf[64];
+	char tempBuf[64];
+	int numAddrs = MAX_HFT_ADDRS_PER_BLOCK;
+
+	if (entrySize) {
+		numAddrs = entrySize/8;
+	}
+
+	for (i=0; i<entries; i++) {
+		if (!pHft[i].s.Valid) continue;
+
+		if (printLineByLine) {
+			PrintIntWithDots(dest, indent, "Entry", pHft[i].Index);
+			PrintIntWithDots(dest, indent, "Mask SC", pHft[i].Mask.u.s.SC);
+			PrintIntWithDots(dest, indent, "Mask RC", pHft[i].Mask.u.s.RC);
+			PrintIntWithDots(dest, indent, "Mask DLID", pHft[i].Mask.DLID);
+			PrintIntWithDots(dest, indent, "Compare SC", pHft[i].Compare.u.s.SC);
+			PrintIntWithDots(dest, indent, "Compare RC", pHft[i].Compare.u.s.RC);
+			PrintIntWithDots(dest, indent, "Compare DLID", pHft[i].Compare.DLID);
+			PrintIntWithDots(dest, indent, "Mode", pHft[i].Mode);
+
+			for (j=0; j< numAddrs; ++j) {
+				snprintf(buf, sizeof(buf), "HftOverride[%04d].Oports", j);
+				snprintf(tempBuf, sizeof(tempBuf), "%d %d %d %d %d %d %d %d",
+						pHft[i].RouteData.Oports[j*8].s.PortNum,
+						pHft[i].RouteData.Oports[j*8+1].s.PortNum,
+						pHft[i].RouteData.Oports[j*8+2].s.PortNum,
+						pHft[i].RouteData.Oports[j*8+3].s.PortNum,
+						pHft[i].RouteData.Oports[j*8+4].s.PortNum,
+						pHft[i].RouteData.Oports[j*8+5].s.PortNum,
+						pHft[i].RouteData.Oports[j*8+6].s.PortNum,
+						pHft[i].RouteData.Oports[j*8+7].s.PortNum);
+				PrintStrWithDots(dest, indent, buf, tempBuf);
+			}
+		} else {
+			PrintFunc(dest, "%*sEntry %d", indent, "", pHft[i].Index);
+			PrintFunc(dest, "\n%*sMask SC: 0x%x RC: 0x%x DLID: 0x%x\n", indent+2, "",
+				pHft[i].Mask.u.s.SC, pHft[i].Mask.u.s.RC, pHft[i].Mask.DLID);
+			PrintFunc(dest, "%*sCompare SC: 0x%x RC: 0x%x DLID: 0x%x\n", indent+2, "",
+				pHft[i].Compare.u.s.SC, pHft[i].Compare.u.s.RC, pHft[i].Compare.DLID); 
+			PrintFunc(dest, "%*sMode: 0x%x\n", indent+2, "", pHft[i].Mode); 
+	
+			for (j=0; j< numAddrs; j++) {
+				PrintFunc(dest, "Oports: %3d", pHft[i].RouteData.Oports[j*8].s.PortNum);
+				for (k=1; k<8; k++)
+					PrintFunc(dest, " %3d", pHft[i].RouteData.Oports[j*8+k].s.PortNum);
+				PrintFunc(dest, "\n");
+			}
+		}
+	}
+}
+
+void PrintStlHierarchicalBcamOverride(PrintDest_t *dest, int indent, const STL_MATCH_DATA *pMask, const STL_HFT_BCAM_OVERRIDE *pHft, uint16_t entries, uint8_t entrySize, int printLineByLine)
+{
+	int i, j, k;
+	char buf[64];
+	char tempBuf[64];
+	int numAddrs = MAX_HFT_ADDRS_PER_BLOCK;
+
+	if (entrySize) {
+		numAddrs = entrySize/8;
+	}
+
+	for (i=0; i<entries; i++) {
+		if (!pHft[i].s.Valid) continue;
+
+		if (printLineByLine) {
+			PrintIntWithDots(dest, indent, "Entry", pHft[i].Index);
+			PrintIntWithDots(dest, indent, "Mask SC", pMask->u.s.SC);
+			PrintIntWithDots(dest, indent, "Mask RC", pMask->u.s.RC);
+			PrintIntWithDots(dest, indent, "Mask DLID", pMask->DLID);
+			PrintIntWithDots(dest, indent, "Mode", pHft[i].Mode);
+
+			for (j=0; j< numAddrs; ++j) {
+				snprintf(buf, sizeof(buf), "HftOverride[%04d].Oports", j);
+				snprintf(tempBuf, sizeof(tempBuf), "%d %d %d %d %d %d %d %d",
+						pHft[i].RouteData.Oports[j*8].s.PortNum,
+						pHft[i].RouteData.Oports[j*8+1].s.PortNum,
+						pHft[i].RouteData.Oports[j*8+2].s.PortNum,
+						pHft[i].RouteData.Oports[j*8+3].s.PortNum,
+						pHft[i].RouteData.Oports[j*8+4].s.PortNum,
+						pHft[i].RouteData.Oports[j*8+5].s.PortNum,
+						pHft[i].RouteData.Oports[j*8+6].s.PortNum,
+						pHft[i].RouteData.Oports[j*8+7].s.PortNum);
+				PrintStrWithDots(dest, indent, buf, tempBuf);
+			}
+		} else {
+			PrintFunc(dest, "%*sEntry %d", indent, "", pHft[i].Index);
+			PrintFunc(dest, "\n%*sMask SC: 0x%x RC: 0x%x DLID: 0x%x\n", indent+2, "",
+				pMask->u.s.SC, pMask->u.s.RC, pMask->DLID);
+			PrintFunc(dest, "%*sMode: 0x%x\n", indent+2, "", pHft[i].Mode); 
+	
+			for (j=0; j< numAddrs; j++) {
+				PrintFunc(dest, "Oports: %3d", pHft[i].RouteData.Oports[j*8].s.PortNum);
+				for (k=1; k<8; k++)
+					PrintFunc(dest, " %3d", pHft[i].RouteData.Oports[j*8+k].s.PortNum);
+				PrintFunc(dest, "\n");
+			}
+		}
+	}
+}
+
+void PrintStlHierarchicalFDB(PrintDest_t *dest, int indent, const STL_HFT_BLK *pHft, uint8 table, uint16_t blockNum, int printLineByLine)
+{
+	int i, j;
+	char buf[64];
+	char tempBuf[64];
+	int baseAddr;
+
+	baseAddr = blockNum * MAX_HFT_ADDRS_PER_BLOCK;
+
+	if (printLineByLine) {
+		for (i=0; i< MAX_HFT_ADDRS_PER_BLOCK; ++i) {
+			snprintf(buf, sizeof(buf), "HftRoutes[%d].HftEntry[%04d].Oports", table, baseAddr+i);
+			snprintf(tempBuf, sizeof(tempBuf), "%d %d %d %d %d %d %d %d",
+					pHft->Oports[i*8].AsReg8,
+					pHft->Oports[i*8+1].AsReg8,
+					pHft->Oports[i*8+2].AsReg8,
+					pHft->Oports[i*8+3].AsReg8,
+					pHft->Oports[i*8+4].AsReg8,
+					pHft->Oports[i*8+5].AsReg8,
+					pHft->Oports[i*8+6].AsReg8,
+					pHft->Oports[i*8+7].AsReg8);
+				PrintStrWithDots(dest, indent, buf, tempBuf);
+		}
+		
+	} else {
+		for (i=0; i< MAX_HFT_ADDRS_PER_BLOCK; i++) {
+			if ((blockNum > 0 || i > 0) && pHft->Oports[i*8].AsReg8 == 0x7f) {
+				// skip entry if no routes in row.
+				for (j=1; j<8; j++) {
+					if (pHft->Oports[i*8+j].AsReg8 != 0x7f)
+					break;
+				}
+				if (j == 8)
+					continue;
+			}
+
+			PrintFunc(dest, "%*sHftRoutes[%d].HftEntry[%04d]: Oports: ", indent, "", table, baseAddr+i);
+			for (j=0; j<8; j++) {
+				if (pHft->Oports[i*8+j].s.Xbit) {
+					if (pHft->Oports[i*8+j].s.PortNum != 0x7f) {
+						snprintf(buf, sizeof(buf), "X%d", pHft->Oports[i*8+j].s.PortNum);
+						PrintFunc(dest, " %3s", buf);
+					} else
+						PrintFunc(dest, " %3s", "X");
+
+				} else if (pHft->Oports[i*8+j].s.PortNum == 0x7f) {
+					PrintFunc(dest, " %3s", "-");
+				} else {
+					PrintFunc(dest, " %3d", pHft->Oports[i*8+j].AsReg8);
+				}
+			}
+
+			PrintFunc(dest, "\n");
+		}
+	}
+}
+
+void PrintStlHftControlSmp(PrintDest_t *dest, int indent, const STL_SMP *smp, int printHdr, int printLineByLine)
+{
+	STL_HIERARCHICAL_CONTROL *pHft = (STL_HIERARCHICAL_CONTROL *)stl_get_smp_data((STL_SMP *)smp);
+
+	BSWAP_STL_HIERARCHICAL_CONTROL(pHft);
+
+	if (printHdr) {
+		if (printLineByLine) {
+    		PrintStrWithDots(dest, indent, "HFT", "Control");
+		} else {
+			PrintFunc(dest, "%*s\n", indent, "HFT Control");
+		}
+	}
+
+	PrintStlHierarchicalControl(dest, indent+4, pHft, printLineByLine);
+}
+
+void PrintStlHftTableSelectSmp(PrintDest_t *dest, int indent, const STL_SMP *smp, int printHdr, int printLineByLine)
+{
+	STL_HIERARCHICAL_TABLE_SELECT *pHft = (STL_HIERARCHICAL_TABLE_SELECT *)stl_get_smp_data((STL_SMP *)smp);
+	int i;
+
+	uint8_t numEntries = smp->common.AttributeModifier >> 24;
+	uint16_t startEntry = smp->common.AttributeModifier & 0x3ff;
+
+	BSWAP_STL_HIERARCHICAL_TABLE_SELECT(pHft, numEntries);
+
+	if (printHdr) {
+		if (printLineByLine) {
+			PrintStrWithDots(dest, indent, "HFT", "Table Select");
+		} else {
+			PrintFunc(dest, "%*s %s\n", indent, "HFT", "Table Select");
+		}
+	}
+
+	for (i=0; i<numEntries; i++) {
+		PrintStlHierarchicalTableSelect(dest, indent+4, &pHft->HftSelect[i], startEntry+i, printLineByLine);
+	}
+}
+
+void PrintStlHftTableControlSmp(PrintDest_t *dest, int indent, const STL_SMP *smp, int printHdr, int printLineByLine)
+{
+	STL_HIERARCHICAL_TABLE_CONTROL *pHft = (STL_HIERARCHICAL_TABLE_CONTROL *)stl_get_smp_data((STL_SMP *)smp);
+	uint8_t tableNum = (smp->common.AttributeModifier >> 20) & 0xf;
+	char buf[80];
+	char buf2[30];
+
+	BSWAP_STL_HIERARCHICAL_TABLE_CONTROL(pHft);
+
+	if (printHdr) {
+		FormatStlPortMask(buf, pHft->SamePortsMask, MAX_STL_PORTS, 80);
+		if (printLineByLine) {
+			snprintf(buf2, sizeof(buf2), "HFT Table Control[%d]", tableNum);
+			PrintStrWithDots(dest, indent, buf2, buf);
+		} else {
+			PrintFunc(dest, "%*s HFT TableControl[%d], %s\n", indent, "",
+									tableNum, buf);
+		}
+	}
+
+	PrintStlHierarchicalTableControl(dest, indent+4, &pHft->HftTableControl, printLineByLine);
+}
+
+void PrintStlHftSmp(PrintDest_t *dest, int indent, const STL_SMP *smp, int printHdr, int printLineByLine)
+{
+	STL_HIERARCHICAL_FORWARDING_TABLE *pHft = (STL_HIERARCHICAL_FORWARDING_TABLE *)stl_get_smp_data((STL_SMP *)smp);
+	int b;
+
+	uint8_t numBlocks = smp->common.AttributeModifier >> 24;
+	uint8_t tableNum = (smp->common.AttributeModifier >> 20) & 0xf;
+	uint16_t blockNum = smp->common.AttributeModifier & 0x3ff;
+	char buf[80];
+
+	BSWAP_STL_HIERARCHICAL_FORWARDING_TABLE(pHft, numBlocks);
+
+	if (printHdr) {
+		FormatStlPortMask(buf, pHft->SamePortsMask, MAX_STL_PORTS, 80);
+	
+		if (printLineByLine) {
+			PrintStrWithDots(dest, indent, "HFT", buf);
+		} else {
+			PrintFunc(dest, "%*s %s\n", indent, "HFT", buf);
+		}
+	}
+
+	for (b=0; b<numBlocks; b++) 
+		PrintStlHierarchicalFDB(dest, indent+4, &pHft->HftBlock[b], tableNum, blockNum+b, printLineByLine);
+}
+
+void PrintStlHftOverrideSmp(PrintDest_t *dest, int indent, const STL_SMP *smp, int entrySize, int printHdr, int printLineByLine)
+{
+	STL_HIERARCHICAL_OVERRIDE *pHft = (STL_HIERARCHICAL_OVERRIDE *)stl_get_smp_data((STL_SMP *)smp);
+	uint8_t numEntries = smp->common.AttributeModifier >> 24;
+	char	buf[80];
+
+	BSWAP_STL_HIERARCHICAL_OVERRIDE(pHft, numEntries);
+
+	if (printHdr) {
+		FormatStlPortMask(buf, pHft->SamePortsMask, MAX_STL_PORTS, 80);
+
+		if (printLineByLine) {
+			PrintStrWithDots(dest, indent, "HFT Override", buf);
+		} else {
+			PrintFunc(dest, "%*s %s\n", indent, "HFT Override", buf);
+		}
+	}
+
+	PrintStlHierarchicalOverride(dest, indent+4, pHft->HftOverride, numEntries, entrySize, printLineByLine);
+}
+
 void PrintStlVLArbTable(PrintDest_t *dest, int indent, const STL_VLARB_TABLE *pVLArbTable, uint32 section, int printLineByLine)
 {
     int i, j;
@@ -1592,7 +2906,7 @@ void PrintStlVLArbTable(PrintDest_t *dest, int indent, const STL_VLARB_TABLE *pV
 
     	if (section < 3)
     	{
-    		PrintFunc(dest, "%*sIndx VL Weight\n", indent, "");
+    		PrintFunc(dest, "%*sIndex VL Weight\n", indent, "");
     		for (i = 0; i < VLARB_TABLE_LENGTH; ++i)
     		{
     			if (pVLArbTable->Elements[i].Weight == 0) continue;
@@ -1603,7 +2917,7 @@ void PrintStlVLArbTable(PrintDest_t *dest, int indent, const STL_VLARB_TABLE *pV
     	}
     	else
     	{
-    		PrintFunc(dest, "%*sVL | Preemptable VL's\n", indent, "");
+    		PrintFunc(dest, "%*sVL | Preemptible VL's\n", indent, "");
     		for (i = 0; i < STL_MAX_VLS; ++i)
     		{
     			if ( pVLArbTable->Matrix[i] == 0)
@@ -1651,6 +2965,116 @@ void PrintStlVLArbTableSmp(PrintDest_t *dest, int indent, const STL_SMP *smp, ui
     }
 }
 
+void PrintStlBwArbTable(PrintDest_t *dest, int indent, const STL_BW_ARB_TABLE *pBwArbTable, uint32 section, int printLineByLine)
+{
+    int i, j;
+    char buf[64];
+
+    if (printLineByLine) {
+
+        if (section == STL_BWARB_BW_GROUP)
+		{
+			PrintStrWithDots(dest, indent, "Table Type", "BW Groups");
+
+            for (i = 0; i < STL_MAX_BW_GROUPS; i++)
+			{
+				if ( pBwArbTable->BwGroup[i].VLMask == 0) break;
+
+        		PrintIntWithDots(dest, indent, "BwGroup", i);
+        		PrintIntWithDots(dest, indent, "BW", pBwArbTable->BwGroup[i].BwPercentage);
+        		PrintStrWithDots(dest, indent, "Priority", StlBwPriorityToText(pBwArbTable->BwGroup[i].Priority));
+        		PrintIntWithDots(dest, indent, "VLMask", pBwArbTable->BwGroup[i].VLMask);
+            }
+        }
+        else if (section == STL_BWARB_PREEMPT_MATRIX) {
+			PrintStrWithDots(dest, indent, "Table Type", "Preemption Matrix");
+            for (i=0; i<STL_MAX_VLS; i++)
+			{
+                snprintf(buf, sizeof(buf), "Matrix[%d]", i);
+                PrintIntWithDots(dest, indent, buf, pBwArbTable->Matrix[i]);
+            }
+        }
+    }
+    else {
+    	if (section == STL_BWARB_BW_GROUP)
+    	{
+			char vls[80];
+
+    		PrintFunc(dest, "%*sTable Type: BwGroups\n", indent, "");
+    		for (i = 0; i < STL_MAX_BW_GROUPS; ++i)
+    		{
+				if ( pBwArbTable->BwGroup[i].VLMask == 0) continue;
+
+				FormatStlVLMask(vls, pBwArbTable->BwGroup[i].VLMask, 80);
+    			PrintFunc(dest, "%*s%3d    BW:%3u%%, Priority: %s, %s\n",
+    				indent, "", i, pBwArbTable->BwGroup[i].BwPercentage,
+					StlBwPriorityToText (pBwArbTable->BwGroup[i].Priority), vls);
+    		}
+    	}
+    	else if (section == STL_BWARB_PREEMPT_MATRIX)
+    	{
+    		PrintFunc(dest, "%*sTable Type: Preemption Matrix\n", indent, "");
+    		for (i = 0; i < STL_MAX_VLS; ++i)
+    		{
+    			if ( pBwArbTable->Matrix[i] == 0)
+    				continue;
+
+    			PrintFunc(dest, "%*sVL%2u : ", indent, "", i);
+    			for (j = 0; j < STL_MAX_VLS; ++j)
+    				if ( pBwArbTable->Matrix[i] & 1<<j) PrintFunc(dest, "VL%2u ", j);
+    			PrintFunc(dest, "\n");
+    		}
+    	}
+    }
+}
+
+void PrintStlBwArbTableSmp(PrintDest_t *dest, int indent, const STL_SMP *smp, uint8_t nodeType, int printLineByLine)
+{
+	STL_BW_ARB *pBwArb = (STL_BW_ARB *)stl_get_smp_data((STL_SMP *)smp);
+	STL_BW_ARB_TABLE *pBwArbTab = &(pBwArb->ArbBlock);
+	int numPorts = (smp->common.AttributeModifier >> 24) & 0xff;
+	int section = (smp->common.AttributeModifier >> 16) & 0xff;
+	int internal = (smp->common.AttributeModifier >> 9) & 0x1;
+	int i;
+
+	BSWAP_STL_PORT_SELECTMASK(pBwArb->PortSelectMask);
+
+	if (internal) {
+    	BSWAP_STL_BW_ARB_TABLE(pBwArbTab, section);
+    	PrintFunc(dest, "%*sSwitch Internal:\n", indent, "");
+        PrintStlBwArbTable(dest, indent+4, pBwArbTab, section, printLineByLine);
+		numPorts--;
+    	pBwArbTab++;
+	}
+
+	for (i=0; i<=MAX_STL_PORTS; i++) {
+		if (numPorts == 0) break;
+
+		if (!StlIsPortInPortMask(pBwArb->PortSelectMask, i)) continue;
+
+		numPorts--;
+
+    	if (printLineByLine) {
+    	    BSWAP_STL_BW_ARB_TABLE(pBwArbTab, section);
+            if (nodeType == STL_NODE_SW) {
+	          PrintIntWithDots(dest, indent, "Port", i);
+              PrintStlBwArbTable(dest, indent+4, pBwArbTab, section, printLineByLine);
+            } else {
+    	      PrintStlBwArbTable(dest, indent, pBwArbTab, section, printLineByLine);
+            }
+    	}
+    	else {
+    		BSWAP_STL_BW_ARB_TABLE(pBwArbTab, section);
+    		if (nodeType == STL_NODE_SW) {
+		      PrintFunc(dest, "%*sPort: %d\n", indent, "", i);
+		      PrintStlBwArbTable(dest, indent+4, pBwArbTab, section, printLineByLine);
+         	} else {
+    		  PrintStlBwArbTable(dest, indent, pBwArbTab, section, printLineByLine);
+            }
+        }
+    	pBwArbTab++;
+    }
+}
 
 
 void PrintStlMCastSmp(PrintDest_t *dest, int indent, const STL_SMP *smp, uint8_t pos, uint32_t startBlk, uint8_t count, int printLineByLine)
@@ -1863,6 +3287,219 @@ void PrintStlCableInfoLowPage(PrintDest_t *dest, int indent, const uint8_t *cabl
 		}
 }
 
+void PrintStlCableInfoLowPageCmisFormat(PrintDest_t *dest, int indent, const uint8_t *data, uint8_t detail, int printLineByLine) 
+{	
+	// This function prints the CMIS format of the CableInfo Low Page
+    char tempBuf[128];
+	char tempBuf2[129];
+	char temperatureStr[129];
+	char voltageStr[129];
+	float temp, voltage;
+
+	// get connection type
+	StlCableInfoDecodeConnType(data[0], tempBuf2);
+
+	switch (detail) {
+	case CABLEINFO_DETAIL_ONELINE:
+	case CABLEINFO_DETAIL_SUMMARY:
+	case CABLEINFO_DETAIL_BRIEF:
+	case CABLEINFO_DETAIL_VERBOSE:
+		temp = ((data[14] << 8) | data[15]) / 256.0;
+        voltage = ((data[16] << 8) | data[17]) / 10000.0;
+        if (temp) {
+            snprintf(temperatureStr, sizeof(temperatureStr), "%.2f C", temp);
+        } else {
+            snprintf(temperatureStr, sizeof(temperatureStr), "not indicated");
+        }
+        if (voltage) {
+            snprintf(voltageStr, sizeof(voltageStr), "%.4f V", voltage);
+        } else {
+            snprintf(voltageStr, sizeof(voltageStr), "not indicated");
+        }
+        if (printLineByLine) {
+			StringCopy(tempBuf, tempBuf2, strlen(tempBuf2));
+			strncat(tempBuf2, ": Direct CableInfo", strlen(": Direct CableInfo") + 1);
+			PrintStrWithDots(dest, indent, tempBuf2, "");
+            PrintStrWithDots(dest, indent, "Temperature", temperatureStr);
+            PrintStrWithDots(dest, indent, "Supply Voltage", voltageStr);
+		} else {
+			memset(tempBuf, ' ', sizeof(tempBuf));
+			snprintf(tempBuf, sizeof(tempBuf), "%s: %s  %s", tempBuf2, temperatureStr, voltageStr);
+			PrintFunc(dest, "%*s%s\n", indent, "", tempBuf);
+		}
+		break;
+	case CABLEINFO_DETAIL_ALL:
+	default:
+        if (printLineByLine) {
+            StringCopy(tempBuf, tempBuf2, strlen(tempBuf2));
+            strncat(tempBuf2, ": Direct CableInfo", strlen(": Direct CableInfo") + 1);
+            PrintStrWithDots(dest, indent, tempBuf2, "");
+            // ---- Section: Management Characteristics (0–2)
+            // The upper nibble (bits 7-4) is major version and lower nibble (bits 3-0) is minor version
+            uint8_t majorVersion = (data[1] >> 4) & 0x0F;
+            uint8_t minorVersion = data[1] & 0x0F;
+            snprintf(tempBuf, sizeof(tempBuf), "%u.%u", majorVersion, minorVersion);
+            PrintStrWithDots(dest, indent, "CMIS revision number", tempBuf);
+            // Bits 3-2 of byte 2 is the maximum cupported clock speed
+            uint8_t maxClockSpeed = (data[2] >> 2) & 0x03;
+            if (maxClockSpeed == 0) {
+                snprintf(tempBuf, sizeof(tempBuf), "400 KHz");
+            } else if (maxClockSpeed == 1) {
+                snprintf(tempBuf, sizeof(tempBuf), "1 MHz");
+            } else {
+                snprintf(tempBuf, sizeof(tempBuf), "Not Indicated");
+            }
+            PrintStrWithDots(dest, indent, "Maximum supported clock speed", tempBuf);
+
+            // ---- Global Status (3)
+            CmisDecodeModuleState((data[3] >> 1) & 0x7F, tempBuf);
+            PrintStrWithDots(dest, indent, "Module State", tempBuf);
+            snprintf(tempBuf, sizeof(tempBuf), "%s", (data[3] & 0x01) ? "Yes" : "No");
+            PrintStrWithDots(dest, indent, "Interrupt asserted", tempBuf);
+
+            // 9th byte of the data contains following one bit flags
+            snprintf(tempBuf, sizeof(tempBuf), "%s", (data[9] & (0x01 << 7)) ? "Yes" : "No");
+            PrintStrWithDots(dest, indent, "Low supply voltage warning", tempBuf);
+            snprintf(tempBuf, sizeof(tempBuf), "%s", (data[9] & (0x01 << 6)) ? "Yes" : "No");
+            PrintStrWithDots(dest, indent, "High supply voltage warning", tempBuf);
+            snprintf(tempBuf, sizeof(tempBuf), "%s", (data[9] & (0x01 << 5)) ? "Yes" : "No");
+            PrintStrWithDots(dest, indent, "Low supply voltage alarm", tempBuf);
+            snprintf(tempBuf, sizeof(tempBuf), "%s", (data[9] & (0x01 << 4)) ? "Yes" : "No");
+            PrintStrWithDots(dest, indent, "High supply voltage alarm", tempBuf);
+            snprintf(tempBuf, sizeof(tempBuf), "%s", (data[9] & (0x01 << 3)) ? "Yes" : "No");
+            PrintStrWithDots(dest, indent, "Low temperature warning", tempBuf);
+            snprintf(tempBuf, sizeof(tempBuf), "%s", (data[9] & (0x01 << 2)) ? "Yes" : "No");
+            PrintStrWithDots(dest, indent, "High temperature warning", tempBuf);
+            snprintf(tempBuf, sizeof(tempBuf), "%s", (data[9] & (0x01 << 1)) ? "Yes" : "No");
+            PrintStrWithDots(dest, indent, "Low temperature alarm", tempBuf);
+            snprintf(tempBuf, sizeof(tempBuf), "%s", (data[9] & (0x01 << 0)) ? "Yes" : "No");
+            PrintStrWithDots(dest, indent, "High temperature alarm", tempBuf);
+
+            // ---- Module-Level Monitors (14–25)
+            temp = ((data[14] << 8) | data[15]) / 256.0;
+            voltage = ((data[16] << 8) | data[17]) / 10000.0;
+            if (temp) {
+                snprintf(tempBuf, sizeof(tempBuf), "%.2f C", temp);
+            } else {
+                snprintf(tempBuf, sizeof(tempBuf), "not indicated");
+            }
+            PrintStrWithDots(dest, indent, "Temperature", tempBuf);
+            if (voltage) {
+                snprintf(tempBuf, sizeof(tempBuf), "%.4f V", voltage);
+            } else {
+                snprintf(tempBuf, sizeof(tempBuf), "not indicated");
+            }
+            PrintStrWithDots(dest, indent, "Supply Voltage", tempBuf);
+
+            // ---- Module-Level Controls (26–30)
+            snprintf(tempBuf, sizeof(tempBuf), "%s", (data[26] & (0x01 << 3)) ? "Yes" : "No");
+            PrintStrWithDots(dest, indent, "Software reset", tempBuf);
+
+            // ---- Module-Level Masks (31–36)
+            // ---- CDB Command Status (37–38)
+            // ---- Active FW Version (39–40)
+            if (data[39] == 0xFF && data[40] == 0xFF) {
+                snprintf(tempBuf, sizeof(tempBuf), "Invalid firmware loaded");
+            } else if (data[39] == 0 && data[40] == 0) {
+                snprintf(tempBuf, sizeof(tempBuf), "Not firmware loaded");
+            } else {
+                snprintf(tempBuf, sizeof(tempBuf), "Major rev. %u, minor Rev. %u", data[39], data[40]);
+            }
+            PrintStrWithDots(dest, indent, "Active Firmware Version", tempBuf);
+
+            // ---- Fault Info (41)
+            CmisDecodeModuleFault((data[41] & 0x7F), tempBuf);
+            PrintStrWithDots(dest, indent, "Module Fault", tempBuf);
+
+            // ---- Reserved (42–63)
+            // ---- Custom (64–84)
+            // ---- Supported Applications (86–117)
+            // ---- Password Facilities (118–125)
+            // ---- Page Mapping (126–127)
+        } else {
+            // Compact / inline format printed with PrintFunc instead of PrintStrWithDots
+            PrintFunc(dest, "%*s%s Interpreted CableInfo:\n", indent, "", tempBuf2);
+
+            // ---- Section: Management Characteristics (0–2)
+            // The upper nibble (bits 7-4) is major version and lower nibble (bits 3-0) is minor version
+            uint8_t majorVersion = (data[1] >> 4) & 0x0F;
+            uint8_t minorVersion = data[1] & 0x0F;
+            snprintf(tempBuf, sizeof(tempBuf), "%d.%d", majorVersion, minorVersion);
+            PrintFunc(dest, "%*sCMIS revision number: %s\n", indent + 4, "", tempBuf);
+            // Bits 3-2 of byte 2 is the maximum cupported clock speed
+            uint8_t maxClockSpeed = (data[2] >> 2) & 0x03;
+            if (maxClockSpeed == 0) {
+                snprintf(tempBuf, sizeof(tempBuf), "400 KHz");
+            } else if (maxClockSpeed == 1) {
+                snprintf(tempBuf, sizeof(tempBuf), "1 MHz");
+            } else {
+                snprintf(tempBuf, sizeof(tempBuf), "Not Indicated");
+            }
+            PrintFunc(dest, "%*sMaximum supported clock speed: %s\n", indent + 4, "", tempBuf);
+
+            // ---- Global Status (3)
+            CmisDecodeModuleState((data[3] >> 1) & 0x7F, tempBuf);
+            PrintFunc(dest, "%*sModule State: %s\n", indent + 4, "", tempBuf);
+            snprintf(tempBuf, sizeof(tempBuf), "%s", (data[3] & 0x01) ? "Yes" : "No");
+            PrintFunc(dest, "%*sInterrupt asserted: %s\n", indent + 4, "", tempBuf);
+
+            // 9th byte of the data contains following one bit flags
+            snprintf(tempBuf, sizeof(tempBuf), "%s", (data[9] & (0x01 << 7)) ? "Yes" : "No");
+            PrintFunc(dest, "%*sLow supply voltage warning: %s\n", indent + 4, "", tempBuf);
+            snprintf(tempBuf, sizeof(tempBuf), "%s", (data[9] & (0x01 << 6)) ? "Yes" : "No");
+            PrintFunc(dest, "%*sHigh supply voltage warning: %s\n", indent + 4, "", tempBuf);
+            snprintf(tempBuf, sizeof(tempBuf), "%s", (data[9] & (0x01 << 5)) ? "Yes" : "No");
+            PrintFunc(dest, "%*sLow supply voltage alarm: %s\n", indent + 4, "", tempBuf);
+            snprintf(tempBuf, sizeof(tempBuf), "%s", (data[9] & (0x01 << 4)) ? "Yes" : "No");
+            PrintFunc(dest, "%*sHigh supply voltage alarm: %s\n", indent + 4, "", tempBuf);
+            snprintf(tempBuf, sizeof(tempBuf), "%s", (data[9] & (0x01 << 3)) ? "Yes" : "No");
+            PrintFunc(dest, "%*sLow temperature warning: %s\n", indent + 4, "", tempBuf);
+            snprintf(tempBuf, sizeof(tempBuf), "%s", (data[9] & (0x01 << 2)) ? "Yes" : "No");
+            PrintFunc(dest, "%*sHigh temperature warning: %s\n", indent + 4, "", tempBuf);
+            snprintf(tempBuf, sizeof(tempBuf), "%s", (data[9] & (0x01 << 1)) ? "Yes" : "No");
+            PrintFunc(dest, "%*sLow temperature alarm: %s\n", indent + 4, "", tempBuf);
+            snprintf(tempBuf, sizeof(tempBuf), "%s", (data[9] & (0x01 << 0)) ? "Yes" : "No");
+            PrintFunc(dest, "%*sHigh temperature alarm: %s\n", indent + 4, "", tempBuf);
+
+            // ---- Module-Level Monitors (14–25)			
+            temp = ((data[14] << 8) | data[15]) / 256.0;
+            voltage = ((data[16] << 8) | data[17]) / 10000.0;
+            snprintf(tempBuf, sizeof(tempBuf), "%.2f C", temp);
+            PrintFunc(dest, "%*sTemperature: %s\n", indent + 4, "", tempBuf);
+            snprintf(tempBuf, sizeof(tempBuf), "%.4f V", voltage);
+            PrintFunc(dest, "%*sSupply Voltage: %s\n", indent + 4, "", tempBuf);
+
+            // ---- Module-Level Controls (26–30)
+            snprintf(tempBuf, sizeof(tempBuf), "%s", (data[26] & (0x01 << 3)) ? "Yes" : "No");
+            PrintFunc(dest, "%*sSoftware reset: %s\n", indent + 4, "", tempBuf);
+
+            // ---- Module-Level Masks (31–36)
+            // ---- CDB Command Status (37–38)
+            // ---- Active FW Version (39–40)
+            if (data[39] == 0xFF && data[40] == 0xFF) {
+                snprintf(tempBuf, sizeof(tempBuf), "Invalid firmware loaded");
+            } else if (data[39] == 0 && data[40] == 0) {
+                snprintf(tempBuf, sizeof(tempBuf), "Not firmware loaded");
+            } else {
+                snprintf(tempBuf, sizeof(tempBuf), "Major rev. %u, minor Rev. %u", data[39], data[40]);
+            }
+            PrintFunc(dest, "%*sActive Firmware Version: %s\n", indent + 4, "", tempBuf);
+
+            // ---- Fault Info (41)
+            CmisDecodeModuleFault((data[41] & 0x7F), tempBuf);
+            PrintFunc(dest, "%*sModule Fault: %s\n", indent + 4, "", tempBuf);
+
+            // ---- Reserved (42–63)
+            // ---- Custom (64–84)
+            // ---- Supported Applications (86–117)
+            // ---- Password Facilities (118–125)
+            // ---- Page Mapping (126–127)
+        }
+    break;
+	}
+	return;
+}
+
 #define MAX_CABLE_LENGTH_STR_LEN 8		// ~2-3 digits (poss. decimal pt) plus 'm'
 
 void PrintStlCableInfoHighPage(PrintDest_t *dest, int indent, const uint8_t *cableInfoData, uint8_t portType, uint8_t detail, int printLineByLine)
@@ -1917,7 +3554,7 @@ void PrintStlCableInfoHighPage(PrintDest_t *dest, int indent, const uint8_t *cab
 			break;
 		}
 		else {
-			// Build ONELINE output on one line (68 chars)
+			// Build ONELINE output on one line (width per STL_CIB_LINE1_FIELDx, see stl_helper.h)
 			memset(tempBuf, ' ', sizeof(tempBuf));
 			i = 0;
 			strcpy(&tempBuf[i], "      ");
@@ -1950,7 +3587,7 @@ void PrintStlCableInfoHighPage(PrintDest_t *dest, int indent, const uint8_t *cab
 			if (detail == CABLEINFO_DETAIL_ONELINE)
 				break;
 
-			// Build line 2 of SUMMARY output on one line (68 chars)
+			// Build line 2 of SUMMARY output on one line (width per STL_CIB_LINE2_FIELDx, see stl_helper.h)
 			memset(tempBuf, ' ', sizeof(tempBuf));
 			i = STL_CIB_LINE2_FIELD1;
 			strcpy(&tempBuf[i], StlCableInfoPowerClassToText(cableInfo->ext_ident.s.pwr_class_low, cableInfo->ext_ident.s.pwr_class_high));
@@ -1967,7 +3604,7 @@ void PrintStlCableInfoHighPage(PrintDest_t *dest, int indent, const uint8_t *cab
 			StlCableInfoDateCodeToText(cableInfo->date_code, &tempBuf[i]);
 			PrintFunc(dest, "%*s%s\n", indent, "", tempBuf);
 
-			// Build line 3 of SUMMARY output on one line (68 chars)
+			// Build line 3 of SUMMARY output on one line (width per STL_CIB_LINE3_FIELDx, see stl_helper.h)
 			memset(tempBuf, ' ', sizeof(tempBuf));
 			i = STL_CIB_LINE3_FIELD1;
 			sprintf(&tempBuf[i], "OUI 0x%02X%02X%02X", cableInfo->vendor_oui[0], cableInfo->vendor_oui[1], cableInfo->vendor_oui[2]);
@@ -2069,8 +3706,7 @@ void PrintStlCableInfoHighPage0DD(PrintDest_t *dest, int indent, const uint8_t *
 	case CABLEINFO_DETAIL_VERBOSE:
 		if (printLineByLine) {
 			// Build ONELINE output line-by-line
-			strncpy(tempBuf, cableTypeInfo.cableTypeShortDesc, strlen(cableTypeInfo.cableTypeShortDesc));
-			PrintStrWithDots(dest, indent, "CableType", tempBuf);
+			PrintStrWithDots(dest, indent, "CableType", cableTypeInfo.cableTypeShortDesc);
 			StlCableInfoDDCableLengthToText(cableInfo->cableLengthEnc, cableLenValid, sizeof(tempBuf), tempBuf);
 			PrintStrWithDots(dest, indent, "CableLength", tempBuf);
 			memcpy(tempBuf, cableInfo->vendor_name, sizeof(cableInfo->vendor_name));
@@ -2100,7 +3736,7 @@ void PrintStlCableInfoHighPage0DD(PrintDest_t *dest, int indent, const uint8_t *
 			break;
 		}
 		else {
-			// Build ONELINE output on one line (68 chars)
+			// Build ONELINE output on one line (width per STL_CIB_LINE1_FIELDx, see stl_helper.h)
 			memset(tempBuf, ' ', sizeof(tempBuf));
 			i = 0;
 			strcpy(&tempBuf[i], "      ");
@@ -2108,8 +3744,8 @@ void PrintStlCableInfoHighPage0DD(PrintDest_t *dest, int indent, const uint8_t *
 			strncpy(&tempBuf[i], cableTypeInfo.cableTypeShortDesc, strlen(cableTypeInfo.cableTypeShortDesc));
 			tempBuf[i + strlen(cableTypeInfo.cableTypeShortDesc)] = ',';
 			tempBuf[i + 1 + strlen(cableTypeInfo.cableTypeShortDesc)] = ' ';
-			i = STL_CIB_LINE1_FIELD2; 
-			StlCableInfoDDCableLengthToText(cableInfo->cableLengthEnc, cableLenValid, sizeof(tempBuf), tempBuf);
+			i = STL_CIB_LINE1_FIELD2;
+			StlCableInfoDDCableLengthToText(cableInfo->cableLengthEnc, cableLenValid, sizeof(tempBuf) - i, &tempBuf[i]);
 			tempBuf[i + strlen(&tempBuf[i])] = ' ';
 			i = STL_CIB_LINE1_FIELD3;
 			memcpy(tempStr, cableInfo->vendor_name, sizeof(cableInfo->vendor_name));
@@ -2133,7 +3769,7 @@ void PrintStlCableInfoHighPage0DD(PrintDest_t *dest, int indent, const uint8_t *
 			if (detail == CABLEINFO_DETAIL_ONELINE)
 				break;
 
-			// Build line 2 of SUMMARY output on one line (68 chars)
+			// Build line 2 of SUMMARY output on one line (width per STL_CIB_LINE2_FIELDx, see stl_helper.h)
 			memset(tempBuf, ' ', sizeof(tempBuf));
 			i = STL_CIB_LINE2_FIELD1;
 			snprintf(&tempBuf[i], 20, "%.2f W max", (float)cableInfo->powerMax / 4.0);
@@ -2150,7 +3786,7 @@ void PrintStlCableInfoHighPage0DD(PrintDest_t *dest, int indent, const uint8_t *
 			StlCableInfoDateCodeToText(cableInfo->date_code, &tempBuf[i]);
 			PrintFunc(dest, "%*s%s\n", indent, "", tempBuf);
 
-			// Build line 3 of SUMMARY output on one line (68 chars)
+			// Build line 3 of SUMMARY output on one line (width per STL_CIB_LINE3_FIELDx, see stl_helper.h)
 			memset(tempBuf, ' ', sizeof(tempBuf));
 			i = STL_CIB_LINE3_FIELD1;
 			sprintf(&tempBuf[i], "OUI 0x%02X%02X%02X", cableInfo->vendor_oui[0], cableInfo->vendor_oui[1], cableInfo->vendor_oui[2]);
@@ -2262,9 +3898,14 @@ void PrintStlCableInfoDump(PrintDest_t *dest, int indent, const uint8_t *cableIn
 void PrintStlCableInfo(PrintDest_t *dest, int indent, const uint8_t *cableInfoData, uint16_t addr, uint8_t len, uint8_t portType, uint8_t detail, int printLineByLine, boolean hexOnly)
 {
 	boolean qsfp_dd;
+	boolean cmis;
+	boolean paged; 
 
-	if (cableInfoData)
+	if (cableInfoData) {
 		qsfp_dd = (cableInfoData[0] == STL_CIB_STD_QSFP_DD);
+		cmis = (cableInfoData[0] == STL_CIB_STD_CMIS);
+		paged = (cableInfoData[2] >> 7) & 0x01; // Check if paged format
+	}
 	else {
 		fprintf(stderr, "PrintStlCableInfo: cableInfoData pointer is invalid\n");
 		return;
@@ -2277,7 +3918,11 @@ void PrintStlCableInfo(PrintDest_t *dest, int indent, const uint8_t *cableInfoDa
 		if (detail >= CABLEINFO_DETAIL_ALL) {
 			PrintStlCableInfoDump(dest, indent, cableInfoData, addr, len, printLineByLine);
 		}
-		PrintStlCableInfoLowPage(dest, indent, cableInfoData, detail, printLineByLine);
+		if (cmis) { 
+			PrintStlCableInfoLowPageCmisFormat(dest, indent, cableInfoData, detail, printLineByLine);
+		} else {
+			PrintStlCableInfoLowPage(dest, indent, cableInfoData, detail, printLineByLine);
+		}
 	}
 	else if (addr==STL_CIB_STD_HIGH_PAGE_ADDR && len==STL_CIB_STD_LEN){
 		if (detail >= CABLEINFO_DETAIL_ALL) {
@@ -2285,6 +3930,9 @@ void PrintStlCableInfo(PrintDest_t *dest, int indent, const uint8_t *cableInfoDa
 		}
 		if (qsfp_dd)
 			PrintStlCableInfoHighPage0DD(dest, indent, cableInfoData, portType, detail, printLineByLine);	
+		else if (cmis) {
+			PrintStlCableInfoHighPage0DD(dest, indent, cableInfoData, portType, detail, printLineByLine);	
+		}
 		else
 			PrintStlCableInfoHighPage(dest, indent, cableInfoData, portType, detail, printLineByLine);	
 	}
@@ -2323,7 +3971,7 @@ void PrintStlPortGroupFDB(PrintDest_t *dest, int indent, const STL_PORT_GROUP_FO
     if (printLineByLine) {
     	for (i=0; i<NUM_PGFT_ELEMENTS_BLOCK; ++i) {
     		// LID is index into overall FDB table
-    		// 255 is invalid port, indicates an unsed table entry
+    		// 255 is invalid port, indicates an unused table entry
     		if (pPortGroupFDB->PgftBlock[i] != 255) {
                 PrintIntWithDots(dest, indent, "LID", baselid +i);
                 snprintf(tempBuf, sizeof(tempBuf), "PgftBlock[%i].Port", i);
@@ -2334,7 +3982,7 @@ void PrintStlPortGroupFDB(PrintDest_t *dest, int indent, const STL_PORT_GROUP_FO
     else {
     	for (i=0; i<NUM_PGFT_ELEMENTS_BLOCK; ++i) {
     		// LID is index into overall FDB table
-    		// 255 is invalid port, indicates an unsed table entry
+    		// 255 is invalid port, indicates an unused table entry
     		if (pPortGroupFDB->PgftBlock[i] != 255)
     			PrintFunc(dest, "%*s  LID 0x%08x -> PortGroup %3u\n",
     				indent, "", baselid + i,

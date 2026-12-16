@@ -1,6 +1,7 @@
 # BEGIN_ICS_COPYRIGHT8 ****************************************
 # 
 # Copyright (c) 2015, Intel Corporation
+# Copyright (c) 2021-2026, Cornelis Networks
 # 
 # Redistribution and use in source and binary forms, with or without
 # modification, are permitted provided that the following conditions are met:
@@ -10,7 +11,7 @@
 #     * Redistributions in binary form must reproduce the above copyright
 #       notice, this list of conditions and the following disclaimer in the
 #       documentation and/or other materials provided with the distribution.
-#     * Neither the name of Intel Corporation nor the names of its contributors
+#     * Neither the name of Cornelis Networks nor the names of its contributors
 #       may be used to endorse or promote products derived from this software
 #       without specific prior written permission.
 # 
@@ -31,7 +32,7 @@
 - if DestroyCQ fails, the Global handle should not be cleared.  See how
   deregister_mr handles the FBUSY (or any error) return.
 - review other failure paths.
-- modify_mr failure paths inconcistent.  Some destroy the original MR, some
+- modify_mr failure paths inconsistent.  Some destroy the original MR, some
   leave it untouched.  Need a consistent way for caller to know.
   Should NewMr returned be the original if it still exists or NULL if
   original was destroyed?
@@ -96,7 +97,7 @@
 - declare ATOMIC_UINT as atomic_t in linux kernel
 - look at removing thundering heard in Public/ithreadpool.c, could use
 	a counting semaphore instead and each release could add 1 free to
-	the semaphore.  Would need to review counting semaphores truely work
+	the semaphore.  Would need to review counting semaphores truly work
 	on all platforms as this would be the 1st true use of them.
 - RMPP and SA query timeouts should be based on:
 	ClassPortInfo.RespTimeValue + 2*PortInfo.SubnetTimeout

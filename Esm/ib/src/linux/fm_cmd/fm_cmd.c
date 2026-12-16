@@ -1,6 +1,7 @@
 /* BEGIN_ICS_COPYRIGHT5 ****************************************
 
 Copyright (c) 2015-2020, Intel Corporation
+Copyright (c) 2021-2026, Cornelis Networks
 
 Redistribution and use in source and binary forms, with or without
 modification, are permitted provided that the following conditions are met:
@@ -10,7 +11,7 @@ modification, are permitted provided that the following conditions are met:
     * Redistributions in binary form must reproduce the above copyright
       notice, this list of conditions and the following disclaimer in the
       documentation and/or other materials provided with the distribution.
-    * Neither the name of Intel Corporation nor the names of its contributors
+    * Neither the name of Cornelis Networks nor the names of its contributors
       may be used to endorse or promote products derived from this software
       without specific prior written permission.
 
@@ -1018,13 +1019,14 @@ int sm_skip_attr_write(p_fm_config_conx_hdlt hdl, fm_mgr_type_t mgr, int argc, c
 		printf("   SM_SKIP_WRITE_SWITCHLTV       0x00000010  (Includes Switch LTV)\n");
 		printf("   SM_SKIP_WRITE_VLARB           0x00000020  (Includes VLArb Tables/Preempt Tables)\n");
 		printf("   SM_SKIP_WRITE_MAPS            0x00000040  (Includes SL::SC, SC::SL, SC::VL)\n");
-		printf("   SM_SKIP_WRITE_LFT             0x00000080  (Includes LFT and MFT)\n");
+		printf("   SM_SKIP_WRITE_LFT             0x00000080  (Includes LFT, HFT, MFT)\n");
 		printf("   SM_SKIP_WRITE_AR              0x00000100  (Includes PG table, PG FDB)\n");
 		printf("   SM_SKIP_WRITE_PKEY            0x00000200\n");
 		printf("   SM_SKIP_WRITE_CONG            0x00000400  (Includes HFI / Switch congestion)\n");
 		printf("   SM_SKIP_WRITE_BFRCTRL         0x00000800\n");
 		printf("   SM_SKIP_WRITE_NOTICE          0x00001000\n");
 		printf("   SM_SKIP_WRITE_PORTSTATEINFO   0x00002000  (Includes PortStateInfo sets for cascade activation)\n");
+		printf("   SM_SKIP_WRITE_CONG_EXCHNG     0x00004000  (Includes congestion exchange)\n");
 		return  0;
 	}
 
@@ -1053,7 +1055,7 @@ int main(int argc, char *argv[]) {
 	char 					*command;
 	int						i;
 
-	/* Get options at the command line (overide default values) */
+	/* Get options at the command line (override default values) */
     StringCopy(Opts, "+i:d:h-", sizeof(Opts));
 
     while ((arg = getopt(argc, argv, Opts)) != EOF) {

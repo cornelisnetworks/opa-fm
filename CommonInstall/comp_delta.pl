@@ -12,7 +12,7 @@
 #     * Redistributions in binary form must reproduce the above copyright
 #       notice, this list of conditions and the following disclaimer in the
 #       documentation and/or other materials provided with the distribution.
-#     * Neither the name of Intel Corporation nor the names of its contributors
+#     * Neither the name of Cornelis Networks nor the names of its contributors
 #       may be used to endorse or promote products derived from this software
 #       without specific prior written permission.
 #
@@ -80,8 +80,9 @@ my @delta_kernel_srpms_sles15_sp1 = ( 'ifs-kernel-updates-kmp-default' );
 my @delta_kernel_srpms_sles15_sp2 = ( 'ifs-kernel-updates-kmp-default' );
 my @delta_kernel_srpms_sles15_sp3 = ( 'ifs-kernel-updates-kmp-default' );
 my @delta_kernel_srpms_sles15_sp4 = ( 'ifs-kernel-updates-kmp-default' );
-my @delta_kernel_srpms_sles15_sp5 = ( 'ifs-kernel-updates-kmp-default' );
-my @delta_kernel_srpms_sles15_sp6 = ( 'ifs-kernel-updates-kmp-default' );
+my @delta_kernel_srpms_sles15_sp7 = ( 'opxs-kernel-updates-kmp-default' );
+my @delta_kernel_srpms_sles16 = ( 'opxs-kernel-updates-kmp-default' );
+my @delta_kernel_srpms_sles16_sp1 = ( 'opxs-kernel-updates-kmp-default' );
 my @delta_kernel_srpms_rhel73 = ( 'kmod-ifs-kernel-updates' );
 my @delta_kernel_srpms_rhel74 = ( 'kmod-ifs-kernel-updates' );
 my @delta_kernel_srpms_rhel75 = ( 'kmod-ifs-kernel-updates' );
@@ -95,15 +96,20 @@ my @delta_kernel_srpms_rhel83 = ( 'kmod-ifs-kernel-updates' );
 my @delta_kernel_srpms_rhel84 = ( 'kmod-ifs-kernel-updates' );
 my @delta_kernel_srpms_rhel85 = ( 'kmod-ifs-kernel-updates' );
 my @delta_kernel_srpms_rhel86 = ( 'kmod-ifs-kernel-updates' );
-my @delta_kernel_srpms_rhel87 = ( 'kmod-ifs-kernel-updates' );
-my @delta_kernel_srpms_rhel88 = ( 'kmod-ifs-kernel-updates' );
-my @delta_kernel_srpms_rhel89 = ( 'kmod-ifs-kernel-updates' );
 my @delta_kernel_srpms_rhel810 = ( 'kmod-ifs-kernel-updates' );
 my @delta_kernel_srpms_rhel9 = ( 'kmod-ifs-kernel-updates' );
-my @delta_kernel_srpms_rhel91 = ( 'kmod-ifs-kernel-updates' );
 my @delta_kernel_srpms_rhel92 = ( 'kmod-ifs-kernel-updates' );
 my @delta_kernel_srpms_rhel93 = ( 'kmod-ifs-kernel-updates' );
-my @delta_kernel_srpms_rhel94 = ( 'kmod-ifs-kernel-updates' );
+my @delta_kernel_srpms_rhel94 = ( 'kmod-opxs-kernel-updates' );
+my @delta_kernel_srpms_rhel95 = ( 'kmod-opxs-kernel-updates' );
+my @delta_kernel_srpms_rhel96 = ( 'kmod-opxs-kernel-updates' );
+my @delta_kernel_srpms_rhel97 = ( 'kmod-opxs-kernel-updates' );
+my @delta_kernel_srpms_rhel98 = ( 'kmod-opxs-kernel-updates' );
+my @delta_kernel_srpms_rhel99 = ( 'kmod-opxs-kernel-updates' );
+my @delta_kernel_srpms_rhel10 = ( 'kmod-opxs-kernel-updates' );
+my @delta_kernel_srpms_rhel101 = ( 'kmod-opxs-kernel-updates' );
+my @delta_kernel_srpms_rhel102 = ( 'kmod-opxs-kernel-updates' );
+my @delta_kernel_srpms_rhel103 = ( 'kmod-opxs-kernel-updates' );
 my @delta_kernel_srpms = ( );
 
 # This provides information for all kernel srpms
@@ -117,13 +123,13 @@ my @delta_kernel_srpms = ( );
 #	PartOf => Components which the rpms built from this srpm are part of
 my %delta_srpm_info = (
 		# only used in sles12sp2
-	"ifs-kernel-updates-kmp-default" =>        { Available => "",
-					Builds => "ifs-kernel-updates-kmp-default ifs-kernel-updates-devel",
+	"opxs-kernel-updates-kmp-default" =>        { Available => "",
+					Builds => "opxs-kernel-updates-kmp-default opxs-kernel-updates-devel",
 					PartOf => " opa_stack opa_stack_dev",
 					},
 		# only used in rhel72 and rhel73
-	"kmod-ifs-kernel-updates" =>    { Available => "",
-					Builds => "kmod-ifs-kernel-updates ifs-kernel-updates-devel",
+	"kmod-opxs-kernel-updates" =>    { Available => "",
+					Builds => "kmod-opxs-kernel-updates opxs-kernel-updates-devel",
 					PartOf => " opa_stack opa_stack_dev",
 					},
 		# only use for HFI2. right now only in rhel74
@@ -188,11 +194,14 @@ sub init_delta_info($)
 		&& "$CUR_VENDOR_VER" eq 'ES154') {
 		@delta_kernel_srpms = ( @delta_kernel_srpms_sles15_sp4 );
 	} elsif ("$CUR_DISTRO_VENDOR" eq 'SuSE'
-		&& "$CUR_VENDOR_VER" eq 'ES155') {
-		@delta_kernel_srpms = ( @delta_kernel_srpms_sles15_sp5 );
+		&& "$CUR_VENDOR_VER" eq 'ES157') {
+		@delta_kernel_srpms = ( @delta_kernel_srpms_sles15_sp7 );
 	} elsif ("$CUR_DISTRO_VENDOR" eq 'SuSE'
-		&& "$CUR_VENDOR_VER" eq 'ES156') {
-		@delta_kernel_srpms = ( @delta_kernel_srpms_sles15_sp6 );
+		&& "$CUR_VENDOR_VER" eq 'ES16') {
+		@delta_kernel_srpms = ( @delta_kernel_srpms_sles16 );
+	} elsif ("$CUR_DISTRO_VENDOR" eq 'SuSE'
+		&& "$CUR_VENDOR_VER" eq 'ES161') {
+		@delta_kernel_srpms = ( @delta_kernel_srpms_sles16_sp1 );
 	} elsif ( "$CUR_VENDOR_VER" eq "ES74" ) {
 		if ($HFI2_INSTALL) {
 			@delta_kernel_srpms = (@delta_kernel_srpms_rhel74_hfi2);
@@ -201,24 +210,34 @@ sub init_delta_info($)
 		}
 	} elsif ( "$CUR_VENDOR_VER" eq "ES86" ) {
 		@delta_kernel_srpms = ( @delta_kernel_srpms_rhel86 );
-	} elsif ( "$CUR_VENDOR_VER" eq "ES87" ) {
-		@delta_kernel_srpms = ( @delta_kernel_srpms_rhel87 );
-	} elsif ( "$CUR_VENDOR_VER" eq "ES88" ) {
-		@delta_kernel_srpms = ( @delta_kernel_srpms_rhel88 );
-	} elsif ( "$CUR_VENDOR_VER" eq "ES89" ) {
-		@delta_kernel_srpms = ( @delta_kernel_srpms_rhel89 );
 	} elsif ( "$CUR_VENDOR_VER" eq "ES810" ) {
 		@delta_kernel_srpms = ( @delta_kernel_srpms_rhel810 );
 	} elsif ( "$CUR_VENDOR_VER" eq "ES9" ) {
 		@delta_kernel_srpms = ( @delta_kernel_srpms_rhel9 );
-	} elsif ( "$CUR_VENDOR_VER" eq "ES91" ) {
-		@delta_kernel_srpms = ( @delta_kernel_srpms_rhel91 );
 	} elsif ( "$CUR_VENDOR_VER" eq "ES92" ) {
 		@delta_kernel_srpms = ( @delta_kernel_srpms_rhel92 );
 	} elsif ( "$CUR_VENDOR_VER" eq "ES93" ) {
 		@delta_kernel_srpms = ( @delta_kernel_srpms_rhel93 );
-		} elsif ( "$CUR_VENDOR_VER" eq "ES94" ) {
+	} elsif ( "$CUR_VENDOR_VER" eq "ES94" ) {
 		@delta_kernel_srpms = ( @delta_kernel_srpms_rhel94 );
+	} elsif ( "$CUR_VENDOR_VER" eq "ES95" ) {
+		@delta_kernel_srpms = ( @delta_kernel_srpms_rhel95 );
+	} elsif ( "$CUR_VENDOR_VER" eq "ES96" ) {
+		@delta_kernel_srpms = ( @delta_kernel_srpms_rhel96 );
+	} elsif ( "$CUR_VENDOR_VER" eq "ES97" ) {
+		@delta_kernel_srpms = ( @delta_kernel_srpms_rhel97 );
+	} elsif ( "$CUR_VENDOR_VER" eq "ES98" ) {
+		@delta_kernel_srpms = ( @delta_kernel_srpms_rhel98 );
+	} elsif ( "$CUR_VENDOR_VER" eq "ES99" ) {
+		@delta_kernel_srpms = ( @delta_kernel_srpms_rhel99 );
+	} elsif ( "$CUR_VENDOR_VER" eq "ES10" ) {
+		@delta_kernel_srpms = ( @delta_kernel_srpms_rhel10 );
+	} elsif ( "$CUR_VENDOR_VER" eq "ES101" ) {
+		@delta_kernel_srpms = ( @delta_kernel_srpms_rhel101 );
+	} elsif ( "$CUR_VENDOR_VER" eq "ES102" ) {
+		@delta_kernel_srpms = ( @delta_kernel_srpms_rhel102 );
+	} elsif ( "$CUR_VENDOR_VER" eq "ES103" ) {
+		@delta_kernel_srpms = ( @delta_kernel_srpms_rhel103 );
 	} elsif ( "$CUR_VENDOR_VER" eq "ES85" ) {
 		@delta_kernel_srpms = ( @delta_kernel_srpms_rhel85 );
 	} elsif ( "$CUR_VENDOR_VER" eq "ES84" ) {
@@ -326,7 +345,7 @@ sub get_rpms_dir_delta($)
 	# for all distros.  If we add a distro without this, such as Ubuntu,
 	# perhaps argument parser should turn off GPU_Install on that distro.
 	if ( $GPU_Install == 1
-		 && ( $package =~ /ifs-kernel-updates/ || $package =~ /libpsm/ || $package =~ /libfabric/ ) ) {
+		 && ( $package =~ /opxs-kernel-updates/ || $package =~ /libpsm/) ) {
 			if ( -d $rpmsdir."/CUDA" ) {
 				$rpmsdir=$rpmsdir."/CUDA";
 			} else {
@@ -515,9 +534,9 @@ sub build_delta($$$$$$)
 		my $SRC_RPM = delta_srpm_file($srcdir, "$srpm*.src.rpm");
 
 		# Deal with SLES renaming
-		if ("$srpm" eq "kmod-ifs-kernel-updates"
-			|| "$srpm" eq "ifs-kernel-updates-kmp-default") {
-			$SRC_RPM = delta_srpm_file($srcdir, "ifs-kernel-updates*.src.rpm");
+		if ("$srpm" eq "kmod-opxs-kernel-updates"
+			|| "$srpm" eq "opxs-kernel-updates-kmp-default") {
+			$SRC_RPM = delta_srpm_file($srcdir, "opxs-kernel-updates*.src.rpm");
 		}
 
 		my $cmd = "rpmbuild --rebuild --define '_topdir $RPM_DIR'";
@@ -565,7 +584,7 @@ sub uninstall_old_delta_rpms($$$)
 
 	my $ret = 0;	# assume success
 	my @packages = ();
-	my @prev_release_rpms = ( "hfi1-psm-compat-devel","hfi1-psm","hfi1-psm-devel","hfi1-psm-debuginfo","libhfi1verbs","libhfi1verbs-devel", "ifs-kernel-updates" );
+	my @prev_release_rpms = ( "hfi1-psm-compat-devel","hfi1-psm","hfi1-psm-devel","hfi1-psm-debuginfo","libhfi1verbs","libhfi1verbs-devel", "opxs-kernel-updates" );
 
 	if ("$message" eq "" ) {
 		$message = "previous OFA Delta";
@@ -865,22 +884,10 @@ sub installed_delta_opa_stack()
 	} elsif ( "$CUR_VENDOR_VER" eq "ES86" ) {
 		return ( has_version_delta()
 				&& rpm_is_installed("kmod-ifs-kernel-updates", $CUR_OS_VER));
-	} elsif ( "$CUR_VENDOR_VER" eq "ES87" ) {
-		return ( has_version_delta()
-				&& rpm_is_installed("kmod-ifs-kernel-updates", $CUR_OS_VER));
-	} elsif ( "$CUR_VENDOR_VER" eq "ES88" ) {
-		return ( has_version_delta()
-				&& rpm_is_installed("kmod-ifs-kernel-updates", $CUR_OS_VER));
-	} elsif ( "$CUR_VENDOR_VER" eq "ES89" ) {
-		return ( has_version_delta()
-				&& rpm_is_installed("kmod-ifs-kernel-updates", $CUR_OS_VER));
-	} elsif ( "$CUR_VENDOR_VER" eq "ES810" ) {
-		return ( has_version_delta()
-				&& rpm_is_installed("kmod-ifs-kernel-updates", $CUR_OS_VER));
 	} elsif ( "$CUR_VENDOR_VER" eq "ES9" ) {
 		return ( has_version_delta()
 				&& rpm_is_installed("kmod-ifs-kernel-updates", $CUR_OS_VER));
-	} elsif ( "$CUR_VENDOR_VER" eq "ES91" ) {
+	} elsif ( "$CUR_VENDOR_VER" eq "ES810" ) {
 		return ( has_version_delta()
 				&& rpm_is_installed("kmod-ifs-kernel-updates", $CUR_OS_VER));
 	} elsif ( "$CUR_VENDOR_VER" eq "ES92" ) {
@@ -891,7 +898,34 @@ sub installed_delta_opa_stack()
 				&& rpm_is_installed("kmod-ifs-kernel-updates", $CUR_OS_VER));
 	} elsif ( "$CUR_VENDOR_VER" eq "ES94" ) {
 		return ( has_version_delta()
-				&& rpm_is_installed("kmod-ifs-kernel-updates", $CUR_OS_VER));
+				&& rpm_is_installed("kmod-opxs-kernel-updates", $CUR_OS_VER));
+	} elsif ( "$CUR_VENDOR_VER" eq "ES95" ) {
+		return ( has_version_delta()
+				&& rpm_is_installed("kmod-opxs-kernel-updates", $CUR_OS_VER));
+	} elsif ( "$CUR_VENDOR_VER" eq "ES96" ) {
+		return ( has_version_delta()
+				&& rpm_is_installed("kmod-opxs-kernel-updates", $CUR_OS_VER));
+	} elsif ( "$CUR_VENDOR_VER" eq "ES97" ) {
+		return ( has_version_delta()
+				&& rpm_is_installed("kmod-opxs-kernel-updates", $CUR_OS_VER));
+	} elsif ( "$CUR_VENDOR_VER" eq "ES98" ) {
+		return ( has_version_delta()
+				&& rpm_is_installed("kmod-opxs-kernel-updates", $CUR_OS_VER));
+	} elsif ( "$CUR_VENDOR_VER" eq "ES99" ) {
+		return ( has_version_delta()
+				&& rpm_is_installed("kmod-opxs-kernel-updates", $CUR_OS_VER));
+	} elsif ( "$CUR_VENDOR_VER" eq "ES10" ) {
+		return ( has_version_delta()
+				&& rpm_is_installed("kmod-opxs-kernel-updates", $CUR_OS_VER));
+	} elsif ( "$CUR_VENDOR_VER" eq "ES101" ) {
+		return ( has_version_delta()
+				&& rpm_is_installed("kmod-opxs-kernel-updates", $CUR_OS_VER));
+	} elsif ( "$CUR_VENDOR_VER" eq "ES102" ) {
+		return ( has_version_delta()
+				&& rpm_is_installed("kmod-opxs-kernel-updates", $CUR_OS_VER));
+	} elsif ( "$CUR_VENDOR_VER" eq "ES103" ) {
+		return ( has_version_delta()
+				&& rpm_is_installed("kmod-opxs-kernel-updates", $CUR_OS_VER));
 	} elsif ( "$CUR_VENDOR_VER" eq "ES85" ) {
 		return ( has_version_delta()
 				&& rpm_is_installed("kmod-ifs-kernel-updates", $CUR_OS_VER));
@@ -949,12 +983,15 @@ sub installed_delta_opa_stack()
 	} elsif ( "$CUR_VENDOR_VER" eq 'ES154' ) {
 		return ( has_version_delta()
 				&& rpm_is_installed("ifs-kernel-updates-kmp-default", $CUR_OS_VER));
-	} elsif ( "$CUR_VENDOR_VER" eq 'ES155' ) {
+	} elsif ( "$CUR_VENDOR_VER" eq 'ES157' ) {
 		return ( has_version_delta()
-				&& rpm_is_installed("ifs-kernel-updates-kmp-default", $CUR_OS_VER));
-	} elsif ( "$CUR_VENDOR_VER" eq 'ES156' ) {
+				&& rpm_is_installed("opxs-kernel-updates-kmp-default", $CUR_OS_VER));
+	} elsif ( "$CUR_VENDOR_VER" eq 'ES16' ) {
 		return ( has_version_delta()
-				&& rpm_is_installed("ifs-kernel-updates-kmp-default", $CUR_OS_VER));
+				&& rpm_is_installed("opxs-kernel-updates-kmp-default", $CUR_OS_VER));
+	} elsif ( "$CUR_VENDOR_VER" eq 'ES161' ) {
+		return ( has_version_delta()
+				&& rpm_is_installed("opxs-kernel-updates-kmp-default", $CUR_OS_VER));
 	} else {
 		return 0;
 	}
@@ -1270,22 +1307,10 @@ sub installed_intel_hfi()
 	} elsif ( "$CUR_VENDOR_VER" eq "ES86" ) {
 		return (has_version_delta()
 		     && rpm_is_installed("kmod-ifs-kernel-updates", $CUR_OS_VER));
-	} elsif ( "$CUR_VENDOR_VER" eq "ES87" ) {
-		return (has_version_delta()
-		     && rpm_is_installed("kmod-ifs-kernel-updates", $CUR_OS_VER));
-	} elsif ( "$CUR_VENDOR_VER" eq "ES88" ) {
-		return (has_version_delta()
-		     && rpm_is_installed("kmod-ifs-kernel-updates", $CUR_OS_VER));
-	} elsif ( "$CUR_VENDOR_VER" eq "ES89" ) {
-		return (has_version_delta()
-		     && rpm_is_installed("kmod-ifs-kernel-updates", $CUR_OS_VER));
-	} elsif ( "$CUR_VENDOR_VER" eq "ES810" ) {
-		return (has_version_delta()
-		     && rpm_is_installed("kmod-ifs-kernel-updates", $CUR_OS_VER));
 	} elsif ( "$CUR_VENDOR_VER" eq "ES9" ) {
 		return (has_version_delta()
 		     && rpm_is_installed("kmod-ifs-kernel-updates", $CUR_OS_VER));
-	} elsif ( "$CUR_VENDOR_VER" eq "ES91" ) {
+	} elsif ( "$CUR_VENDOR_VER" eq "ES810" ) {
 		return (has_version_delta()
 		     && rpm_is_installed("kmod-ifs-kernel-updates", $CUR_OS_VER));
 	} elsif ( "$CUR_VENDOR_VER" eq "ES92" ) {
@@ -1296,7 +1321,34 @@ sub installed_intel_hfi()
 		     && rpm_is_installed("kmod-ifs-kernel-updates", $CUR_OS_VER));
 	} elsif ( "$CUR_VENDOR_VER" eq "ES94" ) {
 		return (has_version_delta()
-		     && rpm_is_installed("kmod-ifs-kernel-updates", $CUR_OS_VER));
+		     && rpm_is_installed("kmod-opxs-kernel-updates", $CUR_OS_VER));
+	} elsif ( "$CUR_VENDOR_VER" eq "ES95" ) {
+		return (has_version_delta()
+		     && rpm_is_installed("kmod-opxs-kernel-updates", $CUR_OS_VER));
+	} elsif ( "$CUR_VENDOR_VER" eq "ES96" ) {
+		return (has_version_delta()
+		     && rpm_is_installed("kmod-opxs-kernel-updates", $CUR_OS_VER));
+	} elsif ( "$CUR_VENDOR_VER" eq "ES97" ) {
+		return (has_version_delta()
+		     && rpm_is_installed("kmod-opxs-kernel-updates", $CUR_OS_VER));
+	} elsif ( "$CUR_VENDOR_VER" eq "ES98" ) {
+		return (has_version_delta()
+		     && rpm_is_installed("kmod-opxs-kernel-updates", $CUR_OS_VER));
+	} elsif ( "$CUR_VENDOR_VER" eq "ES99" ) {
+		return (has_version_delta()
+		     && rpm_is_installed("kmod-opxs-kernel-updates", $CUR_OS_VER));
+	} elsif ( "$CUR_VENDOR_VER" eq "ES10" ) {
+		return (has_version_delta()
+		     && rpm_is_installed("kmod-opxs-kernel-updates", $CUR_OS_VER));
+	} elsif ( "$CUR_VENDOR_VER" eq "ES101" ) {
+		return (has_version_delta()
+		     && rpm_is_installed("kmod-opxs-kernel-updates", $CUR_OS_VER));
+	} elsif ( "$CUR_VENDOR_VER" eq "ES102" ) {
+		return (has_version_delta()
+		     && rpm_is_installed("kmod-opxs-kernel-updates", $CUR_OS_VER));
+	} elsif ( "$CUR_VENDOR_VER" eq "ES103" ) {
+		return (has_version_delta()
+		     && rpm_is_installed("kmod-opxs-kernel-updates", $CUR_OS_VER));
 	} elsif ( "$CUR_VENDOR_VER" eq "ES123" ) {
 		return (has_version_delta()
 		     && rpm_is_installed("ifs-kernel-updates-kmp-default", $CUR_OS_VER));
@@ -1321,12 +1373,15 @@ sub installed_intel_hfi()
 	} elsif ( "$CUR_VENDOR_VER" eq "ES154" ) {
 		return (has_version_delta()
 		     && rpm_is_installed("ifs-kernel-updates-kmp-default", $CUR_OS_VER));
-	} elsif ( "$CUR_VENDOR_VER" eq "ES155" ) {
+	} elsif ( "$CUR_VENDOR_VER" eq "ES157" ) {
 		return (has_version_delta()
-		     && rpm_is_installed("ifs-kernel-updates-kmp-default", $CUR_OS_VER));
-	} elsif ( "$CUR_VENDOR_VER" eq "ES156" ) {
+		     && rpm_is_installed("opxs-kernel-updates-kmp-default", $CUR_OS_VER));
+	} elsif ( "$CUR_VENDOR_VER" eq "ES16" ) {
 		return (has_version_delta()
-		     && rpm_is_installed("ifs-kernel-updates-kmp-default", $CUR_OS_VER));
+		     && rpm_is_installed("opxs-kernel-updates-kmp-default", $CUR_OS_VER));
+	} elsif ( "$CUR_VENDOR_VER" eq "ES161" ) {
+		return (has_version_delta()
+		     && rpm_is_installed("opxs-kernel-updates-kmp-default", $CUR_OS_VER));
 	} else {
 		return 0;
 	}
@@ -1432,7 +1487,7 @@ sub available_opa_stack_dev()
 
 sub installed_opa_stack_dev()
 {
-	return (rpm_is_installed("ifs-kernel-updates-devel", $CUR_OS_VER) &&
+	return (rpm_is_installed("opxs-kernel-updates-devel", $CUR_OS_VER) &&
 		has_version_delta());
 }
 

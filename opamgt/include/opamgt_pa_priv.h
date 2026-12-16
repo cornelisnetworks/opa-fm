@@ -1,6 +1,7 @@
 /* BEGIN_ICS_COPYRIGHT2 ****************************************
 
 Copyright (c) 2015-2020, Intel Corporation
+Copyright (c) 2021-2026, Cornelis Networks
 
 Redistribution and use in source and binary forms, with or without
 modification, are permitted provided that the following conditions are met:
@@ -10,7 +11,7 @@ modification, are permitted provided that the following conditions are met:
     * Redistributions in binary form must reproduce the above copyright
       notice, this list of conditions and the following disclaimer in the
       documentation and/or other materials provided with the distribution.
-    * Neither the name of Intel Corporation nor the names of its contributors
+    * Neither the name of Cornelis Networks nor the names of its contributors
       may be used to endorse or promote products derived from this software
       without specific prior written permission.
 
@@ -79,6 +80,35 @@ int
 omgt_pa_service_connect(
     struct omgt_port     *port
     );
+/**
+ *  Get port statistics (counters G2)
+ *
+ * @param port                  Port to operate on.
+ * @param pm_image_id_query     Image ID of port counters to get.
+ * @param lid                   LID of node.
+ * @param port_num              Port number.
+ * @param pm_image_id_resp      Pointer to image ID of port counters returned.
+ * @param port_counters         Pointer to port counters to fill.
+ * @param flags                 Pointer to flags
+ * @param delta                 1 for delta counters, 0 for raw image counters.
+ * @param user_cntrs            1 for running counters, 0 for image counters. (delta must be 0)
+ *
+ * @return
+ *   FSUCCESS - Get successful
+ *     FERROR - Error
+ */
+FSTATUS
+omgt_pa_get_port_stats_g2(
+    struct omgt_port         *port,
+    STL_PA_IMAGE_ID_DATA     pm_image_id_query,
+    STL_LID                  lid,
+    uint8                    port_num,
+    STL_PA_IMAGE_ID_DATA    *pm_image_id_resp,
+    STL2_PORT_COUNTERS_G2   *port_counters,
+    uint32                  *flags,
+    uint32                   delta,
+	uint32                   user_cntrs
+    );
 
 /**
  *  Clear specified port counters for specified port
@@ -137,6 +167,30 @@ set_opapaquery_debug (
  */
 STL_PORT_COUNTERS_DATA *
 iba_pa_single_mad_port_counters_response_query(
+    IN struct omgt_port  *port,
+    IN STL_LID           node_lid,
+    IN uint8_t           port_number,
+    IN uint32_t          delta_flag,
+    IN uint32_t          user_cntrs_flag,
+    IN STL_PA_IMAGE_ID_DATA    *image_id
+    );
+/**
+ *  Get port statistics (counters) including Gen2 counters
+ *
+ * @param port                  Local port to operate on.
+ * @param node_lid              Remote node LID.
+ * @param port_num              Remote port number.
+ * @param port_counters         Pointer to port counters to fill.
+ * @param delta_flag            1 for delta counters, 0 for raw image counters.
+ * @param user_cntrs_flag       1 for running counters, 0 for image counters. (delta must be 0)
+ * @param image_id              Pointer to image ID of port counters to get.
+ *
+ * @return
+ *   Valid Pointer  - A pointer to the memory for the counters data. The caller must free it.
+ *     NULL         - Error
+ */
+STL2_PORT_COUNTERS_G2 *
+iba_pa_single_mad_port_counters_g2_response_query(
     IN struct omgt_port  *port,
     IN STL_LID           node_lid,
     IN uint8_t           port_number,
@@ -217,7 +271,7 @@ iba_pa_single_mad_freeze_image_response_query(
  *  Release a sweep image.
  *
  * @param port                  Local port to operate on. 
- * @param image_id              Ponter to id of image to release. 
+ * @param image_id              Pointer to id of image to release. 
  *
  * @return 
  *   Valid Pointer  - A pointer to the memory for the released image id data.  The caller must free it.
@@ -233,7 +287,7 @@ iba_pa_single_mad_release_image_response_query(
  *  Renew a sweep image.
  *
  * @param port                  Local port to operate on. 
- * @param image_id              Ponter to id of image to renew. 
+ * @param image_id              Pointer to id of image to renew. 
  *
  * @return 
  *   Valid Pointer  - A pointer to the memory for the renewed image id data.  The caller must free it.
@@ -249,7 +303,7 @@ iba_pa_single_mad_renew_image_response_query(
  *  Move a frozen image 1 to image 2.
  *
  * @param port                  Local port to operate on. 
- * @param move_info             Ponter to move info (src and dest image ID). 
+ * @param move_info             Pointer to move info (src and dest image ID). 
  *
  * @return 
  *   Valid Pointer  - A pointer to the memory for the image  move info.  The caller must free it.
@@ -265,7 +319,7 @@ iba_pa_single_mad_move_freeze_response_query(
  *  Get image info
  *
  * @param port                  Local port to operate on. 
- * @param image_info            Ponter to image info (containing valid image ID). 
+ * @param image_info            Pointer to image info (containing valid image ID). 
  *
  * @return 
  *   Valid Pointer  - A pointer to the memory for the image info data.  The caller must free it.

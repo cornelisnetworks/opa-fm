@@ -293,11 +293,11 @@
     <!-- A NodeDesc: <NodeDesc>Some Name</NodeDesc>                          -->
     <!--        selects all nodes exactly matching given name                -->
     <!--        typically will match exactly one, but multiple nodes with    -->
-    <!--        same NodeDesc is possible.                                   -->
-    <!-- Wild card rules that can be used in NodeDesc specification:         -->
-    <!--        * Wild card is 0 or more of any combination of:              -->
+    <!--        same NodeDesc are possible.                                  -->
+    <!-- Wildcard rules that can be used in NodeDesc specification:          -->
+    <!--        * Wildcard is 0 or more of any combination of:               -->
     <!--             (A-Z)(a-z)(0-9) "-" "," "=" "." "_"                     -->
-    <!--        ? Wild card is 0 or 1 of any combination of:                 -->
+    <!--        ? Wildcard is 0 or 1 of any combination of:                  -->
     <!--             (A-Z)(a-z)(0-9) "-" "," "=" "." "_"                     -->
     <!--        [##-##] can be used to specify a range of numbers            -->
     <!--             (ie: node[1-4] matches nodes named node1, node2,        -->
@@ -311,7 +311,7 @@
     <!--        :[##-##] can be used to specify a range of ports             -->
     <!--             (ie: switch:[2-4] would match node name "switch",       -->
     <!--             ports 2,3, and 4                                        -->
-    <!-- Wild card Examples:                                                 -->
+    <!-- Wildcard Examples:                                                  -->
     <!--        <NodeDesc>SWITCH*</NodeDesc>                                 -->
     <!--        <NodeDesc>HFI?</NodeDesc>                                    -->
     <!--        <NodeDesc>HFI[1-4]</NodeDesc>                                -->
@@ -453,6 +453,7 @@
     <!-- Multicast Service Level: <MulticastSL>1</MulticastSL>               -->
     <!-- FlowControlDisable: <FlowControlDisable>0</FlowControlDisable>      -->
     <!-- Preemption Rank: <PreemptRank>0</PreemptRank>                       -->
+    <!--        NOTE: This configuration is only applicable to OPA100        -->
     <!-- HoqLife: <HoqLife>8ms</HoqLife>                                     -->
                                                                                                                        <!--#SM_0_mt_enable#=-->
     <!-- Example Low priority QOS configuration -->                                                                    <!--#SM_0_mt_enable#=-->
@@ -573,7 +574,8 @@
     <!--        Maximum static rate for SM to return in any PathRecord or    -->
     <!--        Multicast group for the VirtualFabric.                       -->
     <!--        Similar behaviors to MaxMTU.                                 -->
-    <!--        Value should be one of 25g, 50g, 75g, 100g, or Unlimited.    -->
+    <!--        Value should be one of 25g, 50g, 75g, 100g, 150g, 200g,      -->
+    <!--        or Unlimited.                                                -->
     <!--        If not specified the default MaxRate will be Unlimited.      -->
     <!-- Active/Standby: <Standby>0</Standby>                                -->
     <!--        A Virtual Fabric in Standby cannot pass traffic.             -->
@@ -643,6 +645,7 @@
     <!--        VLs shared with other vFabrics, so the user is generally     -->
     <!--        advised not to disable flow control without care.            -->
     <!-- Preemption Rank: <PreemptRank>0</PreemptRank>                       -->
+    <!--        NOTE: This configuration is only applicable to OPA100        -->
     <!--        See SM Common / Instance - Fabric Programming for detailed   -->
     <!--        description of preemption configuration.                     -->
     <!--        Preemption capability can be configured per Virtual Fabric   -->
@@ -708,7 +711,9 @@
       <Enable>1</Enable>                                                                                               <!--#SM_0_mt_enable#!-->
       <PKey>0x0001</PKey>                                                                                              <!--#SM_0_mt_enable#!-->
       <Security>0</Security>                                                                                           <!--#SM_0_mt_enable#!-->
-      <QOS>0</QOS>                                                                                                     <!--#SM_0_mt_enable#!-->
+      <QOS>1</QOS>                                                                                                     <!--#SM_0_mt_enable#!-->
+      <BaseSL>0</BaseSL>                                                                                               <!--#SM_0_mt_enable#!-->
+      <MulticastSL>1</MulticastSL>                                                                                     <!--#SM_0_mt_enable#!-->
       <Member>All</Member>                                                                                             <!--#SM_0_mt_enable#!-->
       <Application>AllOthers</Application>                                                                             <!--#SM_0_mt_enable#!-->
       <MaxMTU>Unlimited</MaxMTU>                                                                                       <!--#SM_0_mt_enable#!-->
@@ -1033,6 +1038,15 @@
     <!--            nodes.                                                 -->
     <!--            See the <DGShortestPathTopology> section, below, for   -->
     <!--            more information.                                      -->
+    <!-- megafly -  A hierarchical routing algorithm used with a megafly   -->
+    <!--            topology.  Supports non-minimal and fine grained       -->
+    <!--            adaptive routing.                                      -->
+    <!--            See the <MegaflyTopology> section below for more       -->
+    <!--            information.                                           -->
+    <!-- dragonfly - A hierarchical routing algorithm used with a          -->
+    <!--             dragonfly topology.                                   -->
+    <!--             See the <DragonflyTopology> section below for more    -->
+    <!--             information.                                          -->
     <!-- dor -      Dimension ordered routing for use with mesh and torus  -->
     <!--            topologies cabled in port-to-dimension order.          -->
     <!--            See the <MeshTorusTopology> section below for more     -->
@@ -1040,6 +1054,10 @@
     <!-- hypercube - A variation of dg shortest path for enhanced          -->
     <!--            hypercube and mesh topologies.  See section            -->
     <!--            <HypercubeTopology> below. (Supported via 3rd parties) -->
+    <!-- ftroutebygroup: A hierarchical routing algorithm used with a        -->
+    <!--             hierarchical/group strcutured fat-tree topology.        -->
+    <!--             See the <HierarchicalFatTreeTopology> section below   -->
+    <!--             for more information.                                 -->
     <RoutingAlgorithm>shortestpath</RoutingAlgorithm>
 
     <!-- SpineFirstRouting - An option to avoid credit loops in complex    -->
@@ -1064,6 +1082,21 @@
     <!-- of switch. LmcE0 cannot be used to enable/control Dispersive Routing, as its -->
     <!-- applicable only to hosts -->
     <LmcE0>0</LmcE0>  <!-- assign 2^lmce0 LIDs to all Enhanced SW port 0 -->                                           <!--SM_0_lmc_e0:dec-->
+    <SrIov>0</SrIov>  <!-- enable/disable SRIOV (default is disabled) -->
+    <!-- SR-IOV LID block reservation.  Requires SrIov 1 and LidStrategy serial. -->
+    <!-- HFI ports in the named DeviceGroup get an aligned block of -->
+    <!-- SrIovLidBlockSize LIDs: the physical port (PF) LID is the block base -->
+    <!-- and VPort n gets base+n, so the HFI DLID/SLID checks stay tight. -->
+    <!-- The block is kept for the port's lifetime, regardless of how many VFs -->
+    <!-- are currently enabled.  All other ports get a single LID as before. -->
+    <!-- SrIovLidBlockSize must be a power of 2 from 2 to 128 (default 8). -->
+    <!-- By default a port whose LID is not the base of a free aligned block -->
+    <!-- is moved into a block (the LID of that port changes once). -->
+    <!-- Set SrIovReassignLids to 0 to preserve existing LIDs instead; such a -->
+    <!-- port keeps its LID and a warning is logged. -->
+    <SrIovDeviceGroup>AllFIs</SrIovDeviceGroup>
+    <SrIovLidBlockSize>8</SrIovLidBlockSize>
+    <SrIovReassignLids>1</SrIovReassignLids>
 
     <ForceRebalance>0</ForceRebalance>
     <!-- Toggle to force rebalancing routing every change -->
@@ -1086,6 +1119,7 @@
     <!--    of the HFIs are offline.                                         -->
     <FatTreeTopology>
       <!-- The number of tiers in the fat tree.                              -->
+      <Debug>0</Debug>
       <TierCount>3</TierCount>
       <!-- Fabric topology will be discovered using information that all     -->
       <!-- HFIs are on the same tier in the fat tree.                        -->
@@ -1113,6 +1147,57 @@
       <Converge>0</Converge>
     </FatTreeTopology>
 
+<!-- ******************** Hierarchical Fat Tree Topology ******************* -->
+    <!-- When the RoutingAlgorithm is set to "ftroutebygroup", the following   -->
+    <!-- section is used to configure fat tree parameters.                   -->
+    <!-- HierarchicalFatTreeTopology:                                        -->
+    <!-- In a hierarchical structured FatTree topology, switches are         -->
+    <!-- organized into distinct tiers and groups, each serving a specific     -->
+    <!-- role in the network. The hierarchical structured FatTree topology   -->
+    <!-- consists of core (edge and aggregation) switches at the top tier,   --> 
+    <!-- aggregation switches in the middle tier, and edge switches at the   --> 
+    <!-- bottom tier. The edge and aggregation core switches are organized     -->
+    <!-- into core groups (a.k.a. core groups). Whereas the edge and aggregation -->         
+    <!-- switches are organized into edge groups (e.k.a. compute groups).        -->
+    <!-- The Subnet Manager (SM) must understand the topology's hierarchy    --> 
+    <!-- to make the routing decisions effectively.                          -->
+    <!-- An edge group (which is effectively a 2 tier fat tree) consists of    --> 
+    <!-- edge switches and aggregation switches. Nodes are connected to the  --> 
+    <!-- edge switches. Edge switches and aggregation switches are connected -->
+    <!-- in a 1 to 1 manner.                                                 -->
+    <!-- In case of a 3 tier fat tree, we only need edge core switches in    --> 
+    <!-- the core groups. But in the case of tier 4 fat tree, we need both     --> 
+    <!-- edge and aggregation core switches in the core groups. They will be   -->
+    <!-- connected in a 1 to 1 manner to provide higher level of scalability.--> 
+    <HierarchicalFatTreeTopology>
+      <!-- Determines if debug output is included                            -->
+      <Debug>0</Debug>
+      <!-- The number of tiers in the hierarchical fat tree.                 -->
+      <TierCount>3</TierCount>
+      <!-- The number of core groups in the hierarchical fat tree. In the case -->
+      <!-- of a 2 tier fat tree, it should be 0.                             -->
+      <CoreGroups>3</CoreGroups>
+      <!-- The number of aggregation switches per core groups in the           -->
+      <!-- hierarchical fat tree. In the case of 3 tier fat tree it should   --> 
+      <!-- be 0.                                                             -->
+      <AggSwitchPerCoreGroups>3</AggSwitchPerCoreGroups>
+      <!-- The number of edge switches per core groups in the                  -->
+      <!-- hierarchical fat tree.                                            -->
+      <EdgeSwitchPerCoreGroups>3</EdgeSwitchPerCoreGroups>
+      <!-- The number of edge groups (a.k.a. compute groups) in the              -->
+      <!-- hierarchical fat tree.                                            -->
+      <EdgeGroups>3</EdgeGroups>
+      <!-- The number of aggregation switches per edge (a.k.a. compute) groups --> 
+      <!-- in the hierarchical fat tree.                                     -->
+      <AggSwitchPerEdgeGroups>3</AggSwitchPerEdgeGroups>
+      <!-- The number of edge switches per edge (a.k.a. compute) groups        --> 
+      <!-- in the hierarchical fat tree.                                     -->
+      <EdgeSwitchPerEdgeGroups>3</EdgeSwitchPerEdgeGroups>
+      <!-- The number of HFIs connected an edge switch in the edge          -->
+      <!-- (a.k.a. compute) groups in the hierarchical fat tree.              -->
+      <NodesPerEdgeSwitch>0</NodesPerEdgeSwitch>
+    </HierarchicalFatTreeTopology>
+
     <!-- **************** DG ShortestPath Topology ************************* -->
     <!-- When the routing algorithm is set to "dgshortestpath" the following -->
     <!-- section is used to configure the algorithm.                         -->
@@ -1133,6 +1218,64 @@
         <!-- </RoutingOrder> -->
     </DGShortestPathTopology>
 
+    <!-- ********************* Megafly Topology **************************** -->
+    <!-- When the RoutingAlgorithm is set to megafly, the following section  -->
+    <!-- is used to configure the megafly parameters.                        -->
+    <!-- MegaflyTopology:                                                    -->
+    <!--    To properly handle routing decisions, the SM needs to understand -->
+    <!--    some fabric topology information.  Specifically, how many groups -->
+    <!--    are in the megafly, the expected size of the groups and the      -->
+    <!--    expected number of nodes per switch.  The megafly has an         -->
+    <!--    optional configuration for separate I/O groups for use when      -->
+    <!--    I/O and/or service nodes are put into separate groups to         -->
+    <!--    partition compute and I/O traffic. When I/O groups are in use,   -->
+    <!--    it is expected that the I/O group numbering starts at zero and   -->
+    <!--    compute groups follow the I/O index range.                       -->
+    <!--    It is expected that processor and global ports are configured    -->
+    <!--    consistently across the fabric.                                  -->
+    <MegaflyTopology>
+        <!-- The number of (compute) groups in the megafly topology.         -->
+        <Groups>216</Groups>
+        <!-- The number of switches per (compute) group.                     -->
+        <SwitchesPerGroup>32</SwitchesPerGroup>
+        <!-- The number of nodes per (compute) switch.                       -->
+        <NodesPerSwitch>32</NodesPerSwitch>
+        <!-- The number of trunk group count for (compute) switches.         -->
+        <LinkAggregation>2</LinkAggregation>
+        <!-- The number of switches per I/O group.                           -->
+        <!-- <IOGroups>2</IOGroups> -->
+        <!-- The number of switches per I/O group.                           -->
+        <!-- <IOSwitchesPerGroup>64</IOSwitchesPerGroup> -->
+        <!-- The number of nodes per I/O switch.                             -->
+        <!-- <IONodesPerSwitch>32</IONodesPerSwitch> -->
+        <!-- The number of all-to-all partitions in the compute fabric used  -->
+        <!-- for I/O to compute communication.  For instance, when set to    -->
+        <!-- 4, I/O is connected within quadrants of the compute fabric.     -->
+        <!-- <IOPartitions>4</IOPartitions> -->
+    </MegaflyTopology>
+
+    <!-- ******************** Dragonfly Topology *************************** -->
+    <!-- When the RoutingAlgorithm is set to dragonfly, the following        -->
+    <!-- section is used to configure the dragonfly parameters.              -->
+    <!-- DragonflyTopology:                                                  -->
+    <!--    To properly handle routing decisions, the SM needs to understand -->
+    <!--    some fabric topology information.  Specifically, how many groups -->
+    <!--    are in the dragonfly, the expected size of the groups and the    -->
+    <!--    expected number of nodes per switch.                             -->
+    <DragonflyTopology>
+        <!-- Determines if debug output is included                          -->
+        <Debug>0</Debug>
+        <!-- The number of (compute) groups in the dragonfly topology        -->
+        <Groups>48</Groups>
+        <!-- The number of switches per (compute) group                      -->
+        <SwitchesPerGroup>24</SwitchesPerGroup>
+        <!-- The number of nodes per (compute) switch                        -->
+        <NodesPerSwitch>12</NodesPerSwitch>
+        <!-- The number of global links per switch                           -->
+        <GlobalLinks>12</GlobalLinks>
+        <!-- The number of trunk group cont for (compute) switches           -->
+        <LinkAggregation>1</LinkAggregation>
+    </DragonflyTopology>
 
     <!-- **************** Mesh/Torus Topology **************************** -->
     <!-- When the RoutingAlgorithm is set to dor, the following section is -->
@@ -1391,7 +1534,7 @@
       <!--        If neither is specified, the MGID will be created for all -->
       <!--        Virtual Fabrics which contain the MGID as an Application -->
       <!-- Static Rate: <Rate>25g</Rate> specified in natural format -->
-      <!--        e.g. one of '25g', '50g', '75g' or '100g'  -->
+      <!--        e.g. one of '25g', '50g', '75g', '100g', '150g' or '200g'  -->
       <!-- MTU: <MTU>2048</MTU> specified in natural format -->
       <!--        e.g. one of '2048', '4096', '8192' or '10240' -->
       <!-- Service Level: <SL>0</SL> -->
@@ -1444,15 +1587,15 @@
     </Multicast>
 
     <!-- **************** Fabric Programming **************************** -->
-    <!-- SwitchLifetime, HoqLife, and VLStallCount can be used to relieve -->
-    <!-- fabric congestion and avoid fabric deadlocks by discarding packets. -->
-    <!-- Discards help prevent backpressure from propagating deep into the -->
-    <!-- core of the fabric, however such discards will cause end nodes to -->
-    <!-- need to timeout and retransmit. -->
+    <!-- SwitchLifetime, SwitchMulticastLifetime, HoqLife, and VLStallCount -->
+    <!-- can be used to relieve fabric congestion and avoid fabric deadlocks -->
+    <!-- by discarding packets.  Discards help prevent backpressure from -->
+    <!-- propagating deep into the core of the fabric, however such discards -->
+    <!-- will cause end nodes to need to timeout and retransmit. -->
     <!-- If a packet stays at the Head of a Switch Egress Port for more -->
     <!-- than HoqLife, it is discarded.  -->
     <!-- Similarly a packet queued in a switch for more than SwitchLifetime -->
-    <!-- is discarded. -->
+    <!-- (or SwitchMulticastLifetime for a multicast VL) is discarded. -->
     <!-- Specified as integer time using ns, us, ms, or s as units. -->
     <!-- VLStallCount controls a second tier more aggressive discard.  -->
     <!-- If VLStallCount packets in a row are discarded due to HoqLife by a -->
@@ -1472,6 +1615,7 @@
 
     <TimerScalingEnable>0</TimerScalingEnable>
     <SwitchLifetime>33ms</SwitchLifetime>                                                                              <!--SM_0_switchlifetime:2n-->
+    <SwitchMulticastLifetime>2ms</SwitchMulticastLifetime> <!--SM_0_switchmulticastlifetime:2n-->
     <HoqLife>8ms</HoqLife>                                                                                             <!--SM_0_hoqlife:2n-->
     <VLStallCount>7</VLStallCount>                                                                                     <!--SM_0_vlstall:dec-->
 
@@ -1531,7 +1675,7 @@
     <!-- **************Link Policy************** -->
     <!-- LinkPolicy -->
     <!-- There is a separate LinkPolicy for HFI and ISL             -->
-    <!-- These settings set bounds on acceptable Link Width values. -->
+    <!-- These settings set bounds on acceptable Link Width and speed values. -->
     <!-- -->
     <!--    MaxDroppedLanes -->
     <!--        The link can chose to downgrade width by dropping lanes -->
@@ -1543,6 +1687,11 @@
     <!--        *Note: This setting is communicated to each SMA which is -->
     <!--            then responsible for performing the downgrades. This -->
     <!--            setting is independent of WidthPolicy discussed below -->
+    <!--    SpeedPolicy -->
+    <!--        "Supported" - disable links whose active speed is not  -->
+    <!--                      the highest supported speed in firmware  -->
+    <!--        "50G" - disable any links running at less than 50 gbps -->
+    <!--        "100G" - disable any links running at less than 100 gbps -->
     <!--    WidthPolicy -->
     <!--        This enforces the initial negotiated width for the link. -->
     <!--        "Supported" - The SM will disable links whose initial width -->
@@ -1555,18 +1704,34 @@
     
     <HFILinkPolicy>
         <MaxDroppedLanes>1</MaxDroppedLanes>
+        <SpeedPolicy>
+            <Enable>1</Enable>
+            <Policy>Supported</Policy>
+        </SpeedPolicy>
         <WidthPolicy>
             <Enable>1</Enable>
             <Policy>Supported</Policy>
         </WidthPolicy>
+        <PortSubdivisionPolicy>
+            <Enable>0</Enable>
+            <Policy>2x</Policy>
+        </PortSubdivisionPolicy>
     </HFILinkPolicy>
     
     <ISLLinkPolicy>
         <MaxDroppedLanes>1</MaxDroppedLanes>
+        <SpeedPolicy>
+            <Enable>1</Enable>
+            <Policy>Supported</Policy>
+        </SpeedPolicy>
         <WidthPolicy>
             <Enable>1</Enable>
             <Policy>Supported</Policy>
         </WidthPolicy>
+        <PortSubdivisionPolicy>
+            <Enable>0</Enable>
+            <Policy>2x</Policy>
+        </PortSubdivisionPolicy>
     </ISLLinkPolicy>
 
     <!-- Long Term Port Quarantine Configuration -->
@@ -1599,6 +1764,7 @@
 
 
     <!-- Preemption Configuration -->
+    <!-- NOTE: This configuration is only applicable to OPA100 -->
     <!-- Preemption is based on packet size and a VL/VF Preemption matrix. -->
     <!-- Preemption allows a "small" packet to preempt a "large" packet to -->
     <!-- reduce latency. -->
@@ -1704,6 +1870,79 @@
       </Fi>
     </CongestionControl>
 
+    <!-- Configures support for STL Congestion Exchange feature -->
+    <CongestionExchange>
+      <!-- 1 = Enable, 0 = Disable -->
+      <Enable>0</Enable>
+      <!-- Turn on additional debug logging for CongestionExchange -->
+      <!-- 1 = Enable, 0 = Disable -->
+      <Debug>0</Debug>
+      <!-- Downstream enable indicates downstream ports should be included, disabled by default. -->
+      <!-- 1 = Enable, 0 = Disable -->
+      <DownstreamEnable>0</DownstreamEnable>
+      <!-- Downstream port enable for ports 1-64  is computed by FM based on connectivity and enabled by default. -->
+      <!-- Range 0-7; default 1 -->
+      <DownstreamWeight>1</DownstreamWeight>
+      <!-- 0 = Left, 1 = Right -->
+      <DownstreamShiftBias>0</DownstreamShiftBias>
+      <!-- Range 0-7; default 1 -->
+      <RemoteWeight>1</RemoteWeight>
+      <!-- 0 = Left, 1 = Right -->
+      <RemoteShiftBias>0</RemoteShiftBias>
+      <!-- Range 0-7; default 1 -->
+      <LocalWeight>1</LocalWeight>
+      <!-- 0 = Left, 1 = Right -->
+      <LocalShiftBias>0</LocalShiftBias>
+      <!-- 1 = Linear (Currently, linear method is the only supported method) -->
+      <LocalThresholdMethod>1</LocalThresholdMethod>
+      <!-- Threshold values need to be in range 0-1000. FM translates them into actual values. -->
+      <LocalThresholds>74,76,77,79,82,85,86,87,88,90,92,93,97,105</LocalThresholds>
+      <!-- 1 = Linear (Currently, linear method is the only supported method) -->
+      <RemoteThresholdMethod>1</RemoteThresholdMethod>
+      <!-- Threshold values need to be in range 0-1000. FM translates them into actual values. -->
+      <RemoteThresholds>74,76,77,79,82,85,86,87,88,90,92,93,97,105</RemoteThresholds>
+    </CongestionExchange>
+
+
+    <!-- Configures support for OPA Switch Telemetry Exchange -->
+    <TelemetryExchange>
+      <!-- 1 = Enable, 0 = Disable -->
+      <Enable>0</Enable>
+      <!-- Turn on additional debug logging for switch telemetry -->
+      <!-- 1 = Enable, 0 = Disable -->
+      <Debug>0</Debug>
+
+      <!-- CSR DWNSTRM_PORT_ENB: -->
+      <!-- Downstream enable indicates downstream ports should be included, disabled by default. -->
+      <!-- 1 = Enable, 0 = Disable -->
+      <DownstreamEnable>0</DownstreamEnable>
+
+      <!-- CSR SCALING_THRESHOLD_ARRAY: -->
+      <!-- 1 = Linear (Currently, linear algorithm is the only supported method) -->
+      <ScalingAlgorithm>1</ScalingAlgorithm>
+      <!-- Threshold values for all 3 coordinates need to be in range 0 to 1000.  -->
+      <!-- FM translates them into actual values. -->
+      <Coord1ScalingThresholds>1,2,3,4,5,6,7,8,9,10,11,12,13,14</Coord1ScalingThresholds>
+      <Coord2ScalingThresholds>1,2,3,4,5,6,7,8,9,10,11,12,13,14</Coord2ScalingThresholds>
+      <Coord3ScalingThresholds>1,2,3,4,5,6,7,8,9,10,11,12,13,14</Coord3ScalingThresholds>
+      <!-- Scaling periods for telemetry flit generation within specified coordinate.        -->
+      <!-- Configured period should be multiple of credit return timer. If not FM will set to -->
+      <!-- the next multiple of credit return timer.                                          -->
+      <Coord1ScalingPeriod>1000</Coord1ScalingPeriod>
+      <Coord2ScalingPeriod>1000</Coord2ScalingPeriod>
+      <Coord3ScalingPeriod>1000</Coord3ScalingPeriod>
+      <!-- CSR TPORT_CFG_CTRL: -->
+      <!-- Enable/disable dropping a packet with excess age value: 1 – Enable; 0 - Disable (Default 1) -->
+      <EnableDropAge>1</EnableDropAge>
+      <!-- Enable/disable incrementing the age value: 1 – Enable; 0 - Disable (Default 1) -->
+      <EnableIncrementAge>1</EnableIncrementAge>
+      <!-- Maximum value of output age value in packet header.  If increment would exceed this, do not -->
+      <!-- iincrement (Default is 7). -->
+      <MaxAge>7</MaxAge>
+      <!-- Selects a per-VL congestion metric as the basis for transmitted telemetry: -->
+      <!-- 0 = PortXmit_VL#_Wait_Cnt, 1 = PortXmitCsgTime_VL#_Cnt (Default) -->
+      <TelemSrcSel>0</TelemSrcSel>
+    </TelemetryExchange>
 
     <!-- Configures support for AdaptiveRouting in Cornelis Switches -->
     <!-- Adaptive Routing monitors the performance of the possible paths between -->
@@ -1712,6 +1951,9 @@
     <AdaptiveRouting>
       <!-- 1 = Enable, 0 = Disable -->
       <Enable>0</Enable>                                                                                               <!--SM_0_ar_enable:dec-->
+      <!-- When set, Fine Grained routing algorithm will be used to route packets -->
+      <!-- If set using fat tree, LMC will be replaced by SDR ignoring LMC tags -->
+      <FineGrained>0</FineGrained>
       <!-- When set, only adjust routes when they are lost. -->
       <!-- If not set, adjust routes when they are lost and -->
       <!-- when congestion is indicated. -->
@@ -1934,6 +2176,9 @@
     <!--  Requires that PreDefinedTopology be enabled. With LidStrategy -->
     <!--  Topology, nodes not in the PreDefinedTopology file will not -->
     <!--  be activated -->
+    <!-- Hierarchical: assign LID and LMC values based on hierarchical -->
+    <!--  routing algorithm. Requires a hierarchical routing algorithm -->
+    <!--  be enabled. -->
     <LidStrategy>Serial</LidStrategy>
 
     <!-- DSAP is part of job startup scalability improvements -->
@@ -2012,6 +2257,13 @@
     <!-- <LoopTestFastMode>0</LoopTestFastMode> -->
     <!-- <LoopTestPackets>5</LoopTestPackets> --> <!-- inject count -->                                                <!--SM_0_loop_test_packets:dec^=-->
     <!-- <LIDSpacing>0x0</LIDSpacing> --> <!-- spacing of LIDs to test LFT -->                                         <!--SM_0_topo_lid_offset:hex-->
+    <!-- The following MaximumLID determines the total count of unicast LIDs. Defaults to 0xbfff. -->
+    <!-- Specified value is rounded up to (1K increment -1). For example, a value of 0xFF -->
+    <!-- would result in MaximumLID of 0x3FF.  Maximum configurable value is (0x00EFFFFF) as -->
+    <!-- LID range 0x00F00000-0x00FFFFFF is reserved for multicast. -->
+    <!-- It can't be reprogrammed in the HFI without bouncing the port. Hence, -->
+    <!-- altering this setting and restarting FM may cause fabric disruption. -->
+    <!-- <MaximumLID>0xbfff</MaximumLID> --> <!-- Value of max supported LID -->                                       <!--SM_0_MaximumLID:hex-->
     <!-- <SaRmppChecksum>0</SaRmppChecksum> --> <!-- RMPP internal checksum -->                                        <!--SM_0_sa_rmpp_checksum:dec-->
     <!-- <DynamicPortAlloc>1</DynamicPortAlloc> -->                                                                    <!--SM_0_dynamic_port_alloc:dec-->
     <!-- <CheckMftResponses>1</CheckMftResponses> -->
@@ -2058,7 +2310,7 @@
 
     <!-- Storm Lake optimizations. -->
     <!-- <LftMultiblock>29</LftMultiblock> --> <!-- LFTs per MAD packet -->
-    <!-- <UseAggregateMADs>1</UseAggregateMADs> --> <!-- Enable aggregate MADs -->
+    <!-- <UseAggregateMADs>0</UseAggregateMADs> --> <!-- Enable aggregate MADs -->
 
     <!-- Cable Info Caching Policy -->
     <!-- The SM can be configured to collect Cable Info data and make -->
@@ -2478,6 +2730,7 @@
     <!-- <SmKey>0x0</SmKey> -->                                                                                        <!--#SM_1_key:hex-->
     <!-- <MKey>0x0</MKey> -->                                                                                          <!--#SM_1_Mkey:hex-->
     <!-- <SwitchLifetime>33ms</SwitchLifetime> -->                                                                     <!--#SM_1_switchlifetime:2n-->
+    <!-- <SwitchMulticastLifetime>2ms</SwitchMulticastLifetime> -->                                                    <!--#SM_1_switchmclifetime:2n-->
     <!-- <HoqLife>8ms</HoqLife> -->                                                                                    <!--#SM_1_hoqlife:2n-->
     <!-- <VLStallCount>7</VLStallCount> -->                                                                            <!--#SM_1_vlstall:dec-->
 
@@ -2524,6 +2777,13 @@
     <!-- <LoopTestOn>0</LoopTestOn> --> <!-- cable loop test -->                                                       <!--#SM_1_loop_test_on:dec-->
     <!-- <LoopTestPackets>20</LoopTestPackets> --> <!-- inject count -->                                               <!--#SM_1_loop_test_packets:dec==1-->
     <!-- <LIDSpacing>0x0</LIDSpacing> --> <!-- spacing of LIDs to test LFT -->                                         <!--#SM_1_topo_lid_offset:hex-->
+    <!-- The following MaximumLID determines the total count of unicast LIDs. Defaults to 0x2fff. -->
+    <!-- Specified value is rounded up to (1K increment -1). For example, a value of 0xFF -->
+    <!-- would result in MaximumLID of 0x3FF.  Maximum configurable value is (0x00EFFFFF) as -->
+    <!-- LID range 0x00F00000-0x00FFFFFF is reserved for multicast. -->
+    <!-- It can't be reprogrammed in the HFI without bouncing the port. Hence, -->
+    <!-- altering this setting and restarting FM may cause fabric disruption. -->
+    <!-- <MaximumLID>0x2fff</MaximumLID> --> <!-- Value of max supported LID -->                                       <!--SM_1_MaximumLID:hex-->
     <!-- <SaRmppChecksum>0</SaRmppChecksum> --> <!-- RMPP internal checksum -->                                        <!--#SM_1_sa_rmpp_checksum:dec-->
     <!-- <DynamicPortAlloc>1</DynamicPortAlloc> -->                                                                    <!--#SM_1_dynamic_port_alloc:dec-->
 
@@ -2620,6 +2880,7 @@
     <!-- <SmKey>0x0</SmKey> -->                                                                                        <!--#SM_2_key:hex-->
     <!-- <MKey>0x0</MKey> -->                                                                                          <!--#SM_2_Mkey:hex-->
     <!-- <SwitchLifetime>33ms</SwitchLifetime> -->                                                                     <!--#SM_2_switchlifetime:2n-->
+    <!-- <SwitchMulticastLifetime>2ms</SwitchMulticastLifetime> -->                                                    <!--#SM_2_switchmclifetime:2n-->
     <!-- <HoqLife>8ms</HoqLife> -->                                                                                    <!--#SM_2_hoqlife:2n-->
     <!-- <VLStallCount>7</VLStallCount> -->                                                                            <!--#SM_2_vlstall:dec-->
 
@@ -2666,6 +2927,13 @@
     <!-- <SyslogFacility>Local6</SyslogFacility> -->
     <!-- <LoopTestOn>0</LoopTestOn> --> <!-- cable loop test -->                                                       <!--#SM_2_loop_test_on:dec-->
     <!-- <LoopTestPackets>20</LoopTestPackets> --> <!-- inject count -->                                               <!--#SM_2_loop_test_packets:dec==1-->
+    <!-- The following MaximumLID determines the total count of unicast LIDs. Defaults to 0x2fff. -->
+    <!-- Specified value is rounded up to (1K increment -1). For example, a value of 0xFF -->
+    <!-- would result in MaximumLID of 0x3FF.  Maximum configurable value is (0x00EFFFFF) as -->
+    <!-- LID range 0x00F00000-0x00FFFFFF is reserved for multicast. -->
+    <!-- It can't be reprogrammed in the HFI without bouncing the port. Hence, -->
+    <!-- altering this setting and restarting FM may cause fabric disruption. -->
+    <!-- <MaximumLID>0x2fff</MaximumLID> --> <!-- Value of max supported LID -->                                       <!--SM_2_MaximumLID:hex-->
     <!-- <SaRmppChecksum>0</SaRmppChecksum> --> <!-- RMPP internal checksum -->                                        <!--#SM_2_sa_rmpp_checksum:dec-->
     <!-- <DynamicPortAlloc>1</DynamicPortAlloc> -->                                                                    <!--#SM_2_dynamic_port_alloc:dec-->
 
@@ -2762,6 +3030,7 @@
     <!-- <SmKey>0x0</SmKey> -->                                                                                        <!--#SM_3_key:hex-->
     <!-- <MKey>0x0</MKey> -->                                                                                          <!--#SM_3_Mkey:hex-->
     <!-- <SwitchLifetime>33ms</SwitchLifetime> -->                                                                     <!--#SM_3_switchlifetime:2n-->
+    <!-- <SwitchMulticastLifetime>2ms</SwitchMulticastLifetime> -->                                                    <!--#SM_3_switchmclifetime:2n-->
     <!-- <HoqLife>8ms</HoqLife> -->                                                                                    <!--#SM_3_hoqlife:2n-->
     <!-- <VLStallCount>7</VLStallCount> -->                                                                            <!--#SM_3_vlstall:dec-->
 
@@ -2809,6 +3078,13 @@
     <!-- <LoopTestOn>0</LoopTestOn> --> <!-- cable loop test -->                                                       <!--#SM_3_loop_test_on:dec-->
     <!-- <LoopTestPackets>20</LoopTestPackets> --> <!-- inject count -->                                               <!--#SM_3_loop_test_packets:dec==1-->
     <!-- <LIDSpacing>0x0</LIDSpacing> --> <!-- spacing of LIDs to test LFT -->                                         <!--#SM_3_topo_lid_offset:hex-->
+    <!-- The following MaximumLID determines the total count of unicast LIDs. Defaults to 0x2fff. -->
+    <!-- Specified value is rounded up to (1K increment -1). For example, a value of 0xFF -->
+    <!-- would result in MaximumLID of 0x3FF.  Maximum configurable value is (0x00EFFFFF) as -->
+    <!-- LID range 0x00F00000-0x00FFFFFF is reserved for multicast. -->
+    <!-- It can't be reprogrammed in the HFI without bouncing the port. Hence, -->
+    <!-- altering this setting and restarting FM may cause fabric disruption. -->
+    <!-- <MaximumLID>0x2fff</MaximumLID> --> <!-- Value of max supported LID -->                                       <!--SM_3_MaximumLID:hex-->
     <!-- <SaRmppChecksum>0</SaRmppChecksum> --> <!-- RMPP internal checksum -->                                        <!--#SM_3_sa_rmpp_checksum:dec-->
     <!-- <DynamicPortAlloc>1</DynamicPortAlloc> -->                                                                    <!--#SM_3_dynamic_port_alloc:dec-->
 

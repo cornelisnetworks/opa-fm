@@ -1,6 +1,7 @@
 /* BEGIN_ICS_COPYRIGHT7 ****************************************
 
 Copyright (c) 2015-2020, Intel Corporation
+Copyright (c) 2021-2026, Cornelis Networks
 
 Redistribution and use in source and binary forms, with or without
 modification, are permitted provided that the following conditions are met:
@@ -10,7 +11,7 @@ modification, are permitted provided that the following conditions are met:
     * Redistributions in binary form must reproduce the above copyright
       notice, this list of conditions and the following disclaimer in the
       documentation and/or other materials provided with the distribution.
-    * Neither the name of Intel Corporation nor the names of its contributors
+    * Neither the name of Cornelis Networks nor the names of its contributors
       may be used to endorse or promote products derived from this software
       without specific prior written permission.
 
@@ -71,8 +72,8 @@ struct NodeData_s;
 struct SystemData_s;
 struct omgt_port;
 
-// Selection indicies for SCVL* tables
-typedef enum { Enum_SCVLt, Enum_SCVLnt, Enum_SCVLr } ScvlEnum_t;
+// Selection indices for SCVL* tables
+typedef enum { Enum_SCVLt, Enum_SCVLnt, Enum_SCVLr, Enum_Max_SCVL } ScvlEnum_t;
 
 // selection of PortState for FindPortStatePoint, includes all of IB_PORT_STATE
 // plus these additional special searches
@@ -85,19 +86,31 @@ typedef struct PortMaskSC2SCMap_s {
 	STL_SCSCMAP	*SC2SCMap;
 } PortMaskSC2SCMap;
 
-#define SC2SCMAPLIST_MAX 1
+typedef struct PortMaskSitSCVLTMap_s {
+	LIST_ITEM SitSCVLTMapListEntry;	// QOSData.SitSCVLTMapList
+	STL_PORTMASK outports[STL_MAX_PORTMASK]; // egress ports for this map
+	STL_SIT_SCVLTMAP *SitSCVLTMap;
+} PortMaskSitSCVLTMap;
+
+#define SC2SCMAPLIST_MAX 2
 // QOS information for a Port in the fabric
 typedef struct QOSData_s {
 	union {
 		STL_VLARB_TABLE VLArbTable[4]; // One table per type, low, high, preempt, preempt matrix
+		STL_BW_ARB_TABLE BwArbTable[2];	// One table for BW Groups, one for preempt matrix used for VL Arbitration
 	} u;
 
 	QUICK_LIST	SC2SCMapList[SC2SCMAPLIST_MAX];	// PortMaskSC2SCMap
 	STL_SLSCMAP	*SL2SCMap; // only defined for HFI and SW port 0
 	STL_SCSLMAP	*SC2SLMap; // only defined for HFI and SW port 0
-	STL_SCVLMAP	SC2VLMaps[3]; // VL_t, _nt, and _r; indicies given by ScvlEnum_t
+	STL_SCVLMAP	SC2VLMaps[Enum_Max_SCVL]; // VL_t, _nt, and _r; indices given by ScvlEnum_t
+	QUICK_LIST SitSCVLTMapList;	// SC Mapping Table list
 } QOSData;
 
+// QOS information for a STL2 switch internal tables
+typedef struct SwQOSData_s {
+	STL_BW_ARB_TABLE BwArbTable;	// BW Groups used for VL Arbitration
+} SwQOSData;
 
 // How many STL_CABLE_INFO structs to store per port
 #define PORTDATA_CABLEINFO_SIZE	4
@@ -122,6 +135,11 @@ typedef struct PortData_s {
 	uint32 rate;			// Active rate for this port
 	STL_LID	EndPortLID;				// LID to get to device with this port
 	STL_PORT_INFO	PortInfo;			// do not use LocalPortNum,use PortNum above
+	STL_PORT_SUBDIVISION_PORT_TYPE PsdPortType;
+	STL_PORT_INFO_EXTENSION	PortInfoExtension;		// do not use LocalPortNum,use PortNum above
+	/* Annex A18 data; NULL unless SA reported this physical HFI port
+	 * as virtualization-enabled. */
+	struct VirtData_s *pVirt;
 	STL_LINKDOWN_REASON LinkDownReasons[STL_NUM_LINKDOWN_REASONS];
 
 
@@ -147,6 +165,7 @@ typedef struct PortData_s {
 		} routes;			// for TabulateRoutes of any topology
 	} analysisData;	// per port holding space for transient analysis data
 	STL_BUFFER_CONTROL_TABLE *pBufCtrlTable;
+	STL_SWITCH_CONG_EXG_BLK *pCongExchange;
 	// 128 table entries allocate when needed
 	STL_HFI_CONGESTION_CONTROL_TABLE_ENTRY *pCongestionControlTableEntries;
     uint16_t CCTI_Limit;
@@ -157,7 +176,45 @@ typedef struct PortData_s {
 	// STL_CIB_STD_HIGH_PAGE_ADDR stored starting at pCableInfoData[0]
 	uint8_t *pCableInfoData;
 	void *context;					// application specific field
+
+	STL_SWITCH_TELEM_EXG_MONITOR swTelemExgMonitor;	// switch general telemetry monitor info
+	STL_SWITCH_TELEM_EXG_TX_PORT_BLK swTelemExgTxPort;
+	STL_HFI_CONGESTION_CONTROL_EXCHANGE hfiCongCtrlExchange;
+	boolean isValidHfiCongCtrlExch; //For use in opareport only. always used in conjunction with hfiCongCtrlExchange. 1 indicated the port has valid hfiCongCtrlExchange data
+
 } PortData;
+
+/* Annex A18 VPort as reported by the SA VNodeRecord, joined with the matching
+ * VPortInfoRecord. Topology/opareport-side mirror of the SM's VPort_t (a
+ * separate type since Topology and Esm are different libraries). */
+typedef struct VPortData_s {
+	cl_map_item_t	JoinEntry;		/* transient: sweep-time (VPortLID,VPortIndex) join map key */
+	cl_map_item_t	LidEntry;		/* transient: report-time LID-sorted map key */
+	PortData		*physPortp;		/* parent physical HFI port */
+	EUI64			VPortGUID;		/* RID.VPortGUID (== VNodeInfo.PortGUID) */
+	STL_LID			VPortLID;		/* RID.VPortLID */
+	uint16			VPortIndex;		/* RID.VPortIndex */
+	uint8			hasVPortInfo:1;	/* VPortInfo below was joined from VPortInfoRecord */
+	uint8			spare:7;
+	STL_VNODE_INFO			VNodeInfo;	/* NodeGUID = VHCA identity, PortGUID = VPort identity */
+	STL_VNODE_DESCRIPTION	VNodeDesc;
+	STL_VPORT_INFO			VPortInfo;	/* valid only if hasVPortInfo */
+	/* VPortGUIDInfo blocks, joined from VPortGUIDInfoRecord. Allocated only
+	 * when at least one record was received; NumGuidBlocks entries, of which
+	 * bit n of GuidBlockMask is set if block n was actually received. */
+	STL_VPORT_GUID_INFO		*pGuidBlocks;
+	uint32					GuidBlockMask;
+	uint8					NumGuidBlocks;
+} VPortData;
+
+/* Per-physical-port virtualization data. Allocated only for ports that appear
+ * in a VirtualizationInfoRecord. */
+typedef struct VirtData_s {
+	STL_VIRTUALIZATION_INFO	VirtInfo;	/* from VirtualizationInfoRecord */
+	uint32		MaxVPorts;				/* sweep-time counting pass result (array capacity) */
+	uint32		NumVPorts;				/* valid entries in VPorts[] */
+	VPortData	*VPorts;				/* SA order, ascending VPortIndex; NULL if none */
+} VirtData;
 
 // additional information about cable for a link, from topology input
 // we limit sizes to make output formatting easier
@@ -272,6 +329,33 @@ typedef struct IouData_s {
 } IouData;
 #endif
 
+/* STL HFT Data Types */
+#define STL_HFT_CONTROL_DATA			0
+#define STL_HFT_SELECT_DATA 			1
+#define STL_HFT_TABLE_CONTROL_DATA	 	2
+#define STL_HFT_ROUTE_DATA	 			3
+#define STL_HFT_OVERRIDE_DATA			4
+#define STL_HFT_BCAM_OVERRIDE_DATA		5
+#define STL_HFT_MAX_DATA_TYPES			6
+
+typedef struct _STL_HFT_DATA {
+	STL_PORTMASK					Ports[STL_MAX_PORTMASK];
+	uint8							TableType;
+	uint8							TableNum;
+	uint16							TableSize;
+	uint8							EntrySize;
+	STL_MATCH_DATA					BcamOverridesMask;	/* BCAM mask is identical for all entries */
+	union {
+		void						*HftPtr;
+		STL_HIERARCHICAL_CONTROL	*Control;
+		STL_HFT_SELECT 				*Select;
+		STL_HFT_TBL_CONTROL    		*TableControl;
+		STL_HFT_BLK					*Routes;
+		STL_HFT_OVERRIDE			*Overrides;
+		STL_HFT_BCAM_OVERRIDE		*BcamOverrides;
+	} Hft;
+	struct _STL_HFT_DATA			*next;
+} STL_HFT_DATA;
 
 
 // detailed information specific to an IB Switch in the fabric
@@ -286,6 +370,8 @@ typedef struct SwitchData_s {
 	uint32	LinearFDBSize;
 	STL_LINEAR_FORWARDING_TABLE	*LinearFDB;
 
+	uint32	HFTOverrideSize;
+	STL_HFT_DATA	*Hft[STL_HFT_MAX_DATA_TYPES];
 
 	/**
 		Lower upper-bound on number of entries allocated.
@@ -313,12 +399,13 @@ typedef struct SwitchData_s {
 
 	uint32	PortGroupFDBSize;
 	STL_PORT_GROUP_FORWARDING_TABLE	*PortGroupFDB;
+	SwQOSData	*pQOS;				// optional QOS
 
 } SwitchData;
 
 /*
 	Information about a Node in the fabric.
-	The SA reports a NodeRecord per port, we coallese all nodes with
+	The SA reports a NodeRecord per port, we coalesce all nodes with
 	the same GUID into a single structure.
 	As such the Port specific fields in the NodeInfo (PortGUID
 	and LocalPortNumber) are zeroed and should not be used.
@@ -360,10 +447,24 @@ typedef struct NodeData_s {
 		STL_HFI_CONGESTION_LOG Hfi;
 	} CongestionLog;
 
+
+	STL_SWITCH_TELEM_EXG_CONFIG swTelemExgConfig;
+
 	uint8_t coreSwitch;  // (fabric_sim) fat tree non-edge switch
 	uint8_t visited; // (opasnapconfig) has this node been visited
 	uint8_t valid; // (opasnapconfig) whether node exists in proper location from snapshot
 	uint8_t path[64]; // (opasnapconfig) path we traversed to get to this node
+
+		
+	/* Variable for port subdivision feature in Fabric_sim */
+	int numNativePorts; 
+	int numAtomicPorts;
+
+	int subdividedNativeHFIPorts;
+	int nonSubdividedNativeHFIPorts; 
+	int subdividedNativeISLPorts; 
+	int nonSubdividedNativeISLPorts; 
+	unsigned int portSubdivisionLevel;
 } NodeData;
 
 
@@ -446,7 +547,7 @@ typedef struct clDeviceData_s {
    STL_LID         Lid;
    NodeData        *nodep; 
    clConnData_t    *Connections[CREDIT_LOOP_DEVICE_MAX_CONNECTIONS][STL_MAX_SCS];       // 36 port switch + 1 for port zero
-   cl_qmap_t       map_dlid_to_route;
+   cl_qmap_t       map_dlid_to_route[MAX_STL_PORTS+1];
 } clDeviceData_t; 
 
 typedef struct clRouteData_s {
@@ -454,7 +555,7 @@ typedef struct clRouteData_s {
    PortData        *portp;
 } clRouteData_t; 
 
-typedef struct clVertixData_s {
+typedef struct clVertexData_s {
    cl_map_item_t   AllVerticesEntry; // key is connection memory address
    clConnData_t    *Connection; 
    uint32          Id; 
@@ -467,7 +568,7 @@ typedef struct clVertixData_s {
    uint32          InboundInuseCount; 
    uint32          InboundLength; 
    int             *Inbound;
-} clVertixData_t; 
+} clVertexData_t; 
 
 typedef struct clArcData_s {
    cl_map_item_t   AllArcsEntry; // key is combination of source & sink ids
@@ -489,7 +590,7 @@ typedef struct clGraphData_s {
    uint32          NumVertices; 
    uint32          NumActiveVertices; 
    uint32          VerticesLength; 
-   clVertixData_t  **Vertices; 
+   clVertexData_t  **Vertices; 
    uint32          NumArcs; 
    //QUICK_LIST      Arcs; 
    cl_qmap_t       Arcs; 
@@ -498,10 +599,10 @@ typedef struct clGraphData_s {
    cl_qmap_t       map_conn_to_vertex_conn;
 } clGraphData_t; 
 
-typedef struct clVertixDataDistance_s {
-   cl_map_item_t   AllVerticesEntry;          // key is Vertix Id
-   clVertixData_t  *vertixp;
-} clVertixDataDistance_t; 
+typedef struct clVertexDataDistance_s {
+   cl_map_item_t   AllVerticesEntry;          // key is Vertex Id
+   clVertexData_t  *vertexp;
+} clVertexDataDistance_t; 
 
 typedef struct clDijkstraDistancesAndRoutes_s {
     uint32          **distances;
@@ -571,6 +672,7 @@ typedef enum {
 	FF_SMADIRECT		=0x000000400,	// Force direct SMA access
 	FF_BUFCTRLTABLE		=0x000000800,	// BufferControlData collected
 	FF_DOWNPORTINFO		=0x000001000,	// Get PortInfo for Down switch ports
+	FF_HFTDIRECT		=0x000002000,	// Force HFT tables for direct SMA (hidden)
 	FF_CABLELOWPAGE		=0x000004000,	//Get Lower memory of Cable Info
 } FabricFlags_t;
 
@@ -605,7 +707,7 @@ typedef struct FabricData_s {
 	QUICK_LIST AllVFs;		// list of VFData_t
 #if !defined(VXWORKS) || defined(BUILD_DMC)
 	QUICK_LIST AllIOUs;		// sorted by NodeGUID
-	// AllIOCs uses IOCGUID as the primary key and NodeGUID as secodary key
+	// AllIOCs uses IOCGUID as the primary key and NodeGUID as secondary key
 	cl_qmap_t AllIOCs;		// items are IocData
 #endif
 	cl_qmap_t AllSMs;		// items are SMData, key is PortGuid
@@ -850,6 +952,8 @@ extern FSTATUS NodeDataAllocateSwitchData(FabricData_t *fabricp, NodeData *nodep
 extern FSTATUS NodeDataAllocateFDB(FabricData_t *fabricp, NodeData *nodep,
                 uint32 LinearFDBSize);
 extern FSTATUS SwitchDataAllocateQOS(SwitchData *sw);
+extern FSTATUS NodeDataAllocateHftData(FabricData_t *fabricp, NodeData *nodep, int tableType, int tableNum);
+extern void NodeDataRemoveHftData(FabricData_t *fabricp, NodeData *nodep, STL_HFT_DATA *hft);
 
 /**
 	Adjust amount of memory allocated for Linear and Multicast FDB tables.
@@ -885,11 +989,17 @@ extern FSTATUS PortDataAllocateQOSData(FabricData_t *fabricp, PortData *portp);
 extern void PortDataFreeBufCtrlTable(FabricData_t *fabricp, PortData *portp);
 /// @param fabricp optional, can be NULL
 extern FSTATUS PortDataAllocateBufCtrlTable(FabricData_t *fabricp, PortData *portp);
+/// @param fabricp optional, can be NULL
+extern void PortDataFreeCongExchange(FabricData_t *fabricp, PortData *portp);
+/// @param fabricp optional, can be NULL
+extern FSTATUS PortDataAllocateCongExchange(FabricData_t *fabricp, PortData *portp);
 
 /// @param fabricp optional, can be NULL
 extern void PortDataFreeCableInfoData(FabricData_t *fabricp, PortData *portp);
 /// @param fabricp optional, can be NULL
 extern FSTATUS PortDataAllocateCableInfoData(FabricData_t *fabricp, PortData *portp);
+/// @param fabricp optional, can be NULL
+extern void PortDataFreeVirtData(FabricData_t *fabricp, PortData *portp);
 
 /// @param fabricp optional, can be NULL
 extern void PortDataFreeCongestionControlTableEntries(FabricData_t *fabricp, PortData *portp);
@@ -946,7 +1056,8 @@ extern FSTATUS FabricDataRemoveLink(FabricData_t *fabricp, PortData *p1);
 
 extern void QOSDataAddSCSCMap(PortData *portp, uint8_t outport, int extended, const STL_SCSCMAP *pSCSC);
 extern STL_SCSCMAP * QOSDataLookupSCSCMap(PortData *portp, uint8_t outport, int extended);
-
+extern void QOSDataAddSitSCVLTMap(PortData *portp, uint8_t outport, const STL_SIT_SCVLTMAP *pSitSCVLTMap);
+extern STL_SIT_SCVLTMAP * QOSDataLookupSitSCVLTMap(PortData *portp, uint8_t outport);
 // Set update lookup tables due to PortState, LID or LMC change for port.
 // Typical use is when a SetPortInfo on neighbor causes a link state change
 // For use by fabric simulator.
@@ -955,6 +1066,8 @@ extern void PortDataStateChanged(FabricData_t *fabricp, PortData *portp);
 // assumes pInfo already validated and any Noop fields filled in with correct
 // values.
 extern void PortDataSetPortInfo(FabricData_t *fabricp, PortData *portp, STL_PORT_INFO *pInfo);
+
+extern void PortDataSetPortInfoExtension(FabricData_t *fabricp, PortData *portp, STL_PORT_INFO_EXTENSION *pInfo);
 
 extern void DestroyFabricData(FabricData_t *fabricp);
 
@@ -979,7 +1092,7 @@ extern void CLDijkstraFreeDistancesAndRoutes(clDijkstraDistancesAndRoutes_t *drp
 // Compare functions to invoke the necessary Compare functions to cover the
 // fabric vs expected objects of interest.  One exception is the comparison
 // for Details and Cable information which is only available in topology.xml
-// In this case, the fabric seach will check the resolved expected object
+// In this case, the fabric search will check the resolved expected object
 // This permits the majority of fabric related operations, such as opareport,
 // to make use of Details and Cable information from topology.xml while
 // only considering fabric objects.
@@ -988,6 +1101,19 @@ extern void CLDijkstraFreeDistancesAndRoutes(clDijkstraDistancesAndRoutes_t *drp
 extern PortData * FindNodePort(NodeData *nodep, uint8 port);
 // search for the PortData corresponding to the given lid
 extern PortData * FindLid(FabricData_t* fabricp, STL_LID lid);
+/* Annex A18: find the VPort (index != 0) owning the given LID, or NULL.
+ * A LID which is also a physical port LID is never reported as a VPort LID. */
+extern VPortData * FindVPortLid(FabricData_t *fabricp, STL_LID lid);
+/* Annex A18: find the VPort (index != 0) with the given VPortGUID, or NULL.
+ * A GUID which is also a physical port GUID is never reported as a VPort. */
+extern VPortData * FindVPortGuid(FabricData_t *fabricp, EUI64 guid);
+/* Annex A18: find a VPort (index != 0) of the VNode (VHCA) with the given
+ * VNodeGUID; returns the one with the lowest (physical port GUID, VPortIndex)
+ * and the number of matching VPorts in *count (may be NULL).  A GUID which
+ * is also a physical node GUID is never reported as a VNode. */
+extern VPortData * FindVPortNodeGuid(FabricData_t *fabricp, EUI64 guid, uint32 *count);
+/* TRUE if portp (an HFI port) has a VPort (index != 0) owning the given LID */
+extern boolean PortOwnsVPortLid(const PortData *portp, STL_LID lid);
 // search for the PortData corresponding to the given port Guid
 extern PortData * FindPortGuid(FabricData_t* fabricp, EUI64 guid);
 extern FSTATUS FindPortGuidPoint(FabricData_t *fabricp, EUI64 guid, Point *pPoint, uint8 find_flag, int silent);
@@ -1052,15 +1178,24 @@ extern FSTATUS SmaGetSwitchInfo(struct omgt_port *port, STL_LID dlid, STL_LID sl
 extern FSTATUS SmaGetPortInfo(struct omgt_port *port, STL_LID dlid, STL_LID slid, uint8_t* path, uint8_t portNum, uint8_t smConfigStarted, STL_PORT_INFO *pPortInfo);
 extern FSTATUS SmaGetPartTable(struct omgt_port *port, STL_LID dlid, STL_LID slid, uint8_t* path, uint8_t portNum, uint16_t block, STL_PARTITION_TABLE *pPartTable);
 extern FSTATUS SmaGetVLArbTable(struct omgt_port *port, STL_LID dlid, STL_LID slid, uint8_t* path, uint8_t portNum, uint8_t part, STL_VLARB_TABLE *pVLArbTable);
+extern FSTATUS SmaGetBWArb(struct omgt_port *port, STL_LID dlid, STL_LID slid, uint8_t* path, uint8_t portNum, uint8_t part, uint8_t internal, STL_BW_ARB_TABLE *pBWArb);
 extern FSTATUS SmaGetSLSCMappingTable(struct omgt_port *port, STL_LID dlid, STL_LID slid, uint8_t* path, STL_SLSCMAP *pSLSCMap);
 extern FSTATUS SmaGetSCSLMappingTable(struct omgt_port *port, STL_LID dlid, STL_LID slid, uint8_t* path, STL_SCSLMAP *pSCSLMap);
 extern FSTATUS SmaGetSCSCMappingTable(struct omgt_port *port, STL_LID dlid, STL_LID slid, uint8_t* path, uint8_t in_port, uint8_t out_port, STL_SCSCMAP *pSCSCMap);
 extern FSTATUS SmaGetSCVLMappingTable(struct omgt_port *port, STL_LID dlid, STL_LID slid, uint8_t* path, uint8_t port_num, STL_SCVLMAP *pSCVLMap, uint16_t attr);
+
+extern FSTATUS SmaGetSitSCVLtMappingTable(struct omgt_port *port, STL_LID dlid, STL_LID slid, uint8_t* path, uint8_t port_num, STL_SIT_SCVLTMAP *pSitSCVLtMap, uint16_t attr);
+
 extern FSTATUS SmaGetLinearFDBTable(struct omgt_port *port, STL_LID dlid, STL_LID slid, uint8_t* path, uint16_t block, STL_LINEAR_FORWARDING_TABLE *pFDB);
 extern FSTATUS SmaGetMulticastFDBTable(struct omgt_port *port, STL_LID dlid, STL_LID slid, uint8_t* path, uint32_t block, uint8_t position, STL_MULTICAST_FORWARDING_TABLE *pFDB);
 extern FSTATUS SmaGetPortGroupFDBTable(struct omgt_port *port, STL_LID dlid, STL_LID slid, uint8_t* path, uint16 block, STL_PORT_GROUP_FORWARDING_TABLE *pFDB);
 extern FSTATUS SmaGetPortGroupTable(struct omgt_port *port, STL_LID dlid, STL_LID slid, uint8_t* path, uint16 block, STL_PORT_GROUP_TABLE *pPGT);
 
+extern FSTATUS SmaGetHierarchicalFDBTable(struct omgt_port *port, STL_LID dlid, STL_LID slid, uint8_t* path, uint8_t portNum, uint8_t table, uint16_t block, uint16_t numBlocks, STL_HIERARCHICAL_FORWARDING_TABLE *pFDB);
+extern FSTATUS SmaGetHierarchicalTableControl(struct omgt_port *port, STL_LID dlid, STL_LID slid, uint8_t* path, uint8_t portNum, uint8_t table,  STL_HIERARCHICAL_TABLE_CONTROL *pHft);
+extern FSTATUS SmaGetHierarchicalControl(struct omgt_port *port, STL_LID dlid, STL_LID slid, uint8_t* path,  STL_HIERARCHICAL_CONTROL *pHft);
+extern FSTATUS SmaGetHierarchicalTableSelect(struct omgt_port *port, STL_LID dlid, STL_LID slid, uint8_t* path, uint16_t block, uint16_t numBlocks, STL_HIERARCHICAL_TABLE_SELECT *pHFT);
+extern FSTATUS SmaGetHierarchicalOverride(struct omgt_port *port, STL_LID dlid, STL_LID slid, uint8_t* path, uint8_t portNum, uint16_t entry, uint16_t numEntries, STL_HIERARCHICAL_OVERRIDE *pHFT);
 extern FSTATUS SmaGetBufferControlTable(struct omgt_port *port, STL_LID dlid, STL_LID slid, uint8_t* path, uint8_t startPort, uint8_t endPort, STL_BUFFER_CONTROL_TABLE pBCT[]);
 extern FSTATUS SmaGetCableInfo(struct omgt_port *port, STL_LID dlid, STL_LID slid, uint8_t* path, uint8_t portNum, uint16_t addr, uint8_t len, uint8_t *data);
 
@@ -1068,17 +1203,26 @@ extern FSTATUS SmaSetSwitchInfo(struct omgt_port *port, STL_LID dlid, STL_LID sl
 extern FSTATUS SmaSetPortInfo(struct omgt_port *port, STL_LID dlid, STL_LID slid, uint8_t* path, uint8_t portNum, STL_PORT_INFO *pPortInfo);
 extern FSTATUS SmaSetPartTable(struct omgt_port *port, STL_LID dlid, STL_LID slid, uint8_t* path, uint8_t portNum, uint16_t block, STL_PARTITION_TABLE *pPartTable);
 extern FSTATUS SmaSetVLArbTable(struct omgt_port *port, STL_LID dlid, STL_LID slid, uint8_t* path, uint8_t portNum, uint8_t part, STL_VLARB_TABLE *pVLArbTable);
+extern FSTATUS SmaSetBWArb(struct omgt_port *port, STL_LID dlid, STL_LID slid, uint8_t* path, uint8_t numPorts, uint8_t part, uint8_t internal, uint8_t allPorts, STL_BW_ARB *pBWArb);
 extern FSTATUS SmaSetSLSCMappingTable(struct omgt_port *port, STL_LID dlid, STL_LID slid, uint8_t* path, STL_SLSCMAP *pSLSCMap);
 extern FSTATUS SmaSetSCSLMappingTable(struct omgt_port *port, STL_LID dlid, STL_LID slid, uint8_t* path, STL_SCSLMAP *pSCSLMap);
 extern FSTATUS SmaSetSCSCMappingTable(struct omgt_port *port, STL_LID dlid, STL_LID slid, uint8_t* path, uint8_t in_port, uint8_t out_port, STL_SCSCMAP *pSCSCMap);
 extern FSTATUS SmaSetSCVLMappingTable(struct omgt_port *port, STL_LID dlid, STL_LID slid, uint8_t* path, boolean asyncUpdate, boolean allPorts, uint8_t portNum, STL_SCVLMAP *pSCVLMap, uint16_t attr);
+extern FSTATUS SmaSetSitSCVLtMappingTable(struct omgt_port *port, STL_LID dlid, STL_LID slid, uint8_t* path,boolean asyncUpdate, boolean allPorts, uint8_t portNum, STL_SIT_SCVLTMAP *pSitSCVLtMap, uint16_t attr);
 extern FSTATUS SmaSetBufferControlTable(struct omgt_port *port, STL_LID dlid, STL_LID slid, uint8_t* path, uint8_t startPort, uint8_t endPort, STL_BUFFER_CONTROL_TABLE pBCT[]);
 extern FSTATUS SmaSetLinearFDBTable(struct omgt_port *port, STL_LID dlid, STL_LID slid, uint8_t* path, uint16_t block, STL_LINEAR_FORWARDING_TABLE *pFDB);
 extern FSTATUS SmaSetMulticastFDBTable(struct omgt_port *port, STL_LID dlid, STL_LID slid, uint8_t* path, uint32_t block, uint8_t position, STL_MULTICAST_FORWARDING_TABLE *pFDB);
 
+extern FSTATUS SmaSetHierarchicalFDBTable(struct omgt_port *port, STL_LID dlid, STL_LID slid, uint8_t* path, uint8_t table, uint8_t entrySize, uint16_t block, uint16_t numBlocks, STL_HIERARCHICAL_FORWARDING_TABLE *pFDB);
+extern FSTATUS SmaSetHierarchicalTableControl(struct omgt_port *port, STL_LID dlid, STL_LID slid, uint8_t* path, uint8_t table,  STL_HIERARCHICAL_TABLE_CONTROL *pHft);
+extern FSTATUS SmaSetHierarchicalControl(struct omgt_port *port, STL_LID dlid, STL_LID slid, uint8_t* path,  STL_HIERARCHICAL_CONTROL *pHft);
+extern FSTATUS SmaSetHierarchicalTableSelect(struct omgt_port *port, STL_LID dlid, STL_LID slid, uint8_t* path, uint16_t block, uint16_t numBlocks, STL_HIERARCHICAL_TABLE_SELECT *pHFT);
+extern FSTATUS SmaSetHierarchicalOverride(struct omgt_port *port, STL_LID dlid, STL_LID slid, uint8_t* path, uint16_t entry, uint16_t numEntries, STL_HIERARCHICAL_OVERRIDE *pHFT);
 extern FSTATUS SmaGetCongestionInfo(struct omgt_port *port, STL_LID dlid, STL_LID slid, uint8_t* path, STL_CONGESTION_INFO *pCongestionInfo);
 extern FSTATUS SmaGetHFICongestionControlTable(struct omgt_port *port, STL_LID dlid, STL_LID slid, uint8_t* path, uint16_t block, uint16_t numBlocks, STL_HFI_CONGESTION_CONTROL_TABLE *pHfiCongestionControl);
-
+extern FSTATUS SmaGetPortTelemExch(struct omgt_port *port, STL_LID dlid, STL_LID slid, uint8_t* path, uint8_t portNum, uint8_t smConfigStarted, STL_SWITCH_TELEMETRY_EXCHANGE *pTelemE);
+extern FSTATUS SmaGetHFICongestionControlExchange(struct omgt_port *port, STL_LID dlid, STL_LID slid, uint8_t* path, STL_HFI_CONGESTION_CONTROL_EXCHANGE *pHfiCongestionControlExchange);
+extern FSTATUS SmaGetSwitchCongestionExchange(struct omgt_port *port, STL_LID dlid, STL_LID slid, uint8_t* path, uint8_t portNum, STL_SWITCH_CONGESTION_EXCHANGE *pSwCongExch);
 // mad queries to PMA and DMA (from Topology/mad.c)
 extern FSTATUS InitMad(EUI64 portguid, FILE *verbose_file);
 extern void DestroyMad(void);
@@ -1268,10 +1412,20 @@ typedef enum {
 extern FSTATUS Sweep(EUI64 portGuid, FabricData_t *fabricp, FabricFlags_t fflags, SweepFlags_t flags, int quiet, int ms_timeout);
 
 //extern FSTATUS GetPathToPort(EUI64 portGuid, PortData *portp, uint16 pkey);
+/* as GetPaths, but either endpoint may be a VPort (NULL = the physical port) */
+extern FSTATUS GetPathsVPort(struct omgt_port *port, PortData *portp1, VPortData *vp1,
+				 PortData *portp2, VPortData *vp2, PQUERY_RESULT_VALUES *ppQueryResults);
+/* as GenPaths, but either endpoint may be a VPort (NULL = the physical port) */
+extern FSTATUS GenPathsVPort(FabricData_t *fabricp, PortData *portp1, VPortData *vp1,
+				PortData *portp2, VPortData *vp2,
+				IB_PATH_RECORD **ppPathRecords, uint32 *pNumPathRecords);
 extern FSTATUS GetPaths(struct omgt_port *port, PortData *portp1, PortData *portp2,
 						PQUERY_RESULT_VALUES *ppQueryResults);
 extern FSTATUS GetTraceRoute(struct omgt_port *port, IB_PATH_RECORD *pathp,
 							 PQUERY_RESULT_VALUES *ppQueryResults);
+extern FSTATUS GetTraceRouteVPort(struct omgt_port *port, FabricData_t *fabricp,
+					PortData *portp1, PortData *portp2, IB_PATH_RECORD *pathp,
+					PQUERY_RESULT_VALUES *ppQueryResults);
 extern FSTATUS GetAllPortCounters(EUI64 portGuid, IB_GID localGid, FabricData_t *fabricp,
 			   	Point *focus, boolean limitstats, boolean quiet, uint32 begin, uint32 end);
 extern FSTATUS GetAllFDBs( EUI64 portGuid, FabricData_t *fabricp, Point *focus,
@@ -1467,6 +1621,21 @@ static __inline uint32 ComputeMulticastFDBSize(const STL_SWITCH_INFO *pSwitchInf
 			pSwitchInfo->MulticastFDBTop-STL_LID_MULTICAST_BEGIN+1 : 0;
 }
 
+static __inline int getBwMeter(PortData *p, int *res)
+{
+	NodeData *n = p->nodep;
+
+	if (n->NodeInfo.NodeType == STL_NODE_SW && p->PortNum != 0) {
+		cl_map_item_t *it = cl_qmap_get(&n->Ports, 0);
+		if (it == cl_qmap_end(&n->Ports))
+			return 1;
+
+		p = PARENT_STRUCT(it, PortData, NodePortsEntry);
+	}
+
+	*res = p->PortInfo.CapabilityMask3.s.VLSchedulingConfig == STL_VL_SCHED_MODE_BW_METER;
+	return 0;
+}
 
 static __inline int getVLArb(PortData *p, int *res)
 {
@@ -1512,6 +1681,14 @@ static inline int getIsVLrSupported(NodeData *nodep, PortData *portp)
 {
 	PortData* port = getCapabilityPortData(nodep, portp);
 	if (port && port->PortInfo.CapabilityMask3.s.IsVLrSupported)
+		return 1;
+	return 0;
+}
+
+static inline int getIsSitSCVLtSupported(NodeData *nodep, PortData *portp)
+{
+	PortData* port = getCapabilityPortData(nodep, portp);
+	if (port && port->PortInfo.CapabilityMask4.s.IsSitSCVLtSupported)
 		return 1;
 	return 0;
 }

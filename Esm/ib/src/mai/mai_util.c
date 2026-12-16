@@ -1,6 +1,7 @@
 /* BEGIN_ICS_COPYRIGHT5 ****************************************
 
 Copyright (c) 2015-2020, Intel Corporation
+Copyright (c) 2021-2026, Cornelis Networks
 
 Redistribution and use in source and binary forms, with or without
 modification, are permitted provided that the following conditions are met:
@@ -10,7 +11,7 @@ modification, are permitted provided that the following conditions are met:
     * Redistributions in binary form must reproduce the above copyright
       notice, this list of conditions and the following disclaimer in the
       documentation and/or other materials provided with the distribution.
-    * Neither the name of Intel Corporation nor the names of its contributors
+    * Neither the name of Cornelis Networks nor the names of its contributors
       may be used to endorse or promote products derived from this software
       without specific prior written permission.
 
@@ -304,7 +305,7 @@ mai_enqueue_mbuff(struct mai_data *mad, struct mai_fd *chan)
 	
 	if (chan->state == MAI_WAIT || over_flow == 1)
 	{		
-		/* Are they interested in knowning? */
+		/* Are they interested in knowing? */
 		rc = vs_event_post(chan->hdl_ehdl, 
 						   VEVENT_WAKE_ONE, 
 						   chan->hdl_emask);
@@ -486,7 +487,7 @@ mai_alloc_handle()
  *
  * 
  * INPUTS
- *     fd  - Pointer to the handlee being freed.
+ *     fd  - Pointer to the handle being freed.
  *
  * OUTPUTS
  *    0
@@ -803,7 +804,7 @@ mai_mad_process(Mai_t * mad, int *filterMatch)
  *    mai_free_dc
  *
  * DESCRIPTION
- *    This functino will release a hardware (down) channel structure.  It does
+ *    This function will release a hardware (down) channel structure.  It does
  *    this by dropping the reference count until there are no consumers
  *    of the channel at which point the channel is closed.
  *
@@ -948,7 +949,7 @@ mai_get_dc(int dev, int port, int qp,
     //IB_LOG_VERBOSEX("ib_attach_sma returns", hdl);
 
     /*
-     * Things are ok down there so just dettach 
+     * Things are ok down there so just detach 
      */
 
     MAI_DC_LOCK(p);
@@ -1030,7 +1031,7 @@ mai_get_dc(int dev, int port, int qp,
  *      smi/gsi function to receive a block of data.  Our callers timeout
  *      is given to that code.
  *
- *   When this funciton returns, the caller must check for data on the
+ *   When this function returns, the caller must check for data on the
  *  channel receive queue. 
  * 
  * INPUT
@@ -1114,7 +1115,7 @@ mai_getqp(struct mai_fd *act, uint64_t wakeup)
 
 
 		/*
-		 * Mark the down call as running to stopp anyone else 
+		 * Mark the down call as running to stop anyone else 
 		 * from entering.
 		 */
 
@@ -1175,7 +1176,7 @@ mai_getqp(struct mai_fd *act, uint64_t wakeup)
 								   mad.base.mclass, mad.base.method, mad.base.aid, mad.base.amod,
 								   mad.addrInfo.slid, mad.base.tid, mad.base.status);
 						/* also display the MAI_TYPE_ERROR mad type message only if debug is turned on */
-						/* this was done for PR 115443 to supress messages that had timed out */
+						/* this was done for PR 115443 to suppress messages that had timed out */
 						} else if (smDebugPerf && !filterMatch && mad.type == MAI_TYPE_ERROR && sm_debug) {
 							IB_LOG_INFINI_INFO_FMT(__func__,
 								   "MAD class=0x%x, Method=0x%x, AID=0x%x, AMOD=0x%x not handled due to MAI_TYPE_ERROR "

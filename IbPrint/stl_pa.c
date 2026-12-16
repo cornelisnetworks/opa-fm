@@ -1,6 +1,7 @@
 /* BEGIN_ICS_COPYRIGHT7 ****************************************
 
 Copyright (c) 2015-2020, Intel Corporation
+Copyright (c) 2021-2026, Cornelis Networks
 
 Redistribution and use in source and binary forms, with or without
 modification, are permitted provided that the following conditions are met:
@@ -10,7 +11,7 @@ modification, are permitted provided that the following conditions are met:
     * Redistributions in binary form must reproduce the above copyright
       notice, this list of conditions and the following disclaimer in the
       documentation and/or other materials provided with the distribution.
-    * Neither the name of Intel Corporation nor the names of its contributors
+    * Neither the name of Cornelis Networks nor the names of its contributors
       may be used to endorse or promote products derived from this software
       without specific prior written permission.
 
@@ -792,4 +793,127 @@ void PrintStlPAVFFocusPorts(PrintDest_t *dest, int indent, const char *vfName, c
 	PrintStlPAImageId(dest, indent, &pVFFocusPorts[0].imageId);
 
 	return;
+}
+void PrintStlPAPortCountersG2(PrintDest_t *dest, int indent, const STL2_PORT_COUNTERS_G2 *pPortCounters, const STL_LID nodeLid, const uint32 portNumber, const uint32 flags)
+{
+	PrintFunc(dest, "%*s%s controlled Port Counters (%s) for LID 0x%08x, port number %u%s:\n",
+				indent, "", (flags & STL_PA_PC_FLAG_USER_COUNTERS) ? "User" : "PM",
+				(flags & STL_PA_PC_FLAG_DELTA) ? "delta" : "total",
+				nodeLid, portNumber,
+				(flags&STL_PA_PC_FLAG_UNEXPECTED_CLEAR)?" (Unexpected Clear)":"");
+	PrintFunc(dest, "%*sNode Clocks               %20"PRIu64"\n",
+			indent, "",
+			pPortCounters->nodeClocks);
+	PrintFunc(dest, "%*sPerformance: Transmit\n", indent, "");
+	PrintFunc(dest, "%*s    Xmit Data             %20"PRIu64" MB (%"PRIu64" Flits)\n",
+			indent, "",
+			pPortCounters->portXmitData/FLITS_PER_MB,
+			pPortCounters->portXmitData);
+	PrintFunc(dest, "%*s    Xmit Pkts             %20"PRIu64"\n",
+			indent, "",
+			pPortCounters->portXmitPkts);
+	PrintFunc(dest, "%*s    Xmit Reliable LTPs    %20"PRIu64"\n",
+			indent, "",
+			pPortCounters->portXmitReliableLTPs);
+	PrintFunc(dest, "%*s    MC Xmit Pkts          %20"PRIu64"\n",
+			indent, "",
+			pPortCounters->portMulticastXmitPkts);
+	PrintFunc(dest, "%*sPerformance: Receive\n",
+			indent, "");
+	PrintFunc(dest, "%*s    Rcv Data              %20"PRIu64" MB (%"PRIu64" Flits)\n",
+			indent, "",
+			pPortCounters->portRcvData/FLITS_PER_MB,
+			pPortCounters->portRcvData);
+	PrintFunc(dest, "%*s    Rcv Pkts              %20"PRIu64"\n",
+			indent, "",
+			pPortCounters->portRcvPkts);
+	PrintFunc(dest, "%*s    Rcv Reliable LTPs     %20"PRIu64"\n",
+			indent, "",
+			pPortCounters->portRcvReliableLTPs);
+	PrintFunc(dest, "%*s    MC Rcv Pkts           %20"PRIu64"\n",
+			indent, "",
+			pPortCounters->portMulticastRcvPkts);
+	PrintFunc(dest, "%*sSignal Integrity Errors:             \n",
+			indent, "");
+	PrintFunc(dest, "%*s    Link Quality Ind      %10u\n",
+			indent, "",
+			pPortCounters->lq.s.linkQualityIndicator);
+	PrintFunc(dest, "%*s    Uncorrectable Err     %10u\n", // 8-bit
+			indent, "",
+			pPortCounters->uncorrectableErrors);
+	PrintFunc(dest, "%*s    Link Downed           %10u\n", // 32-bit
+			indent, "",
+			pPortCounters->linkDowned);
+	PrintFunc(dest, "%*s    Num Lanes Down        %10u\n",
+			indent, "",
+			pPortCounters->lq.s.numLanesDown);
+	PrintFunc(dest, "%*s    Rcv Errors            %10"PRIu64"\n",
+			indent, "",
+			pPortCounters->portRcvErrors);
+	PrintFunc(dest, "%*s    Exc. Buffer Overrun   %10"PRIu64"\n",
+			indent, "",
+			pPortCounters->excessiveBufferOverruns);
+	PrintFunc(dest, "%*s    FM Config             %10"PRIu64"\n",
+			indent, "",
+			pPortCounters->fmConfigErrors);
+	PrintFunc(dest, "%*s    Link Error Recovery   %10u\n", // 32-bit
+			indent, "",
+			pPortCounters->linkErrorRecovery);
+	PrintFunc(dest, "%*s    Local Link Integrity  %10"PRIu64"\n",
+			indent, "",
+			pPortCounters->localLinkIntegrityErrors);
+	PrintFunc(dest, "%*s    Rcv Rmt Phys Err      %10"PRIu64"\n",
+			indent, "",
+			pPortCounters->portRcvRemotePhysicalErrors);
+	PrintFunc(dest, "%*sSecurity Errors:              \n",
+			indent, "");
+	PrintFunc(dest, "%*s    Xmit Constraint       %10"PRIu64"\n",
+			indent, "",
+			pPortCounters->portXmitConstraintErrors);
+	PrintFunc(dest, "%*s    Rcv Constraint        %10"PRIu64"\n",
+			indent, "",
+			pPortCounters->portRcvConstraintErrors);
+	PrintFunc(dest, "%*sRouting and Other Errors:     \n",
+			indent, "");
+	PrintFunc(dest, "%*s    Rcv Sw Relay Err      %10"PRIu64"\n",
+			indent, "",
+			pPortCounters->portRcvSwitchRelayErrors);
+	PrintFunc(dest, "%*s    Xmit Discards         %10"PRIu64"\n",
+			indent, "",
+			pPortCounters->portXmitDiscards);
+	PrintFunc(dest, "%*sCongestion:             \n",
+			indent, "");
+	PrintFunc(dest, "%*s    Cong Discards         %10"PRIu64"\n",
+			indent, "",
+			pPortCounters->swPortCongestion);
+	PrintFunc(dest, "%*s    Rcv FECN              %10"PRIu64"\n",
+			indent, "",
+			pPortCounters->portRcvFECN);
+	PrintFunc(dest, "%*s    Rcv BECN              %10"PRIu64"\n",
+			indent, "",
+			pPortCounters->portRcvBECN);
+	PrintFunc(dest, "%*s    Mark FECN             %10"PRIu64"\n",
+			indent, "",
+			pPortCounters->portMarkFECN);
+	PrintFunc(dest, "%*s    Xmit Time Cong        %10"PRIu64"\n",
+			indent, "",
+			pPortCounters->portXmitTimeCong);
+	PrintFunc(dest, "%*s    Xmit Wait             %10"PRIu64"\n",
+			indent, "",
+			pPortCounters->portXmitWait);
+	PrintFunc(dest, "%*sBubbles:	             \n",
+			indent, "");
+	PrintFunc(dest, "%*s    Xmit Wasted BW        %10"PRIu64"\n",
+			indent, "",
+			pPortCounters->portXmitWastedBW);
+	PrintFunc(dest, "%*s    Xmit Wait Data        %10"PRIu64"\n",
+			indent, "",
+			pPortCounters->portXmitWaitData);
+	PrintFunc(dest, "%*s    Rcv Bubble            %10"PRIu64"\n",
+			indent, "",
+			pPortCounters->portRcvBubble);
+	if (flags & STL_PA_PC_FLAG_CLEAR_FAIL) {
+		PrintFunc(dest, "\nPort Counter Clear was Unsuccessful\n\n");
+	}
+	PrintStlPAImageId(dest, indent+2, &pPortCounters->imageId);
 }

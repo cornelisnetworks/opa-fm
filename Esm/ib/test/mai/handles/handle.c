@@ -1,6 +1,7 @@
 /* BEGIN_ICS_COPYRIGHT7 ****************************************
 
 Copyright (c) 2015-2017, Intel Corporation
+Copyright (c) 2021-2026, Cornelis Networks
 
 Redistribution and use in source and binary forms, with or without
 modification, are permitted provided that the following conditions are met:
@@ -10,7 +11,7 @@ modification, are permitted provided that the following conditions are met:
     * Redistributions in binary form must reproduce the above copyright
       notice, this list of conditions and the following disclaimer in the
       documentation and/or other materials provided with the distribution.
-    * Neither the name of Intel Corporation nor the names of its contributors
+    * Neither the name of Cornelis Networks nor the names of its contributors
       may be used to endorse or promote products derived from this software
       without specific prior written permission.
 
@@ -99,9 +100,9 @@ void help(void)
   printf("        -c    Specify number of handles to open (32 Max)\n");
   printf("        -m    Specify filter  to use\n");
   printf("                0 - exposed, 1 - method, 2 - AID, 3 - AMOD\n");
-  //printf("        -w    Creater writer thread 0 -no 1= yes\n");
+  //printf("        -w    Creator writer thread 0 -no 1= yes\n");
   printf("        -w    ignored\n");
-  //printf("        -r    Creater reader threads 0 -no 1= yes\n");
+  //printf("        -r    Creator reader threads 0 -no 1= yes\n");
   printf("        -r    ignored\n");
   printf("        -h    Display this help message\n\n");
 
@@ -242,7 +243,7 @@ int main(int argc, char *argv[])
 	  exit(-1);
 	  break;
 	default:
-	  printf("********** UNKOWN MODE  ***********************\n");
+	  printf("********** UNKNOWN MODE  ***********************\n");
 	  exit(-1);
 	  break;
 	}
@@ -549,9 +550,9 @@ void shutdown_test(int val)
  * INPUTS
  *      ha      Array of handles returned from mai_open
  *      count   Number of handles in array.
- *      timout  How long to wait. 0 means return immediately
+ *      timeout  How long to wait. 0 means return immediately
  *      pfirst  Where to post the index handle with message on in 
- *      maip    Where to post the MAD recved on the handle
+ *      maip    Where to post the MAD received on the handle
  *
  * OUTPUTS
  *      VSTATUS_OK

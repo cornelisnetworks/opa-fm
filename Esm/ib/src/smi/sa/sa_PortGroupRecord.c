@@ -1,6 +1,7 @@
 /* BEGIN_ICS_COPYRIGHT5 ****************************************
 
 Copyright (c) 2015-2017, Intel Corporation
+Copyright (c) 2021-2026, Cornelis Networks
 
 Redistribution and use in source and binary forms, with or without
 modification, are permitted provided that the following conditions are met:
@@ -10,7 +11,7 @@ modification, are permitted provided that the following conditions are met:
     * Redistributions in binary form must reproduce the above copyright
       notice, this list of conditions and the following disclaimer in the
       documentation and/or other materials provided with the distribution.
-    * Neither the name of Intel Corporation nor the names of its contributors
+    * Neither the name of Cornelis Networks nor the names of its contributors
       may be used to endorse or promote products derived from this software
       without specific prior written permission.
 
@@ -264,6 +265,8 @@ GetPortGroupRecord(Mai_t *maip, uint32_t *records)
 		if (nodep->switchInfo.PortGroupCap == 0) continue;
 		if (nodep->switchInfo.CapabilityMask.s.IsAdaptiveRoutingSupported == 0) continue;
 		if (nodep->switchInfo.AdaptiveRouting.s.Enable == 0) continue;
+		// MGAR not supported on switches that support FGAR
+		if (nodep->switchInfo.CapabilityMask.s.IsFineGrainedSupported == 1) continue;
 		if (nodep->switchInfo.PortGroupTop == 0) continue;
 
 		if (nodep->pgt == 0) {
@@ -381,6 +384,8 @@ GetPortGroupFwdRecord(Mai_t *maip, uint32_t *records)
         if (nodep->switchInfo.LinearFDBTop == 0) continue;
         if (nodep->switchInfo.CapabilityMask.s.IsAdaptiveRoutingSupported==0) continue;
 		if (nodep->switchInfo.AdaptiveRouting.s.Enable==0) continue;
+		// MGAR not supported on switches that support FGAR
+		if (nodep->switchInfo.CapabilityMask.s.IsFineGrainedSupported == 1) continue;
 
 		//@todo: modify to respond with all ff's for PGFT records when AR is supported and enabled but hasn't been set on this switch in this topology
         if (nodep->pgft==0 || sm_Node_get_pgft_size(nodep) == 0) {

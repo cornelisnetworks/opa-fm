@@ -1,6 +1,7 @@
 /* BEGIN_ICS_COPYRIGHT4 ****************************************
 
 Copyright (c) 2015, Intel Corporation
+Copyright (c) 2021-2026, Cornelis Networks
 
 Redistribution and use in source and binary forms, with or without
 modification, are permitted provided that the following conditions are met:
@@ -10,7 +11,7 @@ modification, are permitted provided that the following conditions are met:
     * Redistributions in binary form must reproduce the above copyright
       notice, this list of conditions and the following disclaimer in the
      documentation and/or other materials provided with the distribution.
-    * Neither the name of Intel Corporation nor the names of its contributors
+    * Neither the name of Cornelis Networks nor the names of its contributors
       may be used to endorse or promote products derived from this software
       without specific prior written permission.
 
@@ -41,7 +42,7 @@ OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 //
 // SmaOpen
 //
-//	Returns a pointer to an Object that that refereces in the SMA structures. 
+//	Returns a pointer to an Object that references in the SMA structures. 
 //	The structures should be referenced as read-only.
 //	The SM can use the handles of CA/QP/CQ's for its own usage if required.
 //	No tracking of resources will be done if Handles are used.

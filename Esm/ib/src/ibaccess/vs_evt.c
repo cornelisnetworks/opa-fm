@@ -2,6 +2,7 @@
 /* BEGIN_ICS_COPYRIGHT5 ****************************************
 
 Copyright (c) 2015-2017, Intel Corporation
+Copyright (c) 2021-2026, Cornelis Networks
 
 Redistribution and use in source and binary forms, with or without
 modification, are permitted provided that the following conditions are met:
@@ -11,7 +12,7 @@ modification, are permitted provided that the following conditions are met:
     * Redistributions in binary form must reproduce the above copyright
       notice, this list of conditions and the following disclaimer in the
       documentation and/or other materials provided with the distribution.
-    * Neither the name of Intel Corporation nor the names of its contributors
+    * Neither the name of Cornelis Networks nor the names of its contributors
       may be used to endorse or promote products derived from this software
       without specific prior written permission.
 
@@ -34,7 +35,7 @@ OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 *      vs_evt.c
 *
 * DESCRIPTION
-*      Implemenation of Common Services Events
+*      Implementation of Common Services Events
 *
 * DATA STRUCTURES
 *      None
@@ -63,7 +64,7 @@ OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 #include "cs_log.h"
 #include <sys/time.h>
 
-/* log as Common Services Mudule */
+/* log as Common Services Module */
 #undef  LOCAL_MOD_ID
 #define LOCAL_MOD_ID VIEO_CS_MOD_ID
 
@@ -551,7 +552,7 @@ Status_t createMask(){
 			return 0;
 		}
 		(void)pthread_mutex_lock (&temp->event[i].mutex);
-		/* Initialize the condition. This is used to signal waiting threads the event occured. */
+		/* Initialize the condition. This is used to signal waiting threads the event occurred. */
 		(void)pthread_cond_init (&temp->event[i].cond, NULL);
 		temp->event[i].count = 0;
 		(void)pthread_mutex_unlock (&temp->event[i].mutex);

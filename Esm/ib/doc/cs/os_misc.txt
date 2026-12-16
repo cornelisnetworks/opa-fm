@@ -20,5 +20,5 @@ Copyright (c) 2001, VIEO Inc.  All rights reserved.
 
     If the time pointer is non-null, the time may be returned.
 
-    If the time is successfully retreived, VSTATUS_OK is returned.  Otherwise
+    If the time is successfully retrieved, VSTATUS_OK is returned.  Otherwise
     an error describing the condition is returned.

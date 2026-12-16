@@ -1,6 +1,7 @@
 /* BEGIN_ICS_COPYRIGHT7 ****************************************
 
 Copyright (c) 2015-2020, Intel Corporation
+Copyright (c) 2021-2026, Cornelis Networks
 
 Redistribution and use in source and binary forms, with or without
 modification, are permitted provided that the following conditions are met:
@@ -10,7 +11,7 @@ modification, are permitted provided that the following conditions are met:
     * Redistributions in binary form must reproduce the above copyright
       notice, this list of conditions and the following disclaimer in the
       documentation and/or other materials provided with the distribution.
-    * Neither the name of Intel Corporation nor the names of its contributors
+    * Neither the name of Cornelis Networks nor the names of its contributors
       may be used to endorse or promote products derived from this software
       without specific prior written permission.
 
@@ -339,7 +340,7 @@ static FSTATUS ParsePointPort(FabricData_t *fabricp, char *arg, Point *pPoint, u
 		// the ELINK matched the original search criteria (nodeguid, nodedesc,
 		// nodedescpat, nodetype) we use a callback to
 		// recompare with the original criteria and also check against portnum
-		// N/A search critieria: nodedetpat, iocname, ioctype, iocnamepat
+		// N/A search criteria: nodedetpat, iocname, ioctype, iocnamepat
 		switch (pPoint->ElinkType) {
 		case POINT_ELINK_TYPE_NONE:
 			break;
@@ -709,7 +710,7 @@ static FSTATUS ParseNodePairPatFilePoint(FabricData_t *fabricp, char *arg, Point
 			p = strchr(patternLine, ':');
 			if (p) {
 				memset(pattern, 0, sizeof(pattern));
-				//just log the error meesage
+				//just log the error message
 				if (p - patternLine > STL_NODE_DESCRIPTION_ARRAY_SIZE) {
 					fprintf(stderr, "%s: Left side node name Not Found (too long): %.*s\n",
 						g_Top_cmdname, (int)(p - patternLine), patternLine);
@@ -743,7 +744,7 @@ static FSTATUS ParseNodePairPatFilePoint(FabricData_t *fabricp, char *arg, Point
 						goto fail;
 					}
 				} else {
-					//just log the error meesage
+					//just log the error message
 					fprintf(stderr, "%s: Right side node name (too long): %.*s\n",
 						g_Top_cmdname, (int)(pEol - p), p);
 				}
@@ -755,7 +756,7 @@ static FSTATUS ParseNodePairPatFilePoint(FabricData_t *fabricp, char *arg, Point
 			// The complete node pair List N*M  is populated for a single line in file
 			status = PointPopulateNodePairList(pPoint, &nodePatPairs);
 			if (FSUCCESS != status) {
-				//Log error and return if it fails to fom N*M list
+				//Log error and return if it fails to from N*M list
 				fprintf(stderr, "%s: Error creating node pairs\n", g_Top_cmdname);
 				DeleteNodePatPairs(&nodePatPairs);
 				goto fail;
@@ -1111,6 +1112,10 @@ static FSTATUS ParseRatePoint(FabricData_t *fabricp, char *arg, Point *pPoint, u
 		rate = IB_STATIC_RATE_168G;
 	else if (strncmp(arg, "200g", len) == 0)
 		rate = IB_STATIC_RATE_200G;
+	else if (strncmp(arg, "300g", len) == 0)
+		rate = IB_STATIC_RATE_300G;
+	else if (strncmp(arg, "400g", len) == 0)
+		rate = IB_STATIC_RATE_400G;
 	else {
 		fprintf(stderr, "%s: Invalid Rate: %.*s\n", g_Top_cmdname, len, arg);
 		*pp -= len;	/* back up for syntax error report */

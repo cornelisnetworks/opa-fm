@@ -1,6 +1,7 @@
 /* BEGIN_ICS_COPYRIGHT2 ****************************************
 
 Copyright (c) 2015-2020, Intel Corporation
+Copyright (c) 2021-2026, Cornelis Networks
 
 Redistribution and use in source and binary forms, with or without
 modification, are permitted provided that the following conditions are met:
@@ -10,7 +11,7 @@ modification, are permitted provided that the following conditions are met:
     * Redistributions in binary form must reproduce the above copyright
       notice, this list of conditions and the following disclaimer in the
       documentation and/or other materials provided with the distribution.
-    * Neither the name of Intel Corporation nor the names of its contributors
+    * Neither the name of Cornelis Networks nor the names of its contributors
       may be used to endorse or promote products derived from this software
       without specific prior written permission.
 
@@ -86,7 +87,7 @@ omgt_sa_query_helper(
 
 	if(OMGT_STATUS_SUCCESS != port->sa_mad_status)
 		return OMGT_STATUS_ERROR;
-
+	
 	return status;
 }
 
@@ -1141,6 +1142,55 @@ exit:
 }
 
 /**
+ * @brief Query SA for SitSCVLt Table Records
+ *
+ * @param port			 port opened by omgt_open_port_*
+ * @param selector		 Criteria to select records. NULL == all records
+ * @param num_records	 Output: The number of records returned in query
+ * @param records		 Output: Pointer to records.
+ *								 Must be freed by calling omgt_free_query_result_buffer
+ *
+ *@return		   OMGT_STATUS_SUCCESS if success, else error code
+ */
+OMGT_STATUS_T
+omgt_sa_get_sitscvlt_table_records(
+	struct omgt_port *port,
+	omgt_sa_selector_t *selector,
+	int32_t *num_records,
+	STL_SIT_SC2VLT_MAPPING_TABLE_RECORD **records
+	)
+{
+
+	OMGT_STATUS_T status;
+	QUERY_RESULT_VALUES *query_result;
+	STL_SIT_SC2VLT_MAPPING_TABLE_RECORD_RESULTS *record_results = NULL;
+
+	status = omgt_sa_query_helper(port, selector, OutputTypeStlSitSCVLtTableRecord, &query_result);
+
+	if(OMGT_STATUS_SUCCESS != status)
+		return status;
+
+	record_results = (STL_SIT_SC2VLT_MAPPING_TABLE_RECORD_RESULTS*)query_result->QueryResult;
+	*num_records = record_results->NumSitSCVLtTableRecords;
+	if(*num_records == 0) {
+		*records = NULL;
+		goto exit;
+	}
+
+	int buf_size = sizeof(**records) * (*num_records);
+	*records = malloc(buf_size);
+	if(*records == NULL){
+		status = OMGT_STATUS_INSUFFICIENT_MEMORY;
+		goto exit;
+	}
+
+	memcpy(*records, record_results->SitSCVLtRecords, buf_size);
+exit:
+	omgt_free_query_result_buffer(query_result);
+	return status;
+}
+
+/**
  * @brief Query SA for SwitchInfo Records
  *
  * @param port			 port opened by omgt_open_port_*
@@ -1336,6 +1386,56 @@ exit:
 	return status;
 }
 
+/**
+ * @brief Query SA for BW Arbitration Table Records
+ *
+ * @param port			 port opened by omgt_open_port_*
+ * @param selector		 Criteria to select records. NULL == all records
+ * @param num_records	 Output: The number of records returned in query
+ * @param records		 Output: Pointer to records.
+ *								 Must be freed by calling omgt_free_query_result_buffer
+ * @note
+ * If no node supports BW Arbitration, will return 0 records
+ *
+ *@return		   OMGT_STATUS_SUCCESS if success, else error code
+ */
+OMGT_STATUS_T
+omgt_sa_get_bwarb_records(
+	struct omgt_port *port,
+	omgt_sa_selector_t *selector,
+	int32_t *num_records,
+	STL_BW_ARBTABLE_RECORD **records
+	)
+{
+
+	OMGT_STATUS_T status;
+	QUERY_RESULT_VALUES *query_result;
+	STL_BW_ARBTABLE_RECORD_RESULTS *record_results = NULL;
+
+	status = omgt_sa_query_helper(port, selector, OutputTypeStlBwArbTableRecord, &query_result);
+
+	if(OMGT_STATUS_SUCCESS != status)
+		return status;
+
+	record_results = (STL_BW_ARBTABLE_RECORD_RESULTS*)query_result->QueryResult;
+	*num_records = record_results->NumBwArbTableRecords;
+	if(*num_records == 0) {
+		*records = NULL;
+		goto exit;
+	}
+
+	int buf_size = sizeof(**records) * (*num_records);
+	*records = malloc(buf_size);
+	if(*records == NULL){
+		status = OMGT_STATUS_INSUFFICIENT_MEMORY;
+		goto exit;
+	}
+
+	memcpy(*records, record_results->BwArbTableRecords, buf_size);
+exit:
+	omgt_free_query_result_buffer(query_result);
+	return status;
+}
 
 /**
  * @brief Query SA for PKEY Table Records
@@ -1730,6 +1830,146 @@ exit:
 	omgt_free_query_result_buffer(query_result);
 	return status;
 }
+
+/**
+ * @brief Query SA for HFI Congestion Control Exchange Records
+ *
+ * @param port			 port opened by omgt_open_port_*
+ * @param selector		 Criteria to select records. NULL == all records
+ * @param num_records	 Output: The number of records returned in query
+ * @param records		 Output: Pointer to records.
+ *								 Must be freed by calling omgt_free_query_result_buffer
+ *
+ *@return		   OMGT_STATUS_SUCCESS if success, else error code
+ */
+OMGT_STATUS_T
+omgt_sa_get_hficongctrlexch_records(
+	struct omgt_port *port,
+	omgt_sa_selector_t *selector,
+	int32_t *num_records,
+	STL_HFI_CONGESTION_CONTROL_EXCHANGE_RECORD **records
+	)
+{
+
+	OMGT_STATUS_T status;
+	QUERY_RESULT_VALUES *query_result;
+	STL_HFI_CONGESTION_CONTROL_EXCHANGE_RECORD_RESULTS *record_results = NULL;
+	status = omgt_sa_query_helper(port, selector, OutputTypeStlHfiCongControlExchRecord, &query_result);
+	if(OMGT_STATUS_SUCCESS != status)
+		return status;
+	record_results = (STL_HFI_CONGESTION_CONTROL_EXCHANGE_RECORD_RESULTS*)query_result->QueryResult;
+	*num_records = record_results->NumHFICongControlExchangeRecords;
+	if(*num_records == 0) {
+		*records = NULL;
+		goto exit;
+	}
+
+	int buf_size = sizeof(**records) * (*num_records);
+	*records = malloc(buf_size);
+	if(*records == NULL){
+		status = OMGT_STATUS_INSUFFICIENT_MEMORY;
+		goto exit;
+	}
+
+	memcpy(*records, record_results->HFICongestionControlExchangeRecords, buf_size);
+exit:
+	omgt_free_query_result_buffer(query_result);
+	return status;
+}	
+
+
+/**
+ * @brief Query SA for Switch Congestion Exchange Records
+ *
+ * @param port			 port opened by omgt_open_port_*
+ * @param selector		 Criteria to select records. NULL == all records
+ * @param num_records	 Output: The number of records returned in query
+ * @param records		 Output: Pointer to records.
+ *								 Must be freed by calling omgt_free_query_result_buffer
+ *
+ *@return		   OMGT_STATUS_SUCCESS if success, else error code
+ */
+OMGT_STATUS_T
+omgt_sa_get_swcongexch_records(
+	struct omgt_port *port,
+	omgt_sa_selector_t *selector,
+	int32_t *num_records,
+	STL_SWITCH_CONGESTION_EXCHANGE_RECORD **records
+	)
+{
+
+	OMGT_STATUS_T status;
+	QUERY_RESULT_VALUES *query_result;
+	STL_SWITCH_CONGESTION_EXCHANGE_RECORD_RESULTS *record_results = NULL;
+	status = omgt_sa_query_helper(port, selector, OutputTypeStlSwitchCongExchRecord, &query_result);
+	if(OMGT_STATUS_SUCCESS != status)
+		return status;
+	record_results = (STL_SWITCH_CONGESTION_EXCHANGE_RECORD_RESULTS*)query_result->QueryResult;
+	*num_records = record_results->NumRecords;
+	if(*num_records == 0) {
+		*records = NULL;
+		goto exit;
+	}
+
+	int buf_size = sizeof(**records) * (*num_records);
+	*records = malloc(buf_size);
+	if(*records == NULL){
+		status = OMGT_STATUS_INSUFFICIENT_MEMORY;
+		goto exit;
+	}
+
+	memcpy(*records, record_results->Records, buf_size);
+exit:
+	omgt_free_query_result_buffer(query_result);
+	return status;
+}	
+
+
+/**
+ * @brief Query SA for Switch Telemetry Exchange Records
+ *
+ * @param port			 port opened by omgt_open_port_*
+ * @param selector		 Criteria to select records. NULL == all records
+ * @param num_records	 Output: The number of records returned in query
+ * @param records		 Output: Pointer to records.
+ *								 Must be freed by calling omgt_free_query_result_buffer
+ *
+ *@return		   OMGT_STATUS_SUCCESS if success, else error code
+ */
+OMGT_STATUS_T
+omgt_sa_get_swtelemexch_records(
+	struct omgt_port *port,
+	omgt_sa_selector_t *selector,
+	int32_t *num_records,
+	STL_SWITCH_TELEMETRY_EXCHANGE_RECORD **records
+	)
+{
+
+	OMGT_STATUS_T status;
+	QUERY_RESULT_VALUES *query_result;
+	STL_SWITCH_TELEMETRY_EXCHANGE_RECORD_RESULTS *record_results = NULL;
+	status = omgt_sa_query_helper(port, selector, OutputTypeStlSwitchTelemExchRecord, &query_result);
+	if(OMGT_STATUS_SUCCESS != status)
+		return status;
+	record_results = (STL_SWITCH_TELEMETRY_EXCHANGE_RECORD_RESULTS*)query_result->QueryResult;
+	*num_records = record_results->NumRecords;
+	if(*num_records == 0) {
+		*records = NULL;
+		goto exit;
+	}
+
+	int buf_size = sizeof(**records) * (*num_records);
+	*records = malloc(buf_size);
+	if(*records == NULL){
+		status = OMGT_STATUS_INSUFFICIENT_MEMORY;
+		goto exit;
+	}
+
+	memcpy(*records, record_results->Records, buf_size);
+exit:
+	omgt_free_query_result_buffer(query_result);
+	return status;
+}	
 
 
 /**
@@ -2192,4 +2432,369 @@ exit:
 	omgt_free_query_result_buffer(query_result);
 	return status;
 }
+
+/**
+ * @brief Query SA for Hierarchical FDB Records
+ *
+ * @param port			 port opened by omgt_open_port_*
+ * @param selector		 Criteria to select records. NULL == all records
+ * @param num_records	 Output: The number of records returned in query
+ * @param records		 Output: Pointer to records.
+ *								 Must be freed by calling omgt_free_query_result_buffer
+ *
+ *@return		   OMGT_STATUS_SUCCESS if success, else error code
+ */
+ OMGT_STATUS_T
+ omgt_sa_get_hierfdb_records(
+	 struct omgt_port *port,
+	 omgt_sa_selector_t *selector,
+	 int32_t *num_records,
+	 STL_HIERARCHICAL_FORWARDING_TABLE_RECORD **records
+	 )
+{
+	
+	OMGT_STATUS_T status;
+	QUERY_RESULT_VALUES *query_result;
+	STL_HIERARCHICAL_FDB_RECORD_RESULTS *record_results = NULL;
+
+	status = omgt_sa_query_helper(port, selector, OutputTypeStlHftRecord, &query_result);
+
+	if (OMGT_STATUS_SUCCESS != status)
+		return status;
+
+	record_results = (STL_HIERARCHICAL_FDB_RECORD_RESULTS*)query_result->QueryResult;
+	*num_records = record_results->NumHierarchicalFDBRecords;
+	if(*num_records == 0) {
+		*records = NULL;
+		goto exit;
+	}
+
+	int buf_size = sizeof(**records) * (*num_records);
+	*records = malloc(buf_size);
+	if(*records == NULL){
+		status = OMGT_STATUS_INSUFFICIENT_MEMORY;
+		goto exit;
+	}
+
+	memcpy(*records, record_results->HierarchicalFDBRecords, buf_size);
+
+exit:
+	omgt_free_query_result_buffer(query_result);
+	return status;
+}
+
+
+
+/**
+ * @brief Query SA for Hierarchical Control Records
+ *
+ * @param port			 port opened by omgt_open_port_*
+ * @param selector		 Criteria to select records. NULL == all records
+ * @param num_records	 Output: The number of records returned in query
+ * @param records		 Output: Pointer to records.
+ *								 Must be freed by calling omgt_free_query_result_buffer
+ *
+ *@return		   OMGT_STATUS_SUCCESS if success, else error code
+ */
+OMGT_STATUS_T
+omgt_sa_get_hiercont_records(
+	struct omgt_port *port,
+	omgt_sa_selector_t *selector,
+	int32_t *num_records,
+	STL_HIERARCHICAL_CONTROL_RECORD **records
+	)
+{
+
+   OMGT_STATUS_T status;
+   QUERY_RESULT_VALUES *query_result;
+   STL_HIERARCHICAL_CONTROL_RECORD_RESULTS *record_results = NULL;
+
+   status = omgt_sa_query_helper(port, selector, OutputTypeStlHftControlRecord, &query_result);
+
+   if (OMGT_STATUS_SUCCESS != status)
+	   return status;
+
+   record_results = (STL_HIERARCHICAL_CONTROL_RECORD_RESULTS*)query_result->QueryResult;
+   *num_records = record_results->NumHierarchicalControlRecords;
+   if(*num_records == 0) {
+	   *records = NULL;
+	   goto exit;
+   }
+
+   int buf_size = sizeof(**records) * (*num_records);
+   *records = malloc(buf_size);
+   if(*records == NULL){
+	   status = OMGT_STATUS_INSUFFICIENT_MEMORY;
+	   goto exit;
+   }
+
+   memcpy(*records, record_results->HierarchicalControlRecords, buf_size);
+
+exit:
+   omgt_free_query_result_buffer(query_result);
+   return status;
+}
+
+
+
+/**
+ * @brief Query SA for Hierarchical Table Select Records
+ *
+ * @param port			 port opened by omgt_open_port_*
+ * @param selector		 Criteria to select records. NULL == all records
+ * @param num_records	 Output: The number of records returned in query
+ * @param records		 Output: Pointer to records.
+ *								 Must be freed by calling omgt_free_query_result_buffer
+ *
+ *@return		   OMGT_STATUS_SUCCESS if success, else error code
+ */
+OMGT_STATUS_T
+omgt_sa_get_hiertabsel_records(
+	struct omgt_port *port,
+	omgt_sa_selector_t *selector,
+	int32_t *num_records,
+	STL_HIERARCHICAL_TABLE_SELECT_RECORD **records
+	)
+{
+
+   OMGT_STATUS_T status;
+   QUERY_RESULT_VALUES *query_result;
+   STL_HIERARCHICAL_TABLE_SELECT_RECORD_RESULTS *record_results = NULL;
+
+   status = omgt_sa_query_helper(port, selector, OutputTypeStlHftTableSelectRecord, &query_result);
+
+   if (OMGT_STATUS_SUCCESS != status)
+	   return status;
+
+   record_results = (STL_HIERARCHICAL_TABLE_SELECT_RECORD_RESULTS*)query_result->QueryResult;
+   *num_records = record_results->NumHierarchicalTableSelectRecords;
+   if(*num_records == 0) {
+	   *records = NULL;
+	   goto exit;
+   }
+
+   int buf_size = sizeof(**records) * (*num_records);
+   *records = malloc(buf_size);
+   if(*records == NULL){
+	   status = OMGT_STATUS_INSUFFICIENT_MEMORY;
+	   goto exit;
+   }
+
+   memcpy(*records, record_results->HierarchicalTableSelectRecords, buf_size);
+
+exit:
+   omgt_free_query_result_buffer(query_result);
+   return status;
+}
+
+
+
+/**
+ * @brief Query SA for Hierarchical Table Control Records
+ *
+ * @param port			 port opened by omgt_open_port_*
+ * @param selector		 Criteria to select records. NULL == all records
+ * @param num_records	 Output: The number of records returned in query
+ * @param records		 Output: Pointer to records.
+ *								 Must be freed by calling omgt_free_query_result_buffer
+ *
+ *@return		   OMGT_STATUS_SUCCESS if success, else error code
+ */
+OMGT_STATUS_T
+omgt_sa_get_hiertabcont_records(
+	struct omgt_port *port,
+	omgt_sa_selector_t *selector,
+	int32_t *num_records,
+	STL_HIERARCHICAL_TABLE_CONTROL_RECORD **records
+	)
+{
+
+	OMGT_STATUS_T status;
+	QUERY_RESULT_VALUES *query_result;
+	STL_HIERARCHICAL_TABLE_CONTROL_RECORD_RESULTS *record_results = NULL;
+	
+	status = omgt_sa_query_helper(port, selector, OutputTypeStlHftTableControlRecord, &query_result);
+	
+	if (OMGT_STATUS_SUCCESS != status)
+		return status;
+	
+	record_results = (STL_HIERARCHICAL_TABLE_CONTROL_RECORD_RESULTS*)query_result->QueryResult;
+	*num_records = record_results->NumHierarchicalTableControlRecords;
+	if(*num_records == 0) {
+		*records = NULL;
+		goto exit;
+	}
+	
+	int buf_size = sizeof(**records) * (*num_records);
+	*records = malloc(buf_size);
+	if(*records == NULL){
+		status = OMGT_STATUS_INSUFFICIENT_MEMORY;
+		goto exit;
+	}
+	
+	memcpy(*records, record_results->HierarchicalTableControlRecords, buf_size);
+	
+	exit:
+	omgt_free_query_result_buffer(query_result);
+	return status;
+}
+
+
+
+/**
+ * @brief Query SA for Hierarchical Override Records
+ *
+ * @param port			 port opened by omgt_open_port_*
+ * @param selector		 Criteria to select records. NULL == all records
+ * @param num_records	 Output: The number of records returned in query
+ * @param records		 Output: Pointer to records.
+ *								 Must be freed by calling omgt_free_query_result_buffer
+ *
+ *@return		   OMGT_STATUS_SUCCESS if success, else error code
+ */
+OMGT_STATUS_T
+omgt_sa_get_hieroverride_records(
+	struct omgt_port *port,
+	omgt_sa_selector_t *selector,
+	int32_t *num_records,
+	STL_HIERARCHICAL_OVERRIDE_RECORD **records
+	)
+{
+
+	OMGT_STATUS_T status;
+	QUERY_RESULT_VALUES *query_result;
+	STL_HIERARCHICAL_OVERRIDE_RECORD_RESULTS *record_results = NULL;
+	
+	status = omgt_sa_query_helper(port, selector, OutputTypeStlHftOverrideRecord, &query_result);
+	
+	if (OMGT_STATUS_SUCCESS != status)
+		return status;
+	
+	record_results = (STL_HIERARCHICAL_OVERRIDE_RECORD_RESULTS*)query_result->QueryResult;
+	*num_records = record_results->NumHierarchicalOverrideRecords;
+	if(*num_records == 0) {
+		*records = NULL;
+		goto exit;
+	}
+	
+	int buf_size = sizeof(**records) * (*num_records);
+	*records = malloc(buf_size);
+	if(*records == NULL){
+		status = OMGT_STATUS_INSUFFICIENT_MEMORY;
+		goto exit;
+	}
+	
+	memcpy(*records, record_results->HierarchicalOverrideRecords, buf_size);
+	
+	exit:
+	omgt_free_query_result_buffer(query_result);
+	return status;
+}
+
+
+
+/**
+ * @brief Query SA for Hierarchical BCAM Override Records
+ *
+ * @param port			 port opened by omgt_open_port_*
+ * @param selector		 Criteria to select records. NULL == all records
+ * @param num_records	 Output: The number of records returned in query
+ * @param records		 Output: Pointer to records.
+ *								 Must be freed by calling omgt_free_query_result_buffer
+ *
+ *@return		   OMGT_STATUS_SUCCESS if success, else error code
+ */
+OMGT_STATUS_T
+omgt_sa_get_hierboverride_records(
+	struct omgt_port *port,
+	omgt_sa_selector_t *selector,
+	int32_t *num_records,
+	STL_HIERARCHICAL_BCAM_OVERRIDE_RECORD **records
+	)
+{
+
+	OMGT_STATUS_T status;
+	QUERY_RESULT_VALUES *query_result;
+	STL_HIERARCHICAL_BCAM_OVERRIDE_RECORD_RESULTS *record_results = NULL;
+	
+	status = omgt_sa_query_helper(port, selector, OutputTypeStlHftBcamOverrideRecord, &query_result);
+	
+	if (OMGT_STATUS_SUCCESS != status)
+		return status;
+	
+	record_results = (STL_HIERARCHICAL_BCAM_OVERRIDE_RECORD_RESULTS*)query_result->QueryResult;
+	*num_records = record_results->NumHierarchicalBcamOverrideRecords;
+	if(*num_records == 0) {
+		*records = NULL;
+		goto exit;
+	}
+	
+	int buf_size = sizeof(**records) * (*num_records);
+	*records = malloc(buf_size);
+	if(*records == NULL){
+		status = OMGT_STATUS_INSUFFICIENT_MEMORY;
+		goto exit;
+	}
+	
+	memcpy(*records, record_results->NumHierarchicalBcamOverrideRecords, buf_size);
+	
+	exit:
+	omgt_free_query_result_buffer(query_result);
+	return status;
+}
+
+
+
+
+/**
+ * @brief Query SA for Sit to SC to VLt Table Records
+ *
+ * @param port			 port opened by omgt_open_port_*
+ * @param selector		 Criteria to select records. NULL == all records
+ * @param num_records	 Output: The number of records returned in query
+ * @param records		 Output: Pointer to records.
+ *								 Must be freed by calling omgt_free_query_result_buffer
+ *
+ *@return		   OMGT_STATUS_SUCCESS if success, else error code
+ */
+OMGT_STATUS_T
+omgt_sa_get_sitscvlt_records(
+	struct omgt_port *port,
+	omgt_sa_selector_t *selector,
+	int32_t *num_records,
+	STL_SIT_SC2VLT_MAPPING_TABLE_RECORD **records
+	)
+{
+
+	OMGT_STATUS_T status;
+	QUERY_RESULT_VALUES *query_result;
+	STL_SIT_SC2VLT_MAPPING_TABLE_RECORD_RESULTS *record_results = NULL;
+	
+	status = omgt_sa_query_helper(port, selector, OutputTypeStlSitSCVLtTableRecord, &query_result);
+	
+	if (OMGT_STATUS_SUCCESS != status)
+		return status;
+	
+	record_results = (STL_SIT_SC2VLT_MAPPING_TABLE_RECORD_RESULTS*)query_result->QueryResult;
+	*num_records = record_results->NumSitSCVLtTableRecords;
+	if(*num_records == 0) {
+		*records = NULL;
+		goto exit;
+	}
+	
+	int buf_size = sizeof(**records) * (*num_records);
+	*records = malloc(buf_size);
+	if(*records == NULL){
+		status = OMGT_STATUS_INSUFFICIENT_MEMORY;
+		goto exit;
+	}
+	
+	memcpy(*records, record_results->SitSCVLtRecords, buf_size);
+	
+	exit:
+	omgt_free_query_result_buffer(query_result);
+	return status;
+}
+
+
 

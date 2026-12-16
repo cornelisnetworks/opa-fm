@@ -1,6 +1,7 @@
 /* BEGIN_ICS_COPYRIGHT5 ****************************************
 
 Copyright (c) 2015-2020, Intel Corporation
+Copyright (c) 2021-2026, Cornelis Networks
 
 Redistribution and use in source and binary forms, with or without
 modification, are permitted provided that the following conditions are met:
@@ -10,7 +11,7 @@ modification, are permitted provided that the following conditions are met:
     * Redistributions in binary form must reproduce the above copyright
       notice, this list of conditions and the following disclaimer in the
       documentation and/or other materials provided with the distribution.
-    * Neither the name of Intel Corporation nor the names of its contributors
+    * Neither the name of Cornelis Networks nor the names of its contributors
       may be used to endorse or promote products derived from this software
       without specific prior written permission.
 
@@ -221,8 +222,29 @@ sa_DeviceTreeMemberRecord_GetTable(Mai_t *maip, uint32_t *records) {
 			}
 
 
+			// Treat FI ports on the same node as separate records
+			if (pNode->nodeInfo.NodeType == STL_NODE_FI) {
+				if (pPort->portData->portInfo.PortStates.s.PortState == IB_PORT_ACTIVE) {
+					record.LID = pPort->portData->lid;
+					record.GUID = pPort->portData->guid;
+					if ((status = sa_check_len(data, sizeof(STL_DEVICE_TREE_MEMBER_RECORD), bytes)) != VSTATUS_OK) {
+						maip->base.status = MAD_STATUS_SA_NO_RESOURCES;
+						IB_LOG_ERROR_FMT("sa_DeviceTreeMemberRecord_GetTable", "Reached size limit at %d records", *records);
+						goto done;
+					}
+
+					BSWAPCOPY_STL_DEVICE_TREE_MEMBER_RECORD(&record, (STL_DEVICE_TREE_MEMBER_RECORD*)data);
+					(void)sa_template_test_mask(samad.header.mask, samad.data, &data, sizeof(STL_DEVICE_TREE_MEMBER_RECORD), bytes, records);
+					for (i = 0; i < STL_MAX_PORTMASK; i++) {
+						record.portMaskAct[i] = 0;
+						record.portMaskPortLinkMode[i] = 0;
+					}
+				}
+			}
 		}
 
+		// FIs should already have been processed above, so skip them here.
+		if (pNode->nodeInfo.NodeType != STL_NODE_FI) {
 		if ((status = sa_check_len(data, sizeof(STL_DEVICE_TREE_MEMBER_RECORD), bytes)) != VSTATUS_OK) {
 			maip->base.status = MAD_STATUS_SA_NO_RESOURCES;
 			IB_LOG_ERROR_FMT("sa_DeviceTreeMemberRecord_GetTable", "Reached size limit at %d records", *records);
@@ -231,6 +253,7 @@ sa_DeviceTreeMemberRecord_GetTable(Mai_t *maip, uint32_t *records) {
 
 		BSWAPCOPY_STL_DEVICE_TREE_MEMBER_RECORD(&record, (STL_DEVICE_TREE_MEMBER_RECORD*)data);
 		(void)sa_template_test_mask(samad.header.mask, samad.data, &data, sizeof(STL_DEVICE_TREE_MEMBER_RECORD), bytes, records);
+		}
 
 		if (foundLid) break;
 	}

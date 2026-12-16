@@ -1,6 +1,7 @@
 /* BEGIN_ICS_COPYRIGHT7 ****************************************
 
 Copyright (c) 2015-2020, Intel Corporation
+Copyright (c) 2021-2026, Cornelis Networks
 
 Redistribution and use in source and binary forms, with or without
 modification, are permitted provided that the following conditions are met:
@@ -10,7 +11,7 @@ modification, are permitted provided that the following conditions are met:
     * Redistributions in binary form must reproduce the above copyright
       notice, this list of conditions and the following disclaimer in the
       documentation and/or other materials provided with the distribution.
-    * Neither the name of Intel Corporation nor the names of its contributors
+    * Neither the name of Cornelis Networks nor the names of its contributors
       may be used to endorse or promote products derived from this software
       without specific prior written permission.
 
@@ -461,7 +462,7 @@ fm_msg_ret_code_t sm_diag_ctrl(fm_config_datagram_t *msg) {
 	case FM_DT_SM_LOOP_TEST_SHOW_PATHS:
 		if (msg->header.data_len < sizeof(fm_config_interation_data_t))
 			goto bail_bad_len;
-		// get interation data and then get the return buffer
+		// get iteration data and then get the return buffer
 		iterationData = (fm_config_interation_data_t *)&msg->data[0];
 		//if start bit is set then we are starting
 		if (iterationData->start) {
@@ -498,7 +499,7 @@ fm_msg_ret_code_t sm_diag_ctrl(fm_config_datagram_t *msg) {
 	case FM_DT_SM_LOOP_TEST_SHOW_LFTS:
 		if (msg->header.data_len < sizeof(fm_config_interation_data_t))
 			goto bail_bad_len;
-		// get interation data and then get the return buffer
+		// get iteration data and then get the return buffer
 		iterationData = (fm_config_interation_data_t *)&msg->data[0];
 		//if start bit is set then we are starting
 		if (iterationData->start) {
@@ -535,7 +536,7 @@ fm_msg_ret_code_t sm_diag_ctrl(fm_config_datagram_t *msg) {
 	case FM_DT_SM_LOOP_TEST_SHOW_TOPO:
 		if (msg->header.data_len < sizeof(fm_config_interation_data_t))
 			goto bail_bad_len;
-		// get interation data and then get the return buffer
+		// get iteration data and then get the return buffer
 		iterationData = (fm_config_interation_data_t *)&msg->data[0];
 		//if start bit is set then we are starting
 		if (iterationData->start) {

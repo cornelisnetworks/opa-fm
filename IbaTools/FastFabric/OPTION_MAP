@@ -12,7 +12,7 @@ List of command line options used in various Fast Fabric tools
 -c			copy files before run (opaverifyhosts)
 -c			focus select value
 -c crc			new CRC enabled (opaportconfig)
--c char			concatentation character
+-c char			concatenation character
 -c file			config file for error analysis or thresholds
 -d 			display configuration checksum information (opafmconfigcheck)
 -d			delta flag for port counters query (0 or 1)
@@ -208,7 +208,7 @@ may not support all output types.
    islinks	      		- summary of all inter-switch links
    lid                - list of lids
    lids		      - summary of all LIDs in fabric
-   linear	      - summary of linear fowarding database (FDB) for each switch
+   linear	      - summary of linear forwarding database (FDB) for each switch
    linfdb             - list of switch linear FDB records
    link               - list of link records
    links	      - summary of all links

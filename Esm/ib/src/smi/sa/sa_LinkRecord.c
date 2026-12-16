@@ -1,6 +1,7 @@
 /* BEGIN_ICS_COPYRIGHT5 ****************************************
 
 Copyright (c) 2015-2017, Intel Corporation
+Copyright (c) 2021-2026, Cornelis Networks
 
 Redistribution and use in source and binary forms, with or without
 modification, are permitted provided that the following conditions are met:
@@ -10,7 +11,7 @@ modification, are permitted provided that the following conditions are met:
     * Redistributions in binary form must reproduce the above copyright
       notice, this list of conditions and the following disclaimer in the
       documentation and/or other materials provided with the distribution.
-    * Neither the name of Intel Corporation nor the names of its contributors
+    * Neither the name of Cornelis Networks nor the names of its contributors
       may be used to endorse or promote products derived from this software
       without specific prior written permission.
 
@@ -157,10 +158,118 @@ sa_LinkRecord_Set(uint8_t *lrp, Node_t *nodep, Port_t *portp) {
 	linkRecord.ToLID = (pNeighborNode->nodeInfo.NodeType != NI_TYPE_SWITCH) ? pNeighborPort->portData->lid : pNeighborNode->port[0].portData->lid;
 	linkRecord.ToPort = portp->portno;
 
-	
-	BSWAPCOPY_STL_LINK_RECORD(&linkRecord, (STL_LINK_RECORD*)lrp);
-	IB_EXIT("sa_LinkRecord_Set", VSTATUS_OK);
-	return(VSTATUS_OK);
+	STL_PORT_INFO 	*pi1, *pi2;
+	uint16_t	LinkCondition;
+	uint32_t	port1, port2;
+	pi1 = &portp->portData->portInfo;
+	pi2 = &pNeighborPort->portData->portInfo;
+
+	port1 = (nodep->nodeInfo.NodeType == NI_TYPE_SWITCH) ? 0 : portp->index;
+	port2 = (pNeighborNode->nodeInfo.NodeType == NI_TYPE_SWITCH) ? 0 : pNeighborPort->index;
+
+	LinkCondition = ((STL_LINK_RECORD *)lrp)->LinkCondition;
+
+	// If this is a regular link record query, just return the link record without further qualification.
+	// Otherwise, there was a link condition specified and the link record must only be returned if it
+	// meets the criteria specified by that link condition.
+	if (!LinkCondition)
+	{
+		BSWAPCOPY_STL_LINK_RECORD(&linkRecord, (STL_LINK_RECORD*)lrp);
+		IB_EXIT("sa_LinkRecord_Set", VSTATUS_OK);
+		return(VSTATUS_OK);
+	}
+
+	// Discard this record if the port specified by the "nodep, port1" pair is not the "from" port relative to "pNeighbornode, port2"
+	if (!(isFromPort(nodep, pNeighborNode, port1, port2))) {
+		IB_EXIT("sa_LinkRecord_set", VSTATUS_IGNORE);
+		return (VSTATUS_IGNORE);
+	}
+
+	linkRecord.ErrorMask = 0;
+	if (LinkCondition & STL_LINK_REC_SLOWLINKS) {
+		/* Active speed should match highest speed enabled on both ports */
+		if (!(pi1->LinkSpeed.Active == StlExpectedLinkSpeed(pi1->LinkSpeed.Enabled, pi2->LinkSpeed.Enabled)))
+			linkRecord.ErrorMask |= 0x1;
+		if (!(pi2->LinkSpeed.Active == StlExpectedLinkSpeed(pi1->LinkSpeed.Enabled, pi2->LinkSpeed.Enabled)))
+			linkRecord.ErrorMask |= (0x1 << 1);
+
+		/* Actual width (the downgrade width) should match highest width enabled on both ports */
+		if (!(pi1->LinkWidthDowngrade.TxActive == StlExpectedLinkWidth(pi1->LinkWidthDowngrade.Enabled, pi2->LinkWidthDowngrade.Enabled)))
+			linkRecord.ErrorMask |= (0x1 << 2);
+		if (!(pi2->LinkWidthDowngrade.TxActive == StlExpectedLinkWidth(pi1->LinkWidthDowngrade.Enabled, pi2->LinkWidthDowngrade.Enabled)))
+			linkRecord.ErrorMask |= (0x1 << 3);
+		if (!(pi1->LinkWidthDowngrade.RxActive == StlExpectedLinkWidth(pi1->LinkWidthDowngrade.Enabled, pi2->LinkWidthDowngrade.Enabled)))
+			linkRecord.ErrorMask |= (0x1 << 4);
+		if (!(pi2->LinkWidthDowngrade.RxActive == StlExpectedLinkWidth(pi1->LinkWidthDowngrade.Enabled, pi2->LinkWidthDowngrade.Enabled)))
+			linkRecord.ErrorMask |= (0x1 << 5);
+
+		/* Active width should match highest width enabled on both ports */
+		if (!(pi1->LinkWidth.Active == StlExpectedLinkWidth(pi1->LinkWidth.Enabled, pi2->LinkWidth.Enabled)))
+			linkRecord.ErrorMask |= (0x1 << 6);
+		if (!(pi2->LinkWidth.Active == StlExpectedLinkWidth(pi1->LinkWidth.Enabled, pi2->LinkWidth.Enabled)))
+			linkRecord.ErrorMask |= (0x1 << 7);
+
+		/* And then finally, Actual width (the downgrade width) should match the active width */
+		if (!(pi1->LinkWidthDowngrade.TxActive == pi1->LinkWidth.Active))
+			linkRecord.ErrorMask |= (0x1 << 8);
+		if (!(pi2->LinkWidthDowngrade.TxActive == pi2->LinkWidth.Active))
+			linkRecord.ErrorMask |= (0x1 << 9);
+		if (!(pi1->LinkWidthDowngrade.RxActive == pi1->LinkWidth.Active))
+			linkRecord.ErrorMask |= (0x1 << 10);
+		if (!(pi2->LinkWidthDowngrade.RxActive == pi2->LinkWidth.Active))
+			linkRecord.ErrorMask |= (0x1 << 11);
+
+		if (linkRecord.ErrorMask)
+			linkRecord.LinkCondition = STL_LINK_REC_SLOWLINKS;
+	}
+
+	if (LinkCondition & STL_LINK_REC_MISCONFIGLINKS) {
+		/* bad config, active doesn't match best supported */
+		if (!(StlBestLinkSpeed(pi1->LinkSpeed.Enabled) == StlExpectedLinkSpeed(pi1->LinkSpeed.Supported, pi2->LinkSpeed.Supported)))
+			linkRecord.ErrorMask |= (0x1 << 12);
+		if (!(StlBestLinkSpeed(pi2->LinkSpeed.Enabled) == StlExpectedLinkSpeed(pi1->LinkSpeed.Supported, pi2->LinkSpeed.Supported)))
+			linkRecord.ErrorMask |= (0x1 << 13);
+
+		/* The highest supported width downgrade should be what is configured as enabled */
+		if (!(StlBestLinkWidth(pi1->LinkWidthDowngrade.Enabled) == StlExpectedLinkWidth(pi1->LinkWidthDowngrade.Supported, pi2->LinkWidthDowngrade.Supported)))
+			linkRecord.ErrorMask |= (0x1 << 14);
+		if (!(StlBestLinkWidth(pi2->LinkWidthDowngrade.Enabled) == StlExpectedLinkWidth(pi1->LinkWidthDowngrade.Supported, pi2->LinkWidthDowngrade.Supported)))
+			linkRecord.ErrorMask |= (0x1 << 15);
+
+		/* The highest supported width should be what is configured as enabled */
+		if (!(StlBestLinkWidth(pi1->LinkWidth.Enabled) == StlExpectedLinkWidth(pi1->LinkWidth.Supported, pi2->LinkWidth.Supported)))
+			linkRecord.ErrorMask |= (0x1 << 16);
+		if (!(StlBestLinkWidth(pi2->LinkWidth.Enabled) == StlExpectedLinkWidth(pi1->LinkWidth.Supported, pi2->LinkWidth.Supported)))
+			linkRecord.ErrorMask |= (0x1 << 17);
+
+		if (linkRecord.ErrorMask & 0x0003f000)
+			linkRecord.LinkCondition |= STL_LINK_REC_MISCONFIGLINKS;
+	}
+
+	if (LinkCondition & STL_LINK_REC_MISCONNLINKS) {
+		/* Bidirectional speed and width should match */
+		if (!(StlBestLinkSpeed(pi1->LinkSpeed.Supported) == StlBestLinkSpeed(pi2->LinkSpeed.Supported)))
+			linkRecord.ErrorMask |= (0x1 << 18);
+		if (!(StlBestLinkWidth(pi1->LinkWidthDowngrade.Supported) == StlBestLinkWidth(pi2->LinkWidthDowngrade.Supported)))
+			linkRecord.ErrorMask |= (0x1 << 19);
+		if (!(StlBestLinkWidth(pi1->LinkWidth.Supported) == StlBestLinkWidth(pi2->LinkWidth.Supported)))
+			linkRecord.ErrorMask |= (0x1 << 20);
+
+		if (linkRecord.ErrorMask & 0x001c0000)
+			linkRecord.LinkCondition |= STL_LINK_REC_MISCONNLINKS;
+	}
+
+
+	// If a link condition was specified, then we want to return a record only if one or more link conditions applies to the link record.
+	// Otherwise, we ignore it.
+	if (linkRecord.LinkCondition) {
+		BSWAPCOPY_STL_LINK_RECORD(&linkRecord, (STL_LINK_RECORD*)lrp);
+		IB_EXIT("sa_LinkRecord_Set", VSTATUS_OK);
+		return(VSTATUS_OK);
+	}
+
+	IB_EXIT("sa_LinkRecord_set", VSTATUS_IGNORE);
+	return(VSTATUS_IGNORE);
 
 }
 
@@ -193,6 +302,12 @@ sa_LinkRecord_GetTable(Mai_t *maip, uint32_t *records) {
 
 	BSWAPCOPY_STL_SA_MAD((STL_SA_MAD*)maip->data, &samad, sizeof(STL_LINK_RECORD));
 
+	uint16_t	LinkCondition;
+	LinkCondition = 0;
+	if (samad.header.mask & STL_LINK_REC_LINK_CONDITION) {
+		LinkCondition = ntoh16(((STL_LINK_RECORD *)samad.data)->LinkCondition);
+		samad.header.mask &= !STL_LINK_REC_LINK_CONDITION;
+	}
 
 //
 //	Create the template mask for the lookup.
@@ -221,6 +336,7 @@ sa_LinkRecord_GetTable(Mai_t *maip, uint32_t *records) {
 				goto done;
 			}
 
+			((STL_LINK_RECORD *)data)->LinkCondition = LinkCondition;
 
 			// if status is VSTATUS_BAD, the query should abort.
 			// if status is VSTATUS_OK, the record is good and should be returned.

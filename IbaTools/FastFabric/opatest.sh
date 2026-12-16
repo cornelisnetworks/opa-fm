@@ -12,7 +12,7 @@
 #     * Redistributions in binary form must reproduce the above copyright
 #       notice, this list of conditions and the following disclaimer in the
 #       documentation and/or other materials provided with the distribution.
-#     * Neither the name of Intel Corporation nor the names of its contributors
+#     * Neither the name of Cornelis Networks nor the names of its contributors
 #       may be used to endorse or promote products derived from this software
 #       without specific prior written permission.
 #
@@ -143,21 +143,21 @@ Usage_opachassisadmin_full()
 	echo "                 default is push" >&2
 	echo "              For Chassis fmconfig:" >&2
 	echo "                 push   - ensure config file is in chassis" >&2
-	echo "                 run    - after push, restart FM on master, stop on slave" >&2
+	echo "                 run    - after push, restart FM on primary, stop on secondary" >&2
 	echo "                 runall - after push, restart FM on all MM" >&2
 	echo "              For Chassis fmcontrol:" >&2
 	echo "                 stop   - stop FM on all MM" >&2
-	echo "                 run    - make sure FM running on master, stopped on slave" >&2
+	echo "                 run    - make sure FM running on primary, stopped on secondary" >&2
 	echo "                 runall - make sure FM running on all MM" >&2
-	echo "                 restart- restart FM on master, stop on slave" >&2
+	echo "                 restart- restart FM on primary, stop on secondary" >&2
 	echo "                 restartall- restart FM on all MM" >&2
 	echo "              For Chassis fmsecurityfiles:" >&2
 	echo "                 push   - ensure FM security files are in chassis" >&2
-	echo "                 restart- after push, restart FM on master, stop on slave" >&2
+	echo "                 restart- after push, restart FM on primary, stop on secondary" >&2
 	echo "                 restartall - after push, restart FM on all MM" >&2
 	echo "  -I fm_bootstate fmconfig and fmcontrol install options" >&2
 	echo "                 disable - disable FM start at chassis boot" >&2
-	echo "                 enable - enable FM start on master at chassis boot" >&2
+	echo "                 enable - enable FM start on primary at chassis boot" >&2
 	echo "                 enableall - enable FM start on all MM at chassis boot" >&2
 	echo "  -d upload_dir - directory to upload FM config files to, default is uploads" >&2
 	echo "  -S - securely prompt for password for admin on chassis" >&2
@@ -335,21 +335,21 @@ Usage_opachassisadmin()
 	echo "                 default is push" >&2
 	echo "              For Chassis fmconfig:" >&2
 	echo "                 push   - ensure config file is in chassis" >&2
-	echo "                 run    - after push, restart FM on master, stop on slave" >&2
+	echo "                 run    - after push, restart FM on primary, stop on secondary" >&2
 	echo "                 runall - after push, restart FM on all MM" >&2
 	echo "              For Chassis fmcontrol:" >&2
 	echo "                 stop   - stop FM on all MM" >&2
-	echo "                 run    - make sure FM running on master, stopped on slave" >&2
+	echo "                 run    - make sure FM running on primary, stopped on secondary" >&2
 	echo "                 runall - make sure FM running on all MM" >&2
-	echo "                 restart- restart FM on master, stop on slave" >&2
+	echo "                 restart- restart FM on primary, stop on secondary" >&2
 	echo "                 restartall- restart FM on all MM" >&2
 	echo "              For Chassis fmsecurityfiles:" >&2
 	echo "                 push   - ensure FM security files are in chassis" >&2
-	echo "                 restart- after push, restart FM on master, stop on slave" >&2
+	echo "                 restart- after push, restart FM on primary, stop on secondary" >&2
 	echo "                 restartall - after push, restart FM on all MM" >&2
 	echo "  -I fm_bootstate fmconfig and fmcontrol install options" >&2
 	echo "                 disable - disable FM start at chassis boot" >&2
-	echo "                 enable - enable FM start on master at chassis boot" >&2
+	echo "                 enable - enable FM start on primary at chassis boot" >&2
 	echo "                 enableall - enable FM start on all MM at chassis boot" >&2
 	echo "  -d upload_dir - directory to upload FM config files to, default is uploads" >&2
 	echo "  -S - securely prompt for password for admin on chassis" >&2

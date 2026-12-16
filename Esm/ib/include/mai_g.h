@@ -1,6 +1,7 @@
 /* BEGIN_ICS_COPYRIGHT2 ****************************************
 
 Copyright (c) 2015-2020, Intel Corporation
+Copyright (c) 2021-2026, Cornelis Networks
 
 Redistribution and use in source and binary forms, with or without
 modification, are permitted provided that the following conditions are met:
@@ -10,7 +11,7 @@ modification, are permitted provided that the following conditions are met:
     * Redistributions in binary form must reproduce the above copyright
       notice, this list of conditions and the following disclaimer in the
       documentation and/or other materials provided with the distribution.
-    * Neither the name of Intel Corporation nor the names of its contributors
+    * Neither the name of Cornelis Networks nor the names of its contributors
       may be used to endorse or promote products derived from this software
       without specific prior written permission.
 
@@ -58,7 +59,7 @@ OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 /*				of a specified mclass, method, and aid	    */
 /*	mai_filter_amod		Create a filter that accepts only MADs of   */
 /*				a specified mclass, method, aid, and amod   */
-/*	mai_filter_once		Create a one-shot’ filter with a unique     */
+/*	mai_filter_once		Create a one-shot filter with a unique      */
 /*				TID and associate it with the filter 	    */
 /*	mai_filter_tid		Create a filter that accepts only MADs of   */
 /*				a specified mclass and tid	  	    */
@@ -111,7 +112,7 @@ OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
  */
 
 /* MaiAddrInfo_t
- *   This striucture is used within Mai_t to describe the source and
+ *   This structure is used within Mai_t to describe the source and
  * destination addressing for a MAD packet.
  */
 typedef struct _MaiAddrInfo_t {
@@ -130,13 +131,13 @@ typedef struct _MaiAddrInfo_t {
  * Mai_t
  *   This structure is the primary interchange for the
  * Management API and all the glue layers. It is created by managers
- * and agents on one side of the pipe and IB hardware on the other.
+ * and agents on one side of the pipe and InfiniBand hardware on the other.
  *
  * active
  *   This bit field describes which parts of Mai_t contain
- * real information. Manager and agents use it to communicate with
- * hardware on wire level protocol.  The receive side
- * code+hardware use it to communicate with agents and managers how
+ * real information. Managers and agents use it to communicate with
+ * hardware at the wire protocol level. The receive-side
+ * code and hardware use it to communicate to agents and managers how
  * much of the data is valid.
  *
  * type
@@ -146,7 +147,7 @@ typedef struct _MaiAddrInfo_t {
  *   When an agent/manager sends a MAD of type INTERNAL, that data chunk
  * is transported to the very bottom of the stream and queued to
  * the incoming MAD chain. As it passes back up the stack, the
- * various fields are matched against every channels filters and
+ * various fields are matched against every channel's filters and
  * the MAD is duplicated on the input queue of each of them.
  *
  * dev
@@ -160,7 +161,7 @@ typedef struct _MaiAddrInfo_t {
  * port for PERMISSIVE MADs.  Multi-port channel adapters use the
  * port to indicate which port in the FI should be used.  The port
  * fields must be >0 except when constructing filters.
- * ports==-1 --> MAI_FILTER_ANY
+ * port==-1 --> MAI_FILTER_ANY
  *
  * addrInfo
  *  addressing information for the MAD packet
@@ -232,7 +233,7 @@ typedef int (mai_filter_check_packet_t)(Mai_t * data);
  *
  * NOTES:
  *   1. If MAI_FILTER_ANY is set for any value, a match is
- *      is considered to have occured only if:
+ *      is considered to have occurred only if:
  *      A. active has MAI_ACT_FMASK set and there is a corresponding
  *         match on the MAD data as set by the tuple (mask,value)
  *      B. active does not have MAI_ACT_FMASK set.
@@ -263,7 +264,7 @@ typedef struct _Filter_t
 #define MAI_TYPE_EXTERNAL     (1)	/* Normal MAD packet			*/
 #define MAI_TYPE_INTERNAL     (3)	/* Mai_t payload is an internal message */
 								/* sent between handles in the MAI stack */
-#define MAI_TYPE_ERROR   (8)	/* Indicates error, mad was never sent, returning original mad */
+#define MAI_TYPE_ERROR   (8)	/* Indicates an error; MAD was never sent, returning the original MAD */
 
 #define MAI_TYPE_DROP    (9)	/* Indicates security violation error, mad was never processed, dropping the mad */
 
@@ -299,7 +300,7 @@ typedef struct _Filter_t
  * servicing his queue, we will limit the maximum number of outstanding
  * MADs allowed on a single channel.
  *
- *   Note that this default may be overriden prior to initializing MAI.
+ *   Note that this default may be overridden prior to initializing MAI.
  */
 #ifndef MAI_MAX_QUEUED_DEFAULT
 #ifdef __VXWORKS__
@@ -313,12 +314,12 @@ typedef struct _Filter_t
 /*
  * MAI_MAX_DATA_DEFAULT
  *   The size of the buffer pool that stores MADs flowing up from the
- * bottom.  In cases where we are single threaded, there are not many
+ * bottom. In cases where we are single-threaded, there are not many
  * of these.
  * It is possible for 2 SA threads to consume 2 X MAI_MAX_QUEUED by 
  * themselves so alloc 3X buffers to support SM/PM/BM/FE
  *
- *   Note that this default may be overriden prior to initializing MAI.
+ *   Note that this default may be overridden prior to initializing MAI.
  */
 #ifndef MAI_MAX_DATA_DEFAULT
 #define MAI_MAX_DATA_DEFAULT  (5 * MAI_MAX_QUEUED_DEFAULT)    
@@ -379,7 +380,7 @@ void mai_init(void);
 
 /*
  * mai_get_max_filters
- *   return maximum filters available in MAI
+ *   Return the maximum number of filters available in MAI.
  *	provided for use by MAI unit tests since MAI_MAX_FILTERS is
  *	a local constant
  *
@@ -417,8 +418,8 @@ Status_t mai_open(uint32_t qp, uint32_t dev, uint32_t port, IBhandle_t *fd);
 
 /*
  * mai_close
- *      Close a previously opened channel. Release all resources (filters,
- *      queued read data) to the handle.
+ *      Close a previously opened channel. Release all resources (filters
+ *      and queued read data) associated with the handle.
  *
  * INPUTS
  *      fd          An open channel (mai_open) to close
@@ -438,13 +439,13 @@ Status_t mai_close(IBhandle_t fd);
  * mai_filter_create
  *      Add a filter to an open channel. This function will add both
  *      absorbing filters and copy filters. In the case where a new filter
- *      has been added to absorb Subnet Manager Datatgrams (SMDs), this
- *	function will notify all other channels that would have received
+ *      has been added to absorb Subnet Manager Datagrams (SMDs), this
+ *	the function will notify all other channels that would have received
  *	that SMD. If the dev, port, qp are not marked active in the filter,
- *	the default values associated with the handle are assigned to filter.
+ *	the default values associated with the handle are assigned to the filter.
  *
  * INPUTS
- *      fd          An open channel (mai_open) to close
+ *      fd          An open channel (mai_open) to use
  *      filter      The filter to add to the open channel
  *      flags       Flags that modify the filter
  *
@@ -455,7 +456,7 @@ Status_t mai_filter_create(IBhandle_t fd, Filter_t *filter, uint32_t flags);
 
 /*
  * mai_filter_delete
- *      This functions removes an active filter from an open channel. If
+ *      This function removes an active filter from an open channel. If
  *      there are multiple instances of the filter, it removes only the
  *      first one.
  *
@@ -473,9 +474,9 @@ Status_t mai_filter_delete(IBhandle_t fd, Filter_t *filter, uint32_t flags);
 /*
  * mai_send_timeout
  *   Send an SMD to the hardware channel (QP0/QP1) interface associated with
- * the fd (mai_open). This is a synchronous call. The dev, port, qp that the message gets
- * sent on is determined by the values in the Mai_t argument. If the these
- * are not marked as active the values associated with the handle are assigned to it.
+ * the fd (mai_open). This is a synchronous call. The dev, port, and qp on which the message
+ * is sent are determined by the values in the Mai_t argument. If these values
+ * are not marked as active, the values associated with the handle are assigned to it.
  *
  * Note that on OFED, the timeout will be passed down to the kernel.  This
  * does not make the call block, but instead just lets the kernel know how
@@ -503,8 +504,8 @@ Status_t mai_send_stl_timeout(IBhandle_t fd, Mai_t *buffer, uint32_t *datalen, u
  *   Receive the next SMD on the channel opened (mai_open) earlier.  The
  * MAD must pass the filters (mai_filter_create) added to the open channel.
  * A single MAD will be returned no matter how many filters on this channel
- * happen to describe that MAD. The return status indicates the normal MAD was
- * received or otherwise. MADs coming from the wire have status VSTATUS_OK.
+ * describe that MAD. The return status indicates whether the normal MAD was
+ * received. MADs coming from the wire have status VSTATUS_OK.
  * Otherwise the following values are possible
  *   VSTATUS_MAI_INTERNAL - an internal message was received
  *   VSTATUS_FILTER - a filter take-over notice was received.
@@ -527,16 +528,15 @@ Status_t mai_recv(IBhandle_t fd, Mai_t *buffer, uint64_t timeout);
  *
  * DESCRIPTION
  *      This function will wait for a message to be posted to any of the handles 
- *      specified in argument.  It returns the index of the lowest handle
+ *      specified in the argument.  It returns the index of the lowest handle
  *      that has a message on it, if a message is received before timeout.
- *      This index is posted to the location the user passed in, pointed
- *      by the location pfirst.
+ *      This index is posted to the location pointed to by pfirst.
  * 
  * INPUTS
  *      ha      Array of handles returned from mai_open
  *      count   Number of handles in array.
- *      timout  How long to wait. 0 means return immediately
- *      pfirst  Where to post the index handle with message on in 
+ *      timeout How long to wait. 0 means return immediately
+ *      pfirst  Where to post the index of the handle with a message
  *      maip    Where to post the MAD received on the handle
  *
  * OUTPUTS
@@ -612,7 +612,7 @@ Status_t mai_filter_hcreate(IBhandle_t fd, Filter_t *filter,
  * INPUTS
  *      devh	Device handle returned by mai_open
  *      flags	A set of characteristics to determine behavior.
- *            	- VFILTER_SHARE: Filter shared MAD with other filters
+ *            	- VFILTER_SHARE: Filter shares MADs with other filters
  *      ftype 	Filter type
  *      filterh Filter handle returned by call.
  *      mclass 	The class to filter (see ib_mad.h for a list of classes).
@@ -634,7 +634,7 @@ Status_t mai_filter_mclass(IBhandle_t devh, uint32_t flags, int ftype,
  * INPUTS
  *      devh	Device handle returned by mai_open
  *      flags	A set of characteristics to determine behavior.
- *            	- VFILTER_SHARE: Filter shared MAD with other filters
+ *            	- VFILTER_SHARE: Filter shares MADs with other filters
  *      ftype 	Filter type
  *      filterh	Filter handle returned by call.
  *      mclass	The class to filter (see ib_mad.h for a list of classes).
@@ -659,7 +659,7 @@ Status_t mai_filter_method(IBhandle_t devh, uint32_t flags, int ftype,
  * INPUTS
  *      devh	Device handle returned by mai_open
  *      flags	A set of characteristics to determine behavior.
- *            	- VFILTER_SHARE: Filter shared MAD with other filters
+ *            	- VFILTER_SHARE: Filter shares MADs with other filters
  *      ftype 	Filter type
  *      filterh	Filter handle returned by call.
  *      mclass	The class to filter (see ib_mad.h for a list of classes).
@@ -755,14 +755,14 @@ Status_t mai_filter_hdelete(IBhandle_t devh, IBhandle_t fh);
  *      This routine will create a filter which will accept messages
  *      for a specified mclass and TID. This routine allows an application
  *      to issue a request and wait for the reply by filtering on just
- *      the TID and mclass. After a messAge is received which passes the filter,
+ *      the TID and mclass. After a message is received that passes the filter,
  *      the filter is automatically deleted.
  *
  *
  * INPUTS
  *      devh	Device handle returned by mai_open
  *      flags	A set of characteristics to determine behavior.
- *              - VFILTER_SHARE: Filter shared MAD with other filters
+ *              - VFILTER_SHARE: Filter shares MADs with other filters
  *      ftype 	Filter type
  *      filterh	Filter handle returned by call.
  *      mclass	The class to filter (see ib_mad.h for a list of classes).
@@ -790,7 +790,7 @@ Status_t mai_filter_once(IBhandle_t devh, uint32_t flags, int ftype,
  * INPUTS
  *      devh	Device handle returned by mai_open
  *      flags	A set of characteristics to determine behavior.
- *              - VFILTER_SHARE: Filter shared MAD with other filters
+ *              - VFILTER_SHARE: Filter shares MADs with other filters
  *      ftype	Filter type
  *      filterh	Filter handle returned by call.
  *      mclass	The class to filter (see ib_mad.h for a list of classes).

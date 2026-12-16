@@ -1,6 +1,7 @@
 /* BEGIN_ICS_COPYRIGHT5 ****************************************
 
 Copyright (c) 2015-2020, Intel Corporation
+Copyright (c) 2021-2026, Cornelis Networks
 
 Redistribution and use in source and binary forms, with or without
 modification, are permitted provided that the following conditions are met:
@@ -10,7 +11,7 @@ modification, are permitted provided that the following conditions are met:
     * Redistributions in binary form must reproduce the above copyright
       notice, this list of conditions and the following disclaimer in the
       documentation and/or other materials provided with the distribution.
-    * Neither the name of Intel Corporation nor the names of its contributors
+    * Neither the name of Cornelis Networks nor the names of its contributors
       may be used to endorse or promote products derived from this software
       without specific prior written permission.
 
@@ -238,7 +239,7 @@ vs_implpool_alloc(Pool_t *poolp, uint32_t reqSize, void **address) {
 	/* This is the original calculation for number of bytes to allocate...
 	 * Note the extra padding. This is sloppy. Also note that if both
 	 * PAD_ALLOCATIONS and ABORT_ON_OVERWRITE are defined, that the sentinels
-	 * are added to the the buffer _before_ the padding.
+	 * are added to the buffer _before_ the padding.
 	 */
 	DEBUG_ASSERT((UINT32_MAX - reqSize) >= (sizeof(PBuffer_t) + sizeof(uint64_t)));
 	bytes = sizeof(PBuffer_t) + reqSize + sizeof(uint64_t);

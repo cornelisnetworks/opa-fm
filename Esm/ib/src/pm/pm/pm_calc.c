@@ -1,6 +1,7 @@
 /* BEGIN_ICS_COPYRIGHT7 ****************************************
 
 Copyright (c) 2015-2020, Intel Corporation
+Copyright (c) 2021-2026, Cornelis Networks
 
 Redistribution and use in source and binary forms, with or without
 modification, are permitted provided that the following conditions are met:
@@ -10,7 +11,7 @@ modification, are permitted provided that the following conditions are met:
     * Redistributions in binary form must reproduce the above copyright
       notice, this list of conditions and the following disclaimer in the
       documentation and/or other materials provided with the distribution.
-    * Neither the name of Intel Corporation nor the names of its contributors
+    * Neither the name of Cornelis Networks nor the names of its contributors
       may be used to endorse or promote products derived from this software
       without specific prior written permission.
 
@@ -187,6 +188,22 @@ uint32_t PmCalculateRate(uint32_t speed, uint32_t width) {
 			case STL_LINK_WIDTH_4X: return IB_STATIC_RATE_100G;
 			default: return IB_STATIC_RATE_1GB; // Invalid!
 		}
+		case STL_LINK_SPEED_50G:
+			switch (width) {
+			case STL_LINK_WIDTH_1X: return IB_STATIC_RATE_56G;	// STL_STATIC_RATE_50G;
+			case STL_LINK_WIDTH_2X: return IB_STATIC_RATE_100G;
+			case STL_LINK_WIDTH_3X: return IB_STATIC_RATE_168G; // STL_STATIC_RATE_150G;
+			case STL_LINK_WIDTH_4X: return IB_STATIC_RATE_200G;
+			default: return IB_STATIC_RATE_1GB; // Invalid!
+		}
+		case STL_LINK_SPEED_100G:
+			switch (width) {
+			case STL_LINK_WIDTH_1X: return IB_STATIC_RATE_100G;
+			case STL_LINK_WIDTH_2X: return IB_STATIC_RATE_200G;
+			case STL_LINK_WIDTH_3X: return IB_STATIC_RATE_300G;
+			case STL_LINK_WIDTH_4X: return IB_STATIC_RATE_400G;
+			default: return IB_STATIC_RATE_1GB; // Invalid!
+		}
 		default:return IB_STATIC_RATE_1GB; // Invalid!
 	}
 }
@@ -289,18 +306,23 @@ void PmPrintExceededPort(char *buf, size_t bufSize, PmPort_t *pmportp, uint32 in
 	PmPort_t *pmportp2 = pmportp->Image[index].neighbor;
 
 	if (pmportp2) {
+		STL_LID lid1 = pm_port_lid(pmportp, index);
+		STL_LID lid2 = pm_port_lid(pmportp2, index);
+
 		snprintf(buf, bufSize, "%s of %u Exceeded Threshold of %u. %.*s Guid "FMT_U64" LID 0x%x Port %u."
 			"  Neighbor: %.*s Guid "FMT_U64" LID 0x%x Port %u.",
 			statistic, value, threshold,
 			(int)sizeof(pmportp->pmnodep->nodeDesc.NodeString), pmportp->pmnodep->nodeDesc.NodeString,
-			pmportp->pmnodep->NodeGUID, pmportp->pmnodep->Image[index].lid, pmportp->portNum,
+			pmportp->pmnodep->NodeGUID, lid1, pmportp->portNum,
 			(int)sizeof(pmportp2->pmnodep->nodeDesc.NodeString), pmportp2->pmnodep->nodeDesc.NodeString,
-			pmportp2->pmnodep->NodeGUID, pmportp2->pmnodep->Image[index].lid, pmportp2->portNum);
+			pmportp2->pmnodep->NodeGUID, lid2, pmportp2->portNum);
 	} else {
+		STL_LID lid = pm_port_lid(pmportp, index);
+
 		snprintf(buf, bufSize, "%s of %u Exceeded Threshold of %u. %.*s Guid "FMT_U64" LID 0x%x Port %u.",
 			statistic, value, threshold,
 			(int)sizeof(pmportp->pmnodep->nodeDesc.NodeString),pmportp->pmnodep->nodeDesc.NodeString,
-			pmportp->pmnodep->NodeGUID, pmportp->pmnodep->Image[index].lid, pmportp->portNum);
+			pmportp->pmnodep->NodeGUID, lid, pmportp->portNum);
 	}
 }
 
@@ -440,11 +462,11 @@ static void PmPrintExceededPortDetailsErrorInfo(PmPort_t *pmportp,  uint32 image
 	if (mask.AsReg32) {
 		IB_LOG_WARN_FMT(NULL, "ErrorInfo was set on %.*s Guid "FMT_U64" LID 0x%x Port %u: %s",
 			(int)sizeof(pmportp->pmnodep->nodeDesc.NodeString), (char *)pmportp->pmnodep->nodeDesc.NodeString,
-			pmportp->pmnodep->NodeGUID, pmportp->pmnodep->Image[imageIndex].lid, pmportp->portNum, buf);
+			pmportp->pmnodep->NodeGUID, pm_port_lid(pmportp, imageIndex), pmportp->portNum, buf);
 	} else {
 		IB_LOG_INFO_FMT(NULL, "ErrorInfo was set on %.*s Guid "FMT_U64" LID 0x%x Port %u: No data found",
 			(int)sizeof(pmportp->pmnodep->nodeDesc.NodeString), (char *)pmportp->pmnodep->nodeDesc.NodeString,
-			pmportp->pmnodep->NodeGUID, pmportp->pmnodep->Image[imageIndex].lid, pmportp->portNum);
+			pmportp->pmnodep->NodeGUID, pm_port_lid(pmportp, imageIndex), pmportp->portNum);
 	}
 }
 
@@ -851,7 +873,7 @@ void PmFinalizePortStats(Pm_t *pm, PmPort_t *pmportp, uint32 index)
 	// Counter Select Mask of Counter cleared by the PM during LastSweep
 	CounterSelectMask_t prevPortClrSelMask = portImagePrev->clearSelectMask;
 
-	// Delta's used for Category Calulations and Running Counters
+	// Delta's used for Category Calculations and Running Counters
 	PmCompositePortCounters_t *pDeltaPortCounters = &portImage->DeltaStlPortCounters;
 	PmCompositeVLCounters_t *pDeltaVLCounters = &portImage->DeltaStlVLPortCounters[0];
 
@@ -859,7 +881,7 @@ void PmFinalizePortStats(Pm_t *pm, PmPort_t *pmportp, uint32 index)
 
 	IB_LOG_DEBUG3_FMT(__func__, "%.*s Guid "FMT_U64" LID 0x%x Port %u",
 		(int)sizeof(pmportp->pmnodep->nodeDesc.NodeString), pmportp->pmnodep->nodeDesc.NodeString,
-		pmportp->pmnodep->NodeGUID, pmportp->pmnodep->dlid, pmportp->portNum);
+		pmportp->pmnodep->NodeGUID, pm_port_lid(pmportp, index), pmportp->portNum);
 
 	// If LinkWidth.Active is greater than LinkWidthDowngrade.txActive then port is downgraded
 	if (pImgPortCounters->lq.s.NumLanesDown) {
@@ -901,6 +923,12 @@ void PmFinalizePortStats(Pm_t *pm, PmPort_t *pmportp, uint32 index)
 #define COPY_VLCOUNTERS(vlcntr, vl) \
 		pImgPortVLCounters[vl].vlcntr = pImgPortVLCountersPrev[vl].vlcntr
 
+		if (pmportp->pmnodep->u.s.PmaIsNodeClocksSupported) {
+			GET_DELTA_PORTCOUNTERS(NodeClocks);
+			GET_DELTA_PORTCOUNTERS(PortXmitReliableLTPs);
+			GET_DELTA_PORTCOUNTERS(PortRcvReliableLTPs);
+		} else
+			// The following counters moved to 'Error/Infrequent' Query if supported
 		{
 			GET_DELTA_PORTCOUNTERS(SwPortCongestion);
 			GET_DELTA_PORTCOUNTERS(PortRcvFECN);
@@ -929,6 +957,7 @@ void PmFinalizePortStats(Pm_t *pm, PmPort_t *pmportp, uint32 index)
 				GET_DELTA_VLCOUNTERS(PortVLXmitWastedBW, i, PortXmitWastedBW);
 				GET_DELTA_VLCOUNTERS(PortVLXmitWaitData, i, PortXmitWaitData);
 				GET_DELTA_VLCOUNTERS(PortVLRcvBubble,    i, PortRcvBubble);
+				if (!pmportp->pmnodep->u.s.PmaIsNodeClocksSupported)
 				{
 					GET_DELTA_VLCOUNTERS(SwPortVLCongestion, i, SwPortCongestion);
 					GET_DELTA_VLCOUNTERS(PortVLRcvFECN,      i, PortRcvFECN);
@@ -938,6 +967,12 @@ void PmFinalizePortStats(Pm_t *pm, PmPort_t *pmportp, uint32 index)
 			}
 		}
 	} else { /* portImage->u.s.gotDataCntrs == 0 */
+		if (pmportp->pmnodep->u.s.PmaIsNodeClocksSupported) {
+			COPY_PORTCOUNTERS(NodeClocks);
+			COPY_PORTCOUNTERS(PortXmitReliableLTPs);
+			COPY_PORTCOUNTERS(PortRcvReliableLTPs);
+		} else
+		// The following counters moved to 'Error/Infrequent' Query if supported
 		{
 			COPY_PORTCOUNTERS(SwPortCongestion);
 			COPY_PORTCOUNTERS(PortRcvFECN);
@@ -966,6 +1001,7 @@ void PmFinalizePortStats(Pm_t *pm, PmPort_t *pmportp, uint32 index)
 				COPY_VLCOUNTERS(PortVLXmitWastedBW, i);
 				COPY_VLCOUNTERS(PortVLXmitWaitData, i);
 				COPY_VLCOUNTERS(PortVLRcvBubble, i);
+				if (!pmportp->pmnodep->u.s.PmaIsNodeClocksSupported)
 				{
 					COPY_VLCOUNTERS(SwPortVLCongestion, i);
 					COPY_VLCOUNTERS(PortVLRcvFECN, i);
@@ -978,6 +1014,12 @@ void PmFinalizePortStats(Pm_t *pm, PmPort_t *pmportp, uint32 index)
 	}
 
 	if (portImage->u.s.gotErrorCntrs) {
+		if (pmportp->pmnodep->u.s.PmaIsNodeClocksSupported) {
+			GET_DELTA_PORTCOUNTERS(SwPortCongestion);
+			GET_DELTA_PORTCOUNTERS(PortRcvFECN);
+			GET_DELTA_PORTCOUNTERS(PortRcvBECN);
+			GET_DELTA_PORTCOUNTERS(PortMarkFECN);
+		}
 		GET_DELTA_PORTCOUNTERS(PortRcvConstraintErrors);
 		GET_DELTA_PORTCOUNTERS(PortXmitDiscards);
 		GET_DELTA_PORTCOUNTERS(PortXmitConstraintErrors);
@@ -993,9 +1035,21 @@ void PmFinalizePortStats(Pm_t *pm, PmPort_t *pmportp, uint32 index)
 		if (pm->pmFlags & STL_PM_PROCESS_VL_COUNTERS) {
 			for (i = 0; i < MAX_PM_VLS; i++) {
 				GET_DELTA_VLCOUNTERS(PortVLXmitDiscards, i, PortXmitDiscards);
+				if (pmportp->pmnodep->u.s.PmaIsNodeClocksSupported) {
+					GET_DELTA_VLCOUNTERS(SwPortVLCongestion, i, SwPortCongestion);
+					GET_DELTA_VLCOUNTERS(PortVLRcvFECN,      i, PortRcvFECN);
+					GET_DELTA_VLCOUNTERS(PortVLRcvBECN,      i, PortRcvBECN);
+					GET_DELTA_VLCOUNTERS(PortVLMarkFECN,     i, PortMarkFECN);
+				}
 			}
 		}
 	} else { /* portImage->u.s.gotErrorCntrs == 0 */
+		if (pmportp->pmnodep->u.s.PmaIsNodeClocksSupported) {
+			COPY_PORTCOUNTERS(SwPortCongestion);
+			COPY_PORTCOUNTERS(PortRcvFECN);
+			COPY_PORTCOUNTERS(PortRcvBECN);
+			COPY_PORTCOUNTERS(PortMarkFECN);
+		}
 		COPY_PORTCOUNTERS(PortRcvConstraintErrors);
 		COPY_PORTCOUNTERS(PortXmitDiscards);
 		COPY_PORTCOUNTERS(PortXmitConstraintErrors);
@@ -1011,6 +1065,12 @@ void PmFinalizePortStats(Pm_t *pm, PmPort_t *pmportp, uint32 index)
 		if (pm->pmFlags & STL_PM_PROCESS_VL_COUNTERS) {
 			for (i = 0; i < MAX_PM_VLS; i++) {
 				COPY_VLCOUNTERS(PortVLXmitDiscards, i);
+				if (pmportp->pmnodep->u.s.PmaIsNodeClocksSupported) {
+					COPY_VLCOUNTERS(SwPortVLCongestion, i);
+					COPY_VLCOUNTERS(PortVLRcvFECN, i);
+					COPY_VLCOUNTERS(PortVLRcvBECN, i);
+					COPY_VLCOUNTERS(PortVLMarkFECN, i);
+				}
 			}
 		}
 	}
@@ -1045,6 +1105,11 @@ void PmFinalizePortStats(Pm_t *pm, PmPort_t *pmportp, uint32 index)
 
 	// running totals for this port
 
+	if (pmportp->pmnodep->u.s.PmaIsNodeClocksSupported) {
+		INC_RUNNING(NodeClocks, IB_UINT64_MAX);
+		INC_RUNNING(PortXmitReliableLTPs, IB_UINT64_MAX);
+		INC_RUNNING(PortRcvReliableLTPs, IB_UINT64_MAX);
+	}
 	INC_RUNNING(PortXmitWait, IB_UINT64_MAX);
 	INC_RUNNING(PortXmitData, IB_UINT64_MAX);
 	INC_RUNNING(PortRcvData, IB_UINT64_MAX);
@@ -1144,7 +1209,7 @@ boolean PmTabulatePort(Pm_t *pm, PmPort_t *pmportp, uint32 imageIndex, uint32 *c
 	PmPortImage_t *portImage = &pmportp->Image[imageIndex];
 	PmCompositePortCounters_t *pImgPortCounters = &portImage->StlPortCounters;
 
-	// Thresholds are calulated base upon MAX_UINT## * (ErrorClear/8)
+	// Thresholds are calculated base upon MAX_UINT## * (ErrorClear/8)
 	*counterSelect = 0;
 	if (pm->clearCounterSelect.AsReg32) {
 		CounterSelectMask_t select;
@@ -1182,6 +1247,9 @@ boolean PmTabulatePort(Pm_t *pm, PmPort_t *pmportp, uint32 imageIndex, uint32 *c
 		IF_EXCEED_CLEARTHRESHOLD(LinkErrorRecovery);
 		IF_EXCEED_CLEARTHRESHOLD(LinkDowned);
 		IF_EXCEED_CLEARTHRESHOLD(UncorrectableErrors);
+		IF_EXCEED_CLEARTHRESHOLD(NodeClocks);
+		IF_EXCEED_CLEARTHRESHOLD(PortXmitReliableLTPs);
+		IF_EXCEED_CLEARTHRESHOLD(PortRcvReliableLTPs);
 #undef IF_EXCEED_CLEARTHRESHOLD
 
 		*counterSelect |= select.AsReg32;
@@ -1203,6 +1271,9 @@ void PM_BuildClearCounterSelect(CounterSelectMask_t *select, boolean clearXfer, 
 	select->s.PortRcvPkts = clearXfer;
 	select->s.PortMulticastXmitPkts = clearXfer;
 	select->s.PortMulticastRcvPkts = clearXfer;
+	select->s.PortXmitReliableLTPs = clearXfer;
+	select->s.PortRcvReliableLTPs = clearXfer;
+	select->s.NodeClocks = clearXfer;
 
 	// Error Counters - 64-bit
 	select->s.PortXmitWait = clear64bit;
@@ -1274,6 +1345,10 @@ void PmComputeClearThresholds(PmCompositePortCounters_t *clearThresholds, Counte
 	COMPUTE_THRESHOLD(LinkErrorRecovery, IB_UINT32_MAX);
 	COMPUTE_THRESHOLD(LinkDowned, IB_UINT32_MAX);
 	COMPUTE_THRESHOLD(UncorrectableErrors, IB_UINT8_MAX);
+	/* New Gen2 Counters */
+	COMPUTE_THRESHOLD(PortXmitReliableLTPs, IB_UINT64_MAX);
+	COMPUTE_THRESHOLD(PortRcvReliableLTPs, IB_UINT64_MAX);
+	COMPUTE_THRESHOLD(NodeClocks, IB_UINT64_MAX);
 #undef COMPUTE_THRESHOLD
 }
 
@@ -1316,6 +1391,10 @@ FSTATUS PmClearPortRunningCounters(PmPort_t *pmportp, CounterSelectMask_t select
 	CLEAR_SELECTED(LinkErrorRecovery);
 	CLEAR_SELECTED(LinkDowned);
 	CLEAR_SELECTED(UncorrectableErrors);
+	/* New Gen2 Counters */
+	CLEAR_SELECTED(PortXmitReliableLTPs);
+	CLEAR_SELECTED(PortRcvReliableLTPs);
+	CLEAR_SELECTED(NodeClocks);
 	pRunning->lq.s.LinkQualityIndicator = STL_LINKQUALITY_EXCELLENT;
 #undef CLEAR_SELECTED
 
@@ -1329,22 +1408,27 @@ FSTATUS PmClearPortRunningCounters(PmPort_t *pmportp, CounterSelectMask_t select
 FSTATUS PmClearNodeRunningCounters(PmNode_t *pmnodep, CounterSelectMask_t select)
 {
 	FSTATUS status = FSUCCESS;
-	if (pmnodep->nodeType == STL_NODE_SW) {
-		uint8_t i;
+	uint8_t i;
+	struct PmPort_s **ports;
 
-		for (i=0; i<=pmnodep->numPorts; ++i) {
-			PmPort_t *pmportp = pmnodep->up.swPorts[i];
-			if (pmportp)
-				status = PmClearPortRunningCounters(pmportp, select);
-			if (IB_EXPECT_FALSE(status != FSUCCESS)){
-				IB_LOG_WARN_FMT(__func__,"Failed to Clear Counters on Port: %u", i);
-				break;
-			}
-		}
-		return status;
+	if (pmnodep->nodeType == STL_NODE_SW) {
+		i = 0;
+		ports = pmnodep->up.swPorts;
 	} else {
-		return PmClearPortRunningCounters(pmnodep->up.caPortp, select);
+		i = 1;
+		ports = pmnodep->up.caPorts;
 	}
+
+	for (; i<=pmnodep->numPorts; ++i) {
+		PmPort_t *pmportp = ports[i];
+		if (pmportp)
+			status = PmClearPortRunningCounters(pmportp, select);
+		if (IB_EXPECT_FALSE(status != FSUCCESS)){
+			IB_LOG_WARN_FMT(__func__,"Failed to Clear Counters on Port: %u", i);
+			break;
+		}
+	}
+	return status;
 }
 
 FSTATUS PmClearPortRunningVFCounters(Pm_t *pm, PmPort_t *pmportp,
@@ -1393,16 +1477,13 @@ FSTATUS PmClearNodeRunningVFCounters(Pm_t *pm, PmNode_t *pmnodep,
 	STLVlCounterSelectMask select, int vfIdx, boolean useHiddenVF)
 {
 	FSTATUS status = FNOT_FOUND | STL_MAD_STATUS_STL_PA_NO_PORT;
-	if (pmnodep->nodeType == STL_NODE_SW) {
-		uint8_t i;
+	uint8_t i;
 
-		for (i=0; i<=pmnodep->numPorts; ++i) {
-			PmPort_t *pmportp = pmnodep->up.swPorts[i];
-			if (pmportp)
-				status |= PmClearPortRunningVFCounters(pm, pmportp, select, vfIdx, useHiddenVF);
-		}
-		return status;
-	} else {
-		return PmClearPortRunningVFCounters(pm, pmnodep->up.caPortp, select, vfIdx, useHiddenVF);
+	for (i=0; i<=pmnodep->numPorts; ++i) {
+		PmPort_t *pmportp =
+			(pmnodep->nodeType == STL_NODE_SW) ? pmnodep->up.swPorts[i] :  pmnodep->up.caPorts[i];
+		if (pmportp)
+			status |= PmClearPortRunningVFCounters(pm, pmportp, select, vfIdx, useHiddenVF);
 	}
+	return status;
 }

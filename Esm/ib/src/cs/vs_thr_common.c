@@ -1,6 +1,7 @@
 /* BEGIN_ICS_COPYRIGHT5 ****************************************
 
 Copyright (c) 2015-2020, Intel Corporation
+Copyright (c) 2021-2026, Cornelis Networks
 
 Redistribution and use in source and binary forms, with or without
 modification, are permitted provided that the following conditions are met:
@@ -10,7 +11,7 @@ modification, are permitted provided that the following conditions are met:
     * Redistributions in binary form must reproduce the above copyright
       notice, this list of conditions and the following disclaimer in the
       documentation and/or other materials provided with the distribution.
-    * Neither the name of Intel Corporation nor the names of its contributors
+    * Neither the name of Cornelis Networks nor the names of its contributors
       may be used to endorse or promote products derived from this software
       without specific prior written permission.
 
@@ -67,7 +68,7 @@ OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 #define LOCAL_MOD_ID VIEO_CS_MOD_ID
 
 /*
-** Implmentation specific entry points.
+** Implementation specific entry points.
 */
 extern Status_t
 impl_vs_thread_create (Thread_t *thr, 
@@ -197,7 +198,7 @@ vs_real_thread_create (Thread_t *thr,
     }
  
     /*
-    ** Invoke environment specific implmentation and return status.
+    ** Invoke environment specific implementation and return status.
     */ 
     status = impl_vs_thread_create (thr, name, start_function,
                                     argc, argv_copy, argv, 
@@ -214,7 +215,7 @@ vs_real_thread_create (Thread_t *thr,
 *
 * DESCRIPTION
 *    Does fundamental common validation for vs_thread_create
-*    parameters and invokes environment specific implmentation.
+*    parameters and invokes environment specific implementation.
 *
 * INPUTS
 *      
@@ -336,7 +337,7 @@ vs_thread_name (Threadname_t *name)
     }
 
     /*
-    ** Invoke environment specific implmentation and return status.
+    ** Invoke environment specific implementation and return status.
     */ 
     status = impl_vs_thread_name(name);
 
@@ -368,7 +369,7 @@ const char*
 vs_thread_name_str (void)
 {
     /*
-    ** Invoke environment specific implmentation
+    ** Invoke environment specific implementation
     */ 
     return impl_vs_thread_name_str();
 }
@@ -379,7 +380,7 @@ vs_thread_name_str (void)
 *    vs_thread_groupname       
 *
 * DESCRIPTION
-*    Return the globaly unique opaque thread group id for the 
+*    Return the globally unique opaque thread group id for the 
 *    running user thread.
 *
 * INPUTS
@@ -413,7 +414,7 @@ vs_thread_groupname (Threadname_t name, Threadname_t *grpname)
     }
   
     /*
-    ** Invoke environment specific implmentation and return status.
+    ** Invoke environment specific implementation and return status.
     */ 
     status = impl_vs_thread_groupname(name, grpname);
 
@@ -460,7 +461,7 @@ vs_thread_exit (Thread_t *handle)
     }
   
     /*
-    ** Invoke environment specific implmentation and return status.
+    ** Invoke environment specific implementation and return status.
     */ 
     status = impl_vs_thread_exit(handle);
 
@@ -507,7 +508,7 @@ vs_thread_kill (Thread_t *handle)
     }
   
     /*
-    ** Invoke environment specific implmentation and return status.
+    ** Invoke environment specific implementation and return status.
     */ 
     status = impl_vs_thread_kill(handle);
 
@@ -544,7 +545,7 @@ vs_thread_sleep (uint64_t sleep_time)
               (uint32_t) 0U);
 
     /*
-    ** Invoke environment specific implmentation.
+    ** Invoke environment specific implementation.
     */ 
     impl_vs_thread_sleep(sleep_time);
 
@@ -591,7 +592,7 @@ vs_thread_join (Thread_t *handle, void **value_ptr)
     }
 
     /*
-    ** Invoke environment specific implmentation and return status.
+    ** Invoke environment specific implementation and return status.
     */
     status = impl_vs_thread_join(handle, value_ptr);
 

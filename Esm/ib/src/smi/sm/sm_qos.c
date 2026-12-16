@@ -1,6 +1,7 @@
 /* BEGIN_ICS_COPYRIGHT7 ****************************************
 
 Copyright (c) 2015-2020, Intel Corporation
+Copyright (c) 2021-2026, Cornelis Networks
 
 Redistribution and use in source and binary forms, with or without
 modification, are permitted provided that the following conditions are met:
@@ -10,7 +11,7 @@ modification, are permitted provided that the following conditions are met:
     * Redistributions in binary form must reproduce the above copyright
       notice, this list of conditions and the following disclaimer in the
       documentation and/or other materials provided with the distribution.
-    * Neither the name of Intel Corporation nor the names of its contributors
+    * Neither the name of Cornelis Networks nor the names of its contributors
       may be used to endorse or promote products derived from this software
       without specific prior written permission.
 
@@ -54,6 +55,7 @@ typedef struct {
 	ParallelWorkItem_t item;
 	Node_t *nodep;
 } QosWorkItem_t;
+
 
 static QosWorkItem_t *
 _qos_workitem_alloc(Node_t *nodep, PsWorker_t workFunc)
@@ -102,7 +104,7 @@ uint8_t sm_SCtoSL[STL_MAX_SCS];
   Copy back the results from an aggregate response into the topology, performing byte swapping as necessary.
 	@c aggr and @c end must denote a contiguous range of memory <tt>[aggr, end)<\tt>.
 
-	@parma smaportp the SMA port (port 0 on a switch, port 1 on an HFI, typically).
+	@PARAM smaportp the SMA port (port 0 on a switch, port 1 on an HFI, typically).
 	@return VSTATUS_BAD on unhandleable runtime errors, VSTATUS_OK otherwise, even if there's a segment with the error bit set.
 */
 Status_t
@@ -115,11 +117,22 @@ static Status_t
 _aggregate_to_scvl(Node_t * nodep, STL_AGGREGATE * aggr);
 
 /**
+	Update SitSC2VLt Mapping Table for a node (usu. switch) from @c aggr.  Assumes aggr->Data is in network order.
+*/
+static Status_t
+_aggregate_to_sitscvlt(Node_t * nodep, STL_AGGREGATE * aggr);
+
+/**
 	Update curArb.vlarb* fields from @c agrr.  Assumes aggr->Data is in network order.
 */
 static Status_t
 _aggregate_to_vlarb(Node_t * nodep, STL_AGGREGATE * aggr);
 
+/**
+	Update curArb.bwarb* fields from @c agrr.  Assumes aggr->Data is in network order.
+*/
+static Status_t
+_aggregate_to_bwarb(Node_t * nodep, STL_AGGREGATE * aggr);
 
 /**
 	Update BufferControlTable  fields from @c agrr.  Assumes aggr->Data is in network order.
@@ -235,6 +248,14 @@ _alloc_qos(void)
 		for (j=0; j< STL_MAX_SCS; j++) {
 			qos[i].scvl.SCVLMap[j].VL=15; // Invalid VL
 		}
+		for (j=0; j< STL_MAX_SCS; j++) {
+			SIT_SC2VLT sitScVl = {.s.SC=j, .s.VL=15, .s.Reserved=0};
+
+			qos[i].sitscvlt.SitSC2VLtMap[j].s.Sit0ScVl = sitScVl.AsReg16;
+			qos[i].sitscvlt.SitSC2VLtMap[j].s.Sit1ScVl = sitScVl.AsReg16;
+			qos[i].sitscvlt.SitSC2VLtMap[j].s.Sit2ScVl = sitScVl.AsReg16;
+			qos[i].sitscvlt.SitSC2VLtMap[j].s.Sit3ScVl = sitScVl.AsReg16;
+		}
 	}
 	return qos;
 }
@@ -248,6 +269,12 @@ _free_vlarbList(Qos_t *qos) {
 		qos->vlarbList = nextVlarb;
 	}
 
+	BwarbList_t *nextBwarb;		// Cached STL2 data
+	while (qos->bwarbList) {
+		nextBwarb = qos->bwarbList->next;
+		vs_pool_free(&sm_pool, qos->bwarbList);
+		qos->bwarbList = nextBwarb;
+	}
 }
 
 static void
@@ -300,8 +327,13 @@ _assign_scs_to_sls(RoutingModule_t *rm, VirtualFabrics_t *vfs, int fixed)
 	memset(SCtoSL, 0xff, sizeof(SCtoSL));
 
 	// Populate the SCVL maps for each QOS level
-	for (i=1; i <= rm->funcs.max_vls(); i++)
-		sm_fill_SCVLMap(&qos[i]);
+	for (i=1; i <= rm->funcs.max_vls(); i++) {
+		sm_fill_SCVLMaps(&qos[i]);
+		if (rm->funcs.init_scvl_maps) {
+			// Modify default scvl map values based on topology
+			rm->funcs.init_scvl_maps(&qos[i]);
+		}
+	}
 
 	if (fixed) {
 		// Will ensure all nodes in fabric have the same SL-SC-VL mapping, even if
@@ -438,6 +470,31 @@ _dbg_print_qos(Qos_t * qos)
 			totalBw += qos->vlBandwidth.bw[vl];
 		}
 		IB_LOG_INFINI_INFO_FMT( __func__, "lowPriority has total bandwidth %d", totalBw);
+
+		int sc;
+		for (sc=0; sc < STL_MAX_SCS; sc++) {
+			SIT_SC2VLT sitScVl;
+
+			sitScVl.AsReg16 = qos->sitscvlt.SitSC2VLtMap[sc].s.Sit0ScVl;
+			IB_LOG_INFINI_INFO_FMT( __func__,
+				"SITSCVLT%2d = 0x%x 0x%x 0x%x", qos->numVLs,
+				sitScVl.s.SC, sitScVl.s.VL, sitScVl.s.Reserved);
+
+			sitScVl.AsReg16 = qos->sitscvlt.SitSC2VLtMap[sc].s.Sit1ScVl;
+			IB_LOG_INFINI_INFO_FMT( __func__,
+				"         0x%x 0x%x 0x%x",
+				sitScVl.s.SC, sitScVl.s.VL, sitScVl.s.Reserved);
+
+			sitScVl.AsReg16 = qos->sitscvlt.SitSC2VLtMap[sc].s.Sit2ScVl;
+			IB_LOG_INFINI_INFO_FMT( __func__,
+				"         0x%x 0x%x 0x%x",
+				sitScVl.s.SC, sitScVl.s.VL, sitScVl.s.Reserved);
+
+			sitScVl.AsReg16 = qos->sitscvlt.SitSC2VLtMap[sc].s.Sit3ScVl;
+			IB_LOG_INFINI_INFO_FMT( __func__,
+				"         0x%x 0x%x 0x%x",
+				sitScVl.s.SC, sitScVl.s.VL, sitScVl.s.Reserved);
+		}
 	}
 }
 
@@ -670,7 +727,7 @@ _populate_sctosl(RoutingModule_t *rm, const Qos_t *qos,
 	// For every QOSGroup, determine number of VLs needed for base, resp, and
 	// multicast.  if overlay_mcast and numSCs for BaseSL > 1, multicast will
 	// share one of base VLs. if mcast_isolation, the MulticastSL for each QoS
-	// Group wil be assigned to something unique of the BaseSL, but different
+	// Group will be assigned to something unique of the BaseSL, but different
 	// for each QoS Group. We will want to map those different Mcast SLs to the
 	// same SCs/VLs if routing allows it.
 	for (qs=0; qs < VirtualFabrics->number_of_qos_all; qs++) {
@@ -889,6 +946,23 @@ _divide_bw_up(RoutingModule_t *rm, Qos_t *qos, int bw, int base_sl, int resp_sl,
 	}
 }
 
+static void
+_init_multicast_vl_mask(RoutingModule_t *rm, Qos_t *qos, int base_sl, int resp_sl,
+	int mcast_sl, const uint8_t *SLtoSC)
+{
+	int i, num_scs;
+
+	if (mcast_sl != base_sl && mcast_sl != resp_sl) {
+		num_scs = rm->funcs.num_routing_scs(mcast_sl, 1);
+
+		// Note the assumption that SCs are assigned to SLs in a contiguous
+		// block.
+		for (i=0; i<num_scs; i++) {
+			sm_config.switch_multicast_vl_mask |= (1 << qos->scvl.SCVLMap[SLtoSC[mcast_sl]+i].VL);
+		}
+	}
+}
+
 static Status_t
 _map_sl_to_qos(RoutingModule_t *rm, Qos_t * qos, QosConfig_t *qosConfig, int qosIdx,
 	const uint8_t *SLtoSC, const uint8_t *SCtoSL, int sl, boolean mcast_sl)
@@ -921,9 +995,17 @@ _map_sl_to_qos(RoutingModule_t *rm, Qos_t * qos, QosConfig_t *qosConfig, int qos
 			goto fail;
 		}
 
-		// If a VL is shared, keep the first settings
+		// Determine whether this VL should be high priority.
+		// mcast_high_priority promotes the mcast VL to high priority when set;
+		// qosConfig->priority promotes all VLs in the group to high priority.
+		// If a VL was previously placed in the low-priority set (e.g. by the
+		// base_sl pass) and we now discover it also carries multicast traffic
+		// with mcast_high_priority enabled, promote it to high priority.
+		boolean force_high = qosConfig->priority ||
+		                     (mcast_sl && qosConfig->mcast_high_priority == 1);
 		if (!bitset_test(&mappedVLs, vl)) {
-			if (qosConfig->priority) {
+			if (force_high) {
+				bitset_clear(&qos->lowPriorityVLs, vl);
 				bitset_set(&qos->highPriorityVLs, vl);
 				qos->vlBandwidth.highPriority[vl] = 1;
 			} else {
@@ -931,6 +1013,10 @@ _map_sl_to_qos(RoutingModule_t *rm, Qos_t * qos, QosConfig_t *qosConfig, int qos
 			}
 			qos->vlBandwidth.qos[vl] = qosIdx;
 			bitset_set(&mappedVLs, vl);
+		} else if (force_high && !bitset_test(&qos->highPriorityVLs, vl)) {
+			bitset_clear(&qos->lowPriorityVLs, vl);
+			bitset_set(&qos->highPriorityVLs, vl);
+			qos->vlBandwidth.highPriority[vl] = 1;
 		}
 	}
 
@@ -976,6 +1062,10 @@ _setup_qos(RoutingModule_t *rm, Qos_t * qos, VirtualFabrics_t *VirtualFabrics,
 
 	for (i=0; i < VirtualFabrics->number_of_qos_all; i++) {
 		QosConfig_t *qosConfig = &VirtualFabrics->qos_all[i];
+
+		// Qos multicast VLs
+		_init_multicast_vl_mask(rm, qos, qosConfig->base_sl, qosConfig->resp_sl,
+			qosConfig->mcast_sl, SLtoSC);
 
 		if (qosConfig->priority) continue;
 
@@ -1058,8 +1148,9 @@ _initialize_Switch_SLSCMap(Topology_t * topop,
 
 	if (!swportp->portData->current.slsc) {
 		IB_LOG_WARN_FMT(__func__,
-			"SLSC for node %s nodeGuid "FMT_U64" port %d is not current",
-			sm_nodeDescString(switchp), switchp->nodeInfo.NodeGUID, swportp->index);
+			"SLSC for node %s nodeGuid "FMT_U64" port %d"FMT_PN" is not current",
+			sm_nodeDescString(switchp), switchp->nodeInfo.NodeGUID, swportp->index,
+			sm_GetLogPortName(swportp));
 	}
 
 	STL_SLSCMAP * curSlsc = &swportp->portData->slscMap;
@@ -1108,8 +1199,9 @@ _initialize_Switch_SCSLMap(Topology_t * topop, Node_t * switchp,
 
 	if (!swportp->portData->current.scsl) {
 		IB_LOG_WARN_FMT(__func__,
-			"SCSL for node %s nodeGuid "FMT_U64" port %d is not current",
-			sm_nodeDescString(switchp), switchp->nodeInfo.NodeGUID, swportp->index);
+			"SCSL for node %s nodeGuid "FMT_U64" port %d"FMT_PN" is not current",
+			sm_nodeDescString(switchp), switchp->nodeInfo.NodeGUID, swportp->index,
+			sm_GetLogPortName(swportp));
 	}
 	STL_SCSLMAP * curScsl = &swportp->portData->scslMap;
 
@@ -1136,7 +1228,7 @@ _initialize_Switch_SCSLMap(Topology_t * topop, Node_t * switchp,
 // FIXME: This function returns success even when it fails.
 static Status_t
 _write_gen1_scsc(ParallelSweepContext_t *psc, SmMaiHandle_t *fd,
-	Topology_t * topop, Node_t * switchp, STL_LID dlid, int numScscBlocks,
+	Topology_t * topop, Node_t * switchp, Port_t *dstportp, int numScscBlocks,
 	STL_SCSC_MULTISET *scsc)
 {
 	uint32_t		amod, egressAmod;
@@ -1146,9 +1238,11 @@ _write_gen1_scsc(ParallelSweepContext_t *psc, SmMaiHandle_t *fd,
 	int 			e, i, b, numBlocks;
 	int 			ingress=0, lastIngress=0;
 	int 			egress=0, lastEgress=0;
-	SmpAddr_t addr = SMP_ADDR_CREATE_LR(sm_lid, dlid);
+	SmpAddr_t 		addr;
 
-	// interate over multiset blocks
+	smp_addr_set_stl_lr(topop, sm_lid, dstportp->portData->lid, dstportp, &addr);
+
+	// iterate over multiset blocks
 	for (b=0; b<numScscBlocks; b++) {
 		while (StlNumPortsSetInPortMask(scsc[b].EgressPortMask, switchp->nodeInfo.NumPorts)) {
 			if (StlTestAndClearPortInPortMask(scsc[b].EgressPortMask, switchp->nodeInfo.NumPorts)) {
@@ -1235,6 +1329,10 @@ _write_gen1_scsc(ParallelSweepContext_t *psc, SmMaiHandle_t *fd,
 					for (i=ingress; i<=lastIngress; i++) {
 						swportp = sm_get_port(switchp, i);
 						if (!sm_valid_port(swportp)) continue;
+						// set ingress port indicator for this port 
+						swportp->portData->scscMapInfo.scscMapIngressPort = 1;
+
+						// add ports to egress port list
 						for (e=egress; e<=lastEgress; e++) {
 							sm_addPortDataSCSCMap(swportp, e-1, 0, &scsc[b].SCSCMap);
 						}
@@ -1248,15 +1346,354 @@ _write_gen1_scsc(ParallelSweepContext_t *psc, SmMaiHandle_t *fd,
 }
 
 static Status_t
+_write_sitscvlt_map(ParallelSweepContext_t *psc, SmMaiHandle_t *fd,
+	Topology_t * topop, Node_t * switchp, Port_t *dstportp, int numSitScvltMapBlocks,
+	STL_SIT_SCVLTMAP_MULTISET *sitscvltmap)
+{
+	uint32_t		amod, egressAmod;
+	Status_t		status=VSTATUS_OK;
+	STL_PORTMASK	ingressPorts[STL_MAX_PORTMASK];
+	int 			e, i, b, numBlocks;
+	int 			ingress=0, lastIngress=0;
+	int 			egress=0, lastEgress=0;
+	SmpAddr_t 		addr;
+
+	smp_addr_set_stl_lr(topop, sm_lid, dstportp->portData->lid, dstportp, &addr);
+
+	// iterate over multiset blocks
+	for (b=0; b<numSitScvltMapBlocks; b++) {
+		while (StlNumPortsSetInPortMask(sitscvltmap[b].EgressPortMask, switchp->nodeInfo.NumPorts)) {
+			if (StlTestAndClearPortInPortMask(sitscvltmap[b].EgressPortMask, switchp->nodeInfo.NumPorts)) {
+				// B=1, all Egress
+				egress = switchp->nodeInfo.NumPorts;
+				for (e=switchp->nodeInfo.NumPorts-1; e>0; e--) {
+					if (!StlTestAndClearPortInPortMask(sitscvltmap[b].EgressPortMask, e))
+						break;
+					egress = e;
+				}
+				lastEgress = switchp->nodeInfo.NumPorts;
+				egressAmod = (1 << 16) | egress; 	// Set B=1/egress
+
+			} else {
+				// B=0, numBlocks is multiple egress
+				egress = StlGetFirstPortInPortMask(sitscvltmap[b].EgressPortMask);
+				StlClearPortInPortMask(sitscvltmap[b].EgressPortMask, egress);
+				numBlocks = 1;
+				for (i=egress+1; i<=switchp->nodeInfo.NumPorts; i++) {
+					if (((numBlocks+1) > STL_NUM_SIT_SCVLT_BLOCKS_PER_LID_SMP) ||
+						(!StlTestAndClearPortInPortMask(sitscvltmap[b].EgressPortMask, i)))
+						break;
+					numBlocks++;
+				}
+
+				lastEgress = egress + numBlocks - 1;
+				egressAmod = (numBlocks << 24) | egress;
+			}
+
+			// program all ingress ports with egress data
+			memcpy(ingressPorts, sitscvltmap[b].IngressPortMask, STL_PORT_SELECTMASK_SIZE);
+			while (StlNumPortsSetInPortMask(ingressPorts, switchp->nodeInfo.NumPorts)) {
+				amod = egressAmod;
+				if (StlTestAndClearPortInPortMask(ingressPorts, switchp->nodeInfo.NumPorts)) {
+					ingress = switchp->nodeInfo.NumPorts;
+
+					// Check if other ports in this range
+					for (i=switchp->nodeInfo.NumPorts-1; i>0; i--) {
+						if (!StlTestAndClearPortInPortMask(ingressPorts, i))
+							break;
+						ingress = i;
+					}
+
+					lastIngress = switchp->nodeInfo.NumPorts;
+
+					amod |= ((1 << 17) | (ingress<<8));
+					if (amod & (1 << 16)) {
+						// Both B=1 and A=1, set one block
+						amod |= (1 << 24);
+					}
+
+				} else if (amod & (1 << 16)) {
+					// B=1, send multiple ingress ports
+					ingress = StlGetFirstPortInPortMask(ingressPorts);
+					StlClearPortInPortMask(ingressPorts, ingress);
+					numBlocks = 1;
+					for (i=ingress+1; i<=switchp->nodeInfo.NumPorts; i++) {
+						if (((numBlocks+1) > STL_NUM_SIT_SCVLT_BLOCKS_PER_LID_SMP) ||
+							(!StlTestAndClearPortInPortMask(ingressPorts, i)))
+							break;
+						numBlocks++;
+					}
+
+					lastIngress = ingress + numBlocks - 1;
+					amod |= ((numBlocks << 24) | (ingress<<8));
+
+				} else {
+					// program single ingress port with block of egress port data
+					ingress = StlGetFirstPortInPortMask(ingressPorts);
+					StlClearPortInPortMask(ingressPorts, ingress);
+					lastIngress = ingress;
+
+					amod |= (ingress<<8);
+				}
+				psc_unlock(psc);
+				status = SM_Set_SitSCVLtTable(fd, amod, &addr,
+					(STL_SIT_SCVLTMAP*)&sitscvltmap[b].SitSC2VLtMap, sm_config.mkey);
+				psc_lock(psc);
+				if (status != VSTATUS_OK) {
+					IB_LOG_WARN_FMT(__func__, "Failed to set SITSCVLt Map for switch %s nodeGuid " FMT_U64,
+						sm_nodeDescString(switchp), switchp->nodeInfo.NodeGUID);
+				} else {
+					Port_t *ingressPortp, *egressPortp;
+					//
+					// update cached data on success
+					//
+					for (i=ingress; i<=lastIngress; i++) {
+						ingressPortp = sm_get_port(switchp, i);
+						if (!sm_valid_port(ingressPortp)) continue;
+						
+						// set ingress port indicator
+						ingressPortp->portData->sitScVltMapInfo.sitScVltMapIngressPort = 1;
+
+						// update cache for each egress port associated with the
+						// ingress port
+						for (e=egress; e<=lastEgress; e++) {
+							egressPortp = sm_get_port(switchp, e);
+							if (!sm_valid_port(egressPortp)) continue;
+
+							sm_addPortDataSitSCVLTMap(ingressPortp, egressPortp->index - 1,
+								(STL_SIT_SCVLTMAP *)&sitscvltmap[b].SitSC2VLtMap);
+						}
+
+						// update ingress cache
+						ingressPortp->portData->current.sitScvlt = 1;
+					}
+				}
+			}
+		}
+	}
+	return VSTATUS_OK;
+}
+
+/*
+ * Log a SitSCVLt Mapping Table to the FM log in the same tabular format
+ * produced by "opasmaquery -o sitscvlt".  Each of the four situations is
+ * printed as a row of 32 VL values, one per SC.
+ *
+ * Example output (matches opasmaquery format):
+ *   InPort,OutPort|    SIT:
+ *                 |       SC: 00 01 02 ... 31
+ *   <prefix>   SIT0:
+ *              |      VLT: 00 01 02 ... 31
+ *              |   SIT1:
+ *              |      VLT: ...
+ */
+static void
+_log_sitscvlt_map(const char *label, const char *nodeDesc, uint64_t nodeGuid,
+	uint8_t ingressPort, uint8_t egressPort, const STL_SIT_SCVLTMAP *pMap)
+{
+	SIT_SC2VLT sitScVl;
+	int i, sit;
+	char row[256];
+	int pos;
+
+	IB_LOG_WARN_FMT(__func__,
+		"%s SitSCVLt Map Table for node %s nodeGuid " FMT_U64
+		" ingress port %u egress port %u:",
+		label, nodeDesc, nodeGuid, ingressPort, egressPort);
+
+	IB_LOG_WARN_FMT(__func__,
+		"InPort,OutPort|    SIT:");
+	IB_LOG_WARN_FMT(__func__,
+		"              |       SC: 00 01 02 03 04 05 06 07 08 09 10 11 12 13 14 15"
+		" 16 17 18 19 20 21 22 23 24 25 26 27 28 29 30 31");
+
+	for (sit = 0; sit < 4; sit++) {
+		pos = 0;
+		for (i = 0; i < STL_MAX_SCS; i++) {
+			switch (sit) {
+			case 0: sitScVl.AsReg16 = pMap->SitSC2VLtMap[i].s.Sit0ScVl; break;
+			case 1: sitScVl.AsReg16 = pMap->SitSC2VLtMap[i].s.Sit1ScVl; break;
+			case 2: sitScVl.AsReg16 = pMap->SitSC2VLtMap[i].s.Sit2ScVl; break;
+			case 3: sitScVl.AsReg16 = pMap->SitSC2VLtMap[i].s.Sit3ScVl; break;
+			default: sitScVl.AsReg16 = 0; break;
+			}
+			pos += snprintf(row + pos, sizeof(row) - pos, "%02u ", sitScVl.s.VL);
+		}
+		if (sit == 0) {
+			IB_LOG_WARN_FMT(__func__,
+				"  %3u ,   %3u |   SIT%d:", ingressPort, egressPort, sit);
+		} else {
+			IB_LOG_WARN_FMT(__func__,
+				"              |   SIT%d:", sit);
+		}
+		IB_LOG_WARN_FMT(__func__,
+			"              |      VLT: %s", row);
+	}
+}
+
+static Status_t
+_initialize_Switch_SITSCVLTMap_Entry(ParallelSweepContext_t *psc, SmMaiHandle_t *fd,
+	Topology_t * topop, Node_t * switchp, Port_t *swportp,
+	Port_t *ingressPortp, Port_t *egressPortp)
+{
+	Status_t status;
+	STL_SIT_SCVLTMAP_MULTISET *sitScvltMap = NULL;
+	int	b, numBlocks = 0;
+	uint32_t amod = 1 << 24;	// 1 block
+	SmpAddr_t addr;
+
+	smp_addr_set_stl_lr(topop, sm_lid, swportp->portData->lid, swportp, &addr);
+
+	// Get SC Mapping Table data for this ingress and egress port pair combination. 
+	status = topop->routingModule->funcs.select_sitscvlt_map(topop, switchp,
+		ingressPortp, egressPortp, &numBlocks, &sitScvltMap);
+	if (status != VSTATUS_OK) {
+		IB_LOG_WARN_FMT(__func__, "Unable to setup SITSCVLt map for switch %s nodeGuid " FMT_U64,
+			sm_nodeDescString(switchp), switchp->nodeInfo.NodeGUID);
+		status = VSTATUS_BAD;
+		goto cleanup;
+	}
+
+	if (numBlocks == 0) {
+		goto cleanup;
+	}
+
+	// Use Multi set request to update the SC Mapping Table on the switch.
+	for (b=0; b<numBlocks; b+= STL_NUM_SIT_SCVLTMAP_MULTISET_BLOCKS_PER_LRSMP) {
+		if (sm_config.sm_debug_perf >= 2) {
+			uint32_t getAmod;
+			STL_SIT_SCVLTMAP currentMap;
+			Qos_t *qos = sm_get_qos(egressPortp->portData->vl1);
+
+			// Validate the sitScvltMap data computed by
+			// select_sitscvlt_map() against the QoS configuration (qos->sitscvlt)
+			// derived from the opafm.xml settings.  If they differ, log both tables
+			// to confirm that the computed map accurately reflects the configuration.
+			if (memcmp(&qos->sitscvlt, &sitScvltMap[b].SitSC2VLtMap,
+					sizeof(STL_SIT_SCVLTMAP)) != 0) {
+				IB_LOG_WARN_FMT(__func__,
+					"SITSCVLt map mismatch detected for node %s nodeGuid " FMT_U64
+					" ingress port %d"FMT_PN" egress port %d"FMT_PN": computed table differs from QoS configuration",
+					sm_nodeDescString(switchp), switchp->nodeInfo.NodeGUID,
+					ingressPortp->index, sm_GetLogPortName(ingressPortp),
+					egressPortp->index, sm_GetLogPortName(egressPortp));
+
+				_log_sitscvlt_map("Configured", sm_nodeDescString(switchp),
+					switchp->nodeInfo.NodeGUID,
+					ingressPortp->index, egressPortp->index, &qos->sitscvlt);
+				_log_sitscvlt_map("Computed", sm_nodeDescString(switchp),
+					switchp->nodeInfo.NodeGUID,
+					ingressPortp->index, egressPortp->index,
+					(STL_SIT_SCVLTMAP *)&sitScvltMap[b].SitSC2VLtMap);
+			}
+
+
+			// Validate the current SitSCVLt Table on the port device.
+			getAmod = (1 << 24) | (ingressPortp->index << 8) | egressPortp->index;
+			psc_unlock(psc);
+			status = SM_Get_SitSCVLtTable(fd, getAmod, &addr, &currentMap);
+			psc_lock(psc);
+			if (status != VSTATUS_OK) {
+				IB_LOG_WARN_FMT(__func__,
+					"Failed to get SITSCVLt map for node %s nodeGuid " FMT_U64
+					" ingress port %d"FMT_PN" egress port %d"FMT_PN, sm_nodeDescString(switchp),
+					switchp->nodeInfo.NodeGUID, ingressPortp->index,
+					sm_GetLogPortName(ingressPortp), egressPortp->index,
+					sm_GetLogPortName(egressPortp));
+			} else if (topology_passcount >= 1) {
+				if (memcmp(&currentMap, &sitScvltMap[b].SitSC2VLtMap,
+					sizeof(STL_SIT_SCVLTMAP)) != 0) {
+					IB_LOG_WARN_FMT(__func__,
+						"Incorrect SITSCVLt map retrieve from node %s nodeGuid " FMT_U64
+						" ingress port %d"FMT_PN" egress port %d"FMT_PN, sm_nodeDescString(switchp),
+						switchp->nodeInfo.NodeGUID, ingressPortp->index,
+						sm_GetLogPortName(ingressPortp), egressPortp->index,
+						sm_GetLogPortName(egressPortp));
+
+					_log_sitscvlt_map("Port Device", sm_nodeDescString(switchp),
+						switchp->nodeInfo.NodeGUID,
+						ingressPortp->index, egressPortp->index, &currentMap);
+					_log_sitscvlt_map("Computed", sm_nodeDescString(switchp),
+						switchp->nodeInfo.NodeGUID,
+						ingressPortp->index, egressPortp->index,
+						(STL_SIT_SCVLTMAP *)&sitScvltMap[b].SitSC2VLtMap);
+				}
+			}
+
+			// Retrieve the current PortInfo of the egress port from the switch device
+			// and validate that its port state matches the cached egressPortp->state.
+			{
+				STL_PORT_INFO egressPortInfo;
+				uint32_t piAmod = (1 << 24) | egressPortp->index;
+
+				psc_unlock(psc);
+				status = SM_Get_PortInfo(fd, piAmod, &addr, &egressPortInfo);
+				psc_lock(psc);
+				if (status != VSTATUS_OK) {
+					IB_LOG_WARN_FMT(__func__,
+						"Failed to get PortInfo for egress port %d"FMT_PN" of node %s nodeGuid " FMT_U64,
+						egressPortp->index, sm_GetLogPortName(egressPortp),
+						sm_nodeDescString(switchp), switchp->nodeInfo.NodeGUID);
+				} else {
+					uint8_t deviceState = egressPortInfo.PortStates.s.PortState;
+
+					if (deviceState != egressPortp->state) {
+						IB_LOG_WARN_FMT(__func__,
+							"Egress port state mismatch for node %s nodeGuid " FMT_U64
+							" egress port %d"FMT_PN": expected state %s (%d) differs from"
+							" device PortInfo state %s (%d)",
+							sm_nodeDescString(switchp), switchp->nodeInfo.NodeGUID,
+							egressPortp->index, sm_GetLogPortName(egressPortp),
+							StlPortStateToText(egressPortp->state), egressPortp->state,
+							StlPortStateToText(deviceState), deviceState);
+					}
+				}
+			}
+		}
+
+		psc_unlock(psc);
+		status = SM_Set_SitSCVLtTableMultiSet(fd, amod, &addr,
+			(STL_SIT_SCVLTMAP_MULTISET *)&sitScvltMap[b], sm_config.mkey);
+		psc_lock(psc);
+
+		if (status != VSTATUS_OK) {
+			IB_LOG_WARN_FMT(__func__,
+				"Unable to write SITSCVLt map block %d for switch %s nodeGuid " FMT_U64
+				" ingress port %d"FMT_PN" egress port %d"FMT_PN, b, sm_nodeDescString(switchp),
+				switchp->nodeInfo.NodeGUID, ingressPortp->index,
+				sm_GetLogPortName(ingressPortp), egressPortp->index,
+				sm_GetLogPortName(egressPortp));
+			break;
+		}
+
+		// update the cache for the ingress port and its associated egress ports.
+		ingressPortp->portData->current.sitScvlt = 1;
+		ingressPortp->portData->sitScVltMapInfo.sitScVltMapIngressPort = 1;
+		sm_addPortDataSitSCVLTMap(ingressPortp, egressPortp->index - 1,
+			(STL_SIT_SCVLTMAP *)&sitScvltMap[b].SitSC2VLtMap);
+	}
+
+cleanup:
+	// The items needed from this map should have been memcopied into the port data
+	// or are invalid due to fault. Free any memory allocated before returning.
+	if (sitScvltMap) {
+		vs_pool_free(&sm_pool, sitScvltMap);
+		sitScvltMap = NULL;
+	}
+
+	return status;
+}
+
+static Status_t
 _initialize_Switch_SCSCMap(ParallelSweepContext_t *psc, SmMaiHandle_t *fd,
 	Topology_t * topop, Node_t * switchp)
 {
 	Status_t status = VSTATUS_OK;
-	STL_LID	dlid;
 	STL_SCSC_MULTISET *scsc=NULL;
 	int	numBlocks=0;
 	int s;
 	int setCnt = 1;
+	SmpAddr_t addr;
 
 	if (switchp->nodeInfo.NodeType != NI_TYPE_SWITCH) {
 		IB_EXIT(__func__, 1);
@@ -1270,8 +1707,18 @@ _initialize_Switch_SCSCMap(ParallelSweepContext_t *psc, SmMaiHandle_t *fd,
 						switchp->nodeInfo.NodeGUID);
 		return VSTATUS_BAD;
 	}
-	dlid = swportp->portData->lid;
-	SmpAddr_t addr = SMP_ADDR_CREATE_LR(sm_lid, dlid);
+
+	smp_addr_set_stl_lr(topop, sm_lid, swportp->portData->lid, swportp, &addr);
+
+	// WORKAROUND: SCSC map and SitSCVLt map update workaround
+	//
+	// No retrieval from the port of the SCSC map and the SitSCVLt map is done. 
+	// When a port or link is bounced, the SCSC map and SitSCVLt map are not
+	// being updated.  This is occurring, because certain global variables
+	// used to trigger the update are not being set.  Until a fix is found to
+	// address this issue, a temporary workaround to set these global variable(s)
+	// will be used to ensure that these maps are updated appropriately.
+	topology_switch_port_changes = 1;
 
 	if (switchp->switchInfo.CapabilityMask.s.IsExtendedSCSCSupported &&
 		topop->routingModule->funcs.extended_scsc_in_use())
@@ -1279,6 +1726,8 @@ _initialize_Switch_SCSCMap(ParallelSweepContext_t *psc, SmMaiHandle_t *fd,
 
 	// Second loop handles secondary SCSC tables (doesn't apply to fattree)
 	for (s=0; s<setCnt; s++) {
+		// This is a multi-port switch map operation.  If necessary, then
+		// Native Port specifications must be done at the Routing API level.
 		status = topop->routingModule->funcs.select_scsc_map(topop, switchp, s, &numBlocks, &scsc);
 		if (status != VSTATUS_OK) {
 			IB_LOG_WARN_FMT(__func__, "Unable to setup SCSC map for switch %s nodeGuid " FMT_U64,
@@ -1296,35 +1745,91 @@ _initialize_Switch_SCSCMap(ParallelSweepContext_t *psc, SmMaiHandle_t *fd,
 				int blocks = MIN(STL_NUM_SCSC_MULTI_BLOCKS_PER_LRSMP, numBlocks-b);
 				uint32_t amod = (blocks<<24) | (s<<20);
 
-				psc_unlock(psc);
-				status = SM_Set_SCSCMultiSet(fd, amod, &addr, &scsc[b], sm_config.mkey);
-				psc_lock(psc);
-
+				// When the SITSCVLt Mapping Table is supported, the SC2SC Mapping Table
+				// will be initialized with the SITSCVLt set request.  Ingress and egress
+				// port data from the SC2SC Map is required to initialize the SITSCVLt Map.
+				if (swportp->portData->portInfo.CapabilityMask4.s.IsSitSCVLtSupported) {
+					status = VSTATUS_OK;
+				} else {
+					psc_unlock(psc);
+					status = SM_Set_SCSCMultiSet(fd, amod, &addr, &scsc[b], sm_config.mkey);
+					psc_lock(psc);
+				}
 				if (status != VSTATUS_OK) {
 					IB_LOG_WARN_FMT(__func__, "Failed to set SCSC Map for switch %s nodeGuid " FMT_U64,
 						sm_nodeDescString(switchp), switchp->nodeInfo.NodeGUID);
 				} else {
+					Port_t *iportp;
+					Port_t *eportp;
+					Port_t *ntvPort;
 					int b2;
-					// update cached data on success
+
+					// Update cached data on success.
 					for (b2=b; b2<blocks; b2++) {
 						int i,j;
 						for (i=1; i<=switchp->nodeInfo.NumPorts; i++) {
+							ntvPort = NULL;
+
 							if (!StlIsPortInPortMask(scsc[b2].IngressPortMask, i)) continue;
-							swportp = sm_get_port(switchp, i);
-							if (!sm_valid_port(swportp)) continue;
+							iportp = sm_get_port(switchp, i);
+							if (!sm_valid_port(iportp)) continue;
+
+							// Reset current SCSC map indicator for this ingress port.
+							iportp->portData->current.scsc = 0;
+
+							if (!sm_is_native_port(iportp)) {
+								// The ingress Native Port shares this map with its Sibling ports.
+								// If this operation was not done to the ingress Native Port, then
+								// update the Sibling Port.
+								ntvPort = sm_get_sibling_native_port(iportp);
+								if (ntvPort && ntvPort->portData->current.scsc) continue;
+							}
+
+							// Set ingress port indicator for this port.
+							iportp->portData->scscMapInfo.scscMapIngressPort = 1;
+
+							// Add ports to egress port list.
 							for (j=1; j<=switchp->nodeInfo.NumPorts; j++) {
 								if (!StlIsPortInPortMask(scsc[b2].EgressPortMask, j)) continue;
-								sm_addPortDataSCSCMap(swportp, j-1, s, &scsc[b2].SCSCMap);
+								eportp = sm_get_port(switchp, j);
+								if (!sm_valid_port(eportp) || eportp->state <= IB_PORT_DOWN) continue;
+								sm_addPortDataSCSCMap(iportp, j-1, s, &scsc[b2].SCSCMap);
+
+								if (!swportp->portData->portInfo.CapabilityMask4.s.IsSitSCVLtSupported) continue;
+
+								// The ingress Native Port shares this map with its Sibling ports.
+								// If this operation was not done to the ingress Native Port, then
+								// update the Sibling Port.
+								if ((!sm_is_native_port(eportp)) && (ntvPort && ntvPort->portData->current.scsc))
+									continue;
+
+								// Initialize ingress and egress port pair combination in the
+								// Situation SCVLt Mapping table.
+								status = _initialize_Switch_SITSCVLTMap_Entry(psc, fd, topop, switchp,
+									swportp, iportp, eportp);
+
+								if (status != VSTATUS_OK) {
+									IB_LOG_WARN_FMT(__func__,
+										"Failed to set SITSCVLt Mapping Table for node %s nodeGuid " FMT_U64
+										" ingress port %d"FMT_PN" egress port %d"FMT_PN, sm_nodeDescString(switchp),
+										switchp->nodeInfo.NodeGUID, iportp->index,
+										sm_GetLogPortName(iportp), eportp->index,
+										sm_GetLogPortName(eportp));
+									return status;
+								}
+
 							}
-							swportp->portData->current.scsc = 1;
+
+							// Set the current SCSC map indicator for this ingress port.
+							iportp->portData->current.scsc = 1;
 						}
 					}
 				}
 			}
 
 		} else {
-			// Use STL1 SMP format
-			status = _write_gen1_scsc(psc, fd, topop, switchp, dlid, numBlocks,
+			// Use STL1 SMP format.
+			status = _write_gen1_scsc(psc, fd, topop, switchp, swportp, numBlocks,
 				scsc);
 		}
 
@@ -1349,6 +1854,7 @@ _initialize_Switch_SCVLMaps(ParallelSweepContext_t *psc, SmMaiHandle_t *fd,
 	boolean isMultiPort = FALSE;
 	int interleaveEnabled = 0;
 	uint8_t sc;
+	SmpAddr_t addr;
 
 	IB_ENTER(__func__, topop, switchp, 0, 0);
 
@@ -1360,7 +1866,8 @@ _initialize_Switch_SCVLMaps(ParallelSweepContext_t *psc, SmMaiHandle_t *fd,
 		status = VSTATUS_BAD;
 		goto fail;
 	}
-	SmpAddr_t addr = SMP_ADDR_CREATE_LR(sm_lid, swportp->portData->lid);
+
+	smp_addr_set_stl_lr(topop, sm_lid, swportp->portData->lid, swportp, &addr);
 
 	// for every switch, we need to setup the SC->VL_r mapping.  This is
 	// shared across ports.
@@ -1369,6 +1876,8 @@ _initialize_Switch_SCVLMaps(ParallelSweepContext_t *psc, SmMaiHandle_t *fd,
 
 		STL_SCVLMAP * curScvl = &swportp->portData->scvlrMap;
 
+		// This is a multi-port switch map operation.  If necessary, then
+		// Native Port specifications must be done at the Routing API level.
 		status = topop->routingModule->funcs.select_scvlr_map(topop, switchp->vlCap, &scvlmap);
 		if (status != VSTATUS_OK) {
 			IB_LOG_WARNRC("_initialize_Switch_SCVLMaps: Failed to get SCVL "
@@ -1423,8 +1932,9 @@ _initialize_Switch_SCVLMaps(ParallelSweepContext_t *psc, SmMaiHandle_t *fd,
 				if (status != VSTATUS_OK) {
 					IB_LOG_WARN_FMT("_initialize_Switch_SCVLMaps",
 						"Failed to set SCVL_r Map for node %s nodeGuid " FMT_U64
-						" output port %d", sm_nodeDescString(switchp),
-						switchp->nodeInfo.NodeGUID, swportp->index);
+						" output port %d"FMT_PN, sm_nodeDescString(switchp),
+						switchp->nodeInfo.NodeGUID, swportp->index,
+						sm_GetLogPortName(swportp));
 					status = sm_popo_port_error(&sm_popo, sm_topop, swportp, status);
 					if (status == VSTATUS_TIMEOUT_LIMIT)
 						goto fail;
@@ -1443,7 +1953,9 @@ _initialize_Switch_SCVLMaps(ParallelSweepContext_t *psc, SmMaiHandle_t *fd,
 		}
 	}
 
-	_initialize_Switch_SCSCMap(psc, fd, topop, switchp);
+	status = _initialize_Switch_SCSCMap(psc, fd, topop, switchp);
+	if (status != VSTATUS_OK)
+		goto fail;
 
 	//
 	// for every node/port combo, we need to setup the SC->VL_t and SC_->VL_nt
@@ -1469,8 +1981,9 @@ _initialize_Switch_SCVLMaps(ParallelSweepContext_t *psc, SmMaiHandle_t *fd,
 			!sm_valid_port(neighborPortp)) {
 			IB_LOG_WARN_FMT(__func__,
 				"Unable to get neighbor to node %s nodeGuid " FMT_U64
-				" output port %d", sm_nodeDescString(switchp),
-				switchp->nodeInfo.NodeGUID, out_portp->index);
+				" output port %d"FMT_PN, sm_nodeDescString(switchp),
+				switchp->nodeInfo.NodeGUID, out_portp->index,
+				sm_GetLogPortName(out_portp));
 			status = VSTATUS_BAD;
 			goto fail;
 		}
@@ -1487,17 +2000,19 @@ _initialize_Switch_SCVLMaps(ParallelSweepContext_t *psc, SmMaiHandle_t *fd,
 		}
 
 		if (!out_portp->portData->current.scvlt) {
-			IB_LOG_WARN_FMT(__func__,
-				"SCVLt for node %s nodeGuid "FMT_U64" port %d stale, will attempt update",
-				sm_nodeDescString(switchp), switchp->nodeInfo.NodeGUID, out_portp->index);
+			if (!swportp->portData->portInfo.CapabilityMask4.s.IsSitSCVLtSupported)
+				IB_LOG_WARN_FMT(__func__,
+					"SCVLt for node %s nodeGuid "FMT_U64" port %d"FMT_PN" stale, will attempt update",
+					sm_nodeDescString(switchp), switchp->nodeInfo.NodeGUID, out_portp->index,
+					sm_GetLogPortName(out_portp));
 		}
 
 		if (out_portp->index > 0 &&
 			!neighborPortp->portData->current.scvlnt) {
 			IB_LOG_WARN_FMT(__func__,
-				"SCVLnt for node %s nodeGuid "FMT_U64" port %d stale, will attempt update",
+				"SCVLnt for node %s nodeGuid "FMT_U64" port %d"FMT_PN" stale, will attempt update",
 				sm_nodeDescString(neighborNodep), neighborNodep->nodeInfo.NodeGUID,
-				neighborPortp->index);
+				neighborPortp->index, sm_GetLogPortName(neighborPortp));
 		}
 
 		// the SCtoVL_nt table must be configured consistently with the SCtoVL_t
@@ -1529,8 +2044,6 @@ _initialize_Switch_SCVLMaps(ParallelSweepContext_t *psc, SmMaiHandle_t *fd,
 
 		// initialize the SC2VL_t map of the switch port
 
-		STL_SCVLMAP * curScvl = &out_portp->portData->scvltMap;
-		isMultiPort = (doAll && (out_portp->index > 0));
 		if (!doAll || !sentSCVLt) {
 			status = topop->routingModule->funcs.select_scvl_map(topop, switchp, out_portp, neighborPortp, &scvlmap);
 			if (status != VSTATUS_OK) {
@@ -1540,53 +2053,83 @@ _initialize_Switch_SCVLMaps(ParallelSweepContext_t *psc, SmMaiHandle_t *fd,
 			}
 		}
 
-		// compare the port's current SCVL map against what the topology says it
-		// should be. If they're different, send the new one.
-		if (!out_portp->portData->current.scvlt ||
-			memcmp((void *)curScvl, (void *)&scvlmap, sizeof(scvlmap)) != 0) {
-			if (synchModeGen1) {
-				if (!doAll || !sentSCVLt) {
-					amod = ((out_portp->state == IB_PORT_INIT) || (out_portp->index == 0)) ?
-							1 << 24 : (1 << 24) | 1 << 12;   // 1 block, synch/asynch respectively
-					amod |= (uint32_t)out_portp->index;
-					if (isMultiPort)
-						amod |= (1 << 8);
+		if (!swportp->portData->portInfo.CapabilityMask4.s.IsSitSCVLtSupported) {
 
-					SMP_ADDR_SET_LR(&addr, sm_lid, swportp->portData->lid);
-					psc_unlock(psc);
-					status = SM_Set_SCVLtMap(fd, amod, &addr, &scvlmap, sm_config.mkey);
-					psc_lock(psc);
+			STL_SCVLMAP * curScvl = &out_portp->portData->scvltMap;
+			isMultiPort = (doAll && (out_portp->index > 0));
 
-					out_portp->portData->current.scvlt = (status == VSTATUS_OK);
-					if (status != VSTATUS_OK) {
-						IB_LOG_WARN_FMT(__func__,
-							"Failed to set SCVL_t Map for node %s nodeGuid " FMT_U64
-							" output port %d (%s)", sm_nodeDescString(switchp),
-							switchp->nodeInfo.NodeGUID, out_portp->index, isMultiPort ? "multi-port" : "single-port");
-						if(status == VSTATUS_TIMEOUT || isMultiPort) {
-							status = sm_popo_port_error(&sm_popo, sm_topop, swportp, status);
-							goto fail;
+			// compare the port's current SCVL map against what the topology says it
+			// should be. If they're different, send the new one.
+			if (!out_portp->portData->current.scvlt ||
+				memcmp((void *)curScvl, (void *)&scvlmap, sizeof(scvlmap)) != 0) {
+				if (synchModeGen1) {
+					// When the SITSCVLt Mapping Table is supported, the SC2VL_t Mapping Table
+					// will be initialized with the SITSCVLt set request.
+					if (
+							(!doAll || !sentSCVLt)
+					   ) {
+						amod = ((out_portp->state == IB_PORT_INIT) || (out_portp->index == 0)) ?
+								1 << 24 : (1 << 24) | 1 << 12;   // 1 block, synch/asynch respectively
+						amod |= (uint32_t)out_portp->index;
+						if (isMultiPort)
+							amod |= (1 << 8);
+
+						smp_addr_set_stl_lr(topop, sm_lid, swportp->portData->lid, swportp, &addr);
+
+						psc_unlock(psc);
+						status = SM_Set_SCVLtMap(fd, amod, &addr, &scvlmap, sm_config.mkey);
+						psc_lock(psc);
+
+						out_portp->portData->current.scvlt = (status == VSTATUS_OK);
+						if (status != VSTATUS_OK) {
+							IB_LOG_WARN_FMT(__func__,
+								"Failed to set SCVL_t Map for node %s nodeGuid " FMT_U64
+								" output port %d"FMT_PN" (%s)", sm_nodeDescString(switchp),
+								switchp->nodeInfo.NodeGUID, out_portp->index,
+								sm_GetLogPortName(out_portp), isMultiPort ? "multi-port" : "single-port");
+							if(status == VSTATUS_TIMEOUT || isMultiPort) {
+								status = sm_popo_port_error(&sm_popo, sm_topop, swportp, status);
+								goto fail;
+							}
+							else {
+								sm_mark_link_down(sm_topop, out_portp);
+								status = VSTATUS_OK;
+							}
+						} else {
+							// set SCVL_t Map for the port
+							out_portp->portData->scvltMap = scvlmap;
 						}
-						else {
-							sm_mark_link_down(sm_topop, out_portp);
-							status = VSTATUS_OK;
-						}
+						if (out_portp->index > 0)
+							sentSCVLt = 1;
+					} else {
+						out_portp->portData->current.scvlt = (status == VSTATUS_OK);
 					}
-					if (out_portp->index > 0)
-						sentSCVLt = 1;
 				} else {
-					out_portp->portData->current.scvlt = (status == VSTATUS_OK);
+					status = VSTATUS_MISMATCH;
+					if (isMultiPort) {
+						IB_LOG_WARN_FMT(__func__,
+							"Mismatch/Unable to set SCVL_t Map for switch %s nodeGuid " FMT_U64
+							" output port %d"FMT_PN, sm_nodeDescString(switchp),
+							switchp->nodeInfo.NodeGUID, out_portp->index,
+							sm_GetLogPortName(out_portp));
+						status = sm_popo_port_error(&sm_popo, sm_topop, swportp, status);
+						goto fail;
+					}
+					else {
+						IB_LOG_WARN_FMT(__func__,
+							"Mismatch/Unable to set SCVL_t Map for switch %s nodeGuid " FMT_U64
+							" output port %d"FMT_PN": bouncing link", sm_nodeDescString(switchp),
+							switchp->nodeInfo.NodeGUID, out_portp->index,
+							sm_GetLogPortName(out_portp));
+
+						sm_bounce_link(topop, switchp, out_portp);
+						sm_mark_link_down(topop, out_portp);
+						// This link is bounced, start configuring the next switch port.
+						continue;
+					}
 				}
-			} else {
-				IB_LOG_WARN_FMT(__func__,
-					"Mismatch/Unable to set SCVL_t Map for node %s nodeGuid " FMT_U64
-					" output port %d", sm_nodeDescString(switchp),
-					switchp->nodeInfo.NodeGUID, out_portp->index);
 			}
 		}
-
-		// set SCVL_t Map for the port
-		out_portp->portData->scvltMap = scvlmap;
 
 		//
 		// initialize the SCVL_nt map of the neighbor port.  When the link state
@@ -1598,11 +2141,17 @@ _initialize_Switch_SCVLMaps(ParallelSweepContext_t *psc, SmMaiHandle_t *fd,
 		STL_SCVLMAP * curScvlnt = &neighborPortp->portData->scvlntMap;
 
 		// SCVLnt not supported on switch port 0
-		if (out_portp->index > 0 &&
+		// The Native Port shares this map with its Sibling ports.
+		// This operation only needs to be done with a Native Port. 
+		if ((out_portp->index > 0) &&
 			(!neighborPortp->portData->current.scvlnt ||
 			 memcmp((void *)curScvlnt, (void *)&scvlmap, sizeof(scvlmap)) != 0)) {
 			if (synchModeGen1) {
-				SMP_ADDR_SET_LR(&addr, sm_lid, (neighborNodep->nodeInfo.NodeType == NI_TYPE_SWITCH) ? neighborSwPortp->portData->lid : neighborPortp->portData->lid);
+				smp_addr_set_stl_lr(topop, sm_lid,
+					(neighborNodep->nodeInfo.NodeType == NI_TYPE_SWITCH) ? neighborSwPortp->portData->lid : neighborPortp->portData->lid,
+					(neighborNodep->nodeInfo.NodeType == NI_TYPE_SWITCH) ? neighborSwPortp : neighborPortp,
+					&addr);
+
 				psc_unlock(psc);
 				status = SM_Set_SCVLntMap(fd, amod, &addr, &scvlmap,
 					sm_config.mkey);
@@ -1612,25 +2161,31 @@ _initialize_Switch_SCVLMaps(ParallelSweepContext_t *psc, SmMaiHandle_t *fd,
 				if (status != VSTATUS_OK) {
 					IB_LOG_WARN_FMT(__func__,
 						"Failed to set SCVL_nt Map for node %s nodeGuid " FMT_U64
-						" output port %d", sm_nodeDescString(neighborNodep),
-						neighborNodep->nodeInfo.NodeGUID, neighborPortp->index);
+						" output port %d"FMT_PN, sm_nodeDescString(neighborNodep),
+						neighborNodep->nodeInfo.NodeGUID, neighborPortp->index,
+						sm_GetLogPortName(neighborPortp));
 					sm_mark_link_down(sm_topop, neighborPortp);
 					status = sm_popo_port_error(&sm_popo, sm_topop, neighborPortp, status);
 					if (status == VSTATUS_TIMEOUT_LIMIT)
 						goto fail;
 					else
 						status = VSTATUS_OK; //reset status: switch did not fail, only neighbor
+				} else {
+					// set SCVL_nt Map for the neighbor port
+					neighborPortp->portData->scvlntMap = scvlmap;
 				}
 			} else {
 				IB_LOG_WARN_FMT(__func__,
 					"Neighbor Mismatch/Unable to set SCVL_nt Map for node %s nodeGuid " FMT_U64
-					" output port %d", sm_nodeDescString(neighborNodep),
-					neighborNodep->nodeInfo.NodeGUID, neighborPortp->index);
+					" output port %d"FMT_PN": bouncing link", sm_nodeDescString(neighborNodep),
+					neighborNodep->nodeInfo.NodeGUID, neighborPortp->index,
+					sm_GetLogPortName(neighborPortp));
+
+				sm_bounce_link(topop, switchp, out_portp);
+				sm_mark_link_down(topop, neighborPortp);
+				status = VSTATUS_OK; //reset status: switch did not fail, only neighbor
 			}
 		}
-
-		// set SCVL_nt Map for the neighbor port
-		neighborPortp->portData->scvlntMap = scvlmap;
 	}
 
 fail:
@@ -1660,8 +2215,9 @@ _initialize_Node_Port_SLSCMap(Topology_t * topop, Node_t * nodep, Port_t * out_p
 
 	if (!out_portp->portData->current.slsc) {
 		IB_LOG_WARN_FMT(__func__,
-			"SCSL for node %s nodeGuid "FMT_U64" port %d is not current",
-			sm_nodeDescString(nodep), nodep->nodeInfo.NodeGUID, out_portp->index);
+			"SCSL for node %s nodeGuid "FMT_U64" port %d"FMT_PN" is not current",
+			sm_nodeDescString(nodep), nodep->nodeInfo.NodeGUID, out_portp->index,
+			sm_GetLogPortName(out_portp));
 	}
 	STL_SLSCMAP * curSlsc = &out_portp->portData->slscMap;
 
@@ -1711,8 +2267,9 @@ _initialize_Node_Port_SCSLMap(Topology_t * topop, Node_t * nodep, Port_t * in_po
 
 	if (!in_portp->portData->current.scsl) {
 		IB_LOG_WARN_FMT(__func__,
-			"SCSL for node %s nodeGuid "FMT_U64" port %d is not current",
-			sm_nodeDescString(nodep), nodep->nodeInfo.NodeGUID, in_portp->index);
+			"SCSL for node %s nodeGuid "FMT_U64" port %d"FMT_PN" is not current",
+			sm_nodeDescString(nodep), nodep->nodeInfo.NodeGUID, in_portp->index,
+			sm_GetLogPortName(in_portp));
 	}
 	STL_SCSLMAP * curScsl = &in_portp->portData->scslMap;
 
@@ -1769,8 +2326,9 @@ _initialize_Node_Port_SCVLMaps(ParallelSweepContext_t *psc, SmMaiHandle_t *fd,
 		!sm_valid_port(neighborPortp)) {
 		IB_LOG_WARN_FMT(__func__,
 			"Unable to get neighbor to node %s nodeGuid " FMT_U64
-			" output port %d", sm_nodeDescString(nodep),
-			nodep->nodeInfo.NodeGUID, in_portp->index);
+			" output port %d"FMT_PN, sm_nodeDescString(nodep),
+			nodep->nodeInfo.NodeGUID, in_portp->index,
+			sm_GetLogPortName(in_portp));
 		return (VSTATUS_BAD);
 	}
 
@@ -1801,7 +2359,8 @@ _initialize_Node_Port_SCVLMaps(ParallelSweepContext_t *psc, SmMaiHandle_t *fd,
 		// should be.  If they're different, send the new one.
 		if (!in_portp->portData->current.scvlr ||
 			memcmp((void *)curScvl, (void *)&scvlmap, sizeof(scvlmap)) != 0) {
-			SMP_ADDR_SET_LR(&addr, sm_lid, in_portp->portData->lid);
+			smp_addr_set_stl_lr(topop, sm_lid, in_portp->portData->lid, in_portp, &addr);
+
 			psc_unlock(psc);
 			status = SM_Set_SCVLrMap(fd, amod, &addr, &scvlmap, sm_config.mkey);
 			psc_lock(psc);
@@ -1809,8 +2368,9 @@ _initialize_Node_Port_SCVLMaps(ParallelSweepContext_t *psc, SmMaiHandle_t *fd,
 			if (status != VSTATUS_OK) {
 				IB_LOG_WARN_FMT("_initialize_Switch_SCVLMaps",
 					"Failed to set SCVL_r Map for node %s nodeGuid " FMT_U64
-					" port %d", sm_nodeDescString(nodep),
-					nodep->nodeInfo.NodeGUID, in_portp->index);
+					" port %d"FMT_PN, sm_nodeDescString(nodep),
+					nodep->nodeInfo.NodeGUID, in_portp->index,
+					sm_GetLogPortName(in_portp));
 			}
 			in_portp->portData->current.scvlr = (status == VSTATUS_OK);
 			in_portp->portData->scvlrMap = scvlmap;
@@ -1819,14 +2379,16 @@ _initialize_Node_Port_SCVLMaps(ParallelSweepContext_t *psc, SmMaiHandle_t *fd,
 
 	if (!in_portp->portData->current.scvlt) {
 		IB_LOG_WARN_FMT(__func__,
-			"SCVLt for node %s nodeGuid "FMT_U64" port %d stale, will attempt update",
-			sm_nodeDescString(nodep), nodep->nodeInfo.NodeGUID, in_portp->index);
+			"SCVLt for node %s nodeGuid "FMT_U64" port %d"FMT_PN" stale, will attempt update",
+			sm_nodeDescString(nodep), nodep->nodeInfo.NodeGUID, in_portp->index,
+			sm_GetLogPortName(in_portp));
 	}
 
 	if (!neighborPortp->portData->current.scvlnt) {
 		IB_LOG_WARN_FMT(__func__,
-			"SCVLnt for node %s nodeGuid "FMT_U64" port %d stale, will attempt update",
-			sm_nodeDescString(neighborNodep), neighborNodep->nodeInfo.NodeGUID, neighborPortp->index);
+			"SCVLnt for node %s nodeGuid "FMT_U64" port %d"FMT_PN" stale, will attempt update",
+			sm_nodeDescString(neighborNodep), neighborNodep->nodeInfo.NodeGUID,
+			neighborPortp->index, sm_GetLogPortName(neighborPortp));
 	}
 
 	curScvlt = &in_portp->portData->scvltMap;
@@ -1871,9 +2433,10 @@ _initialize_Node_Port_SCVLMaps(ParallelSweepContext_t *psc, SmMaiHandle_t *fd,
 	// compare the port's current SCVL map against the computed SCVLt map.
 	// If they're different, send the new one.
 	if (!in_portp->portData->current.scvlt ||
-					memcmp((void *)curScvlt, (void *)&scvlmap, sizeof(scvlmap)) != 0) {
+		memcmp((void *)curScvlt, (void *)&scvlmap, sizeof(scvlmap)) != 0) {
 		if (synchModeGen1) {
-			SMP_ADDR_SET_LR(&addr, sm_lid, in_portp->portData->lid);
+			smp_addr_set_stl_lr(topop, sm_lid, in_portp->portData->lid, in_portp, &addr);
+
 			psc_unlock(psc);
 			status = SM_Set_SCVLtMap(fd, amod, &addr, &scvlmap, sm_config.mkey);
 			psc_lock(psc);
@@ -1882,20 +2445,38 @@ _initialize_Node_Port_SCVLMaps(ParallelSweepContext_t *psc, SmMaiHandle_t *fd,
 			if (status != VSTATUS_OK) {
 				IB_LOG_WARN_FMT(__func__,
 					"Failed to set SCVL_t Map for node %s nodeGuid " FMT_U64
-					" output port %d", sm_nodeDescString(nodep),
-					nodep->nodeInfo.NodeGUID, in_portp->index);
+					" output port %d"FMT_PN, sm_nodeDescString(nodep),
+					nodep->nodeInfo.NodeGUID, in_portp->index,
+					sm_GetLogPortName(in_portp));
 				return status;
+			} else {
+				// set SCVL_t Map for the port
+				in_portp->portData->scvltMap = scvlmap;
 			}
 		} else {
-			IB_LOG_WARN_FMT(__func__,
-				"Mismatch/Unable to set SCVL_t Map for node %s nodeGuid " FMT_U64
-				" output port %d", sm_nodeDescString(nodep),
-				nodep->nodeInfo.NodeGUID, in_portp->index);
+			// The link has to be bounced to address the SCVL_t Map mismatch.
+			// The neighbor switch will handle bouncing the link and report a
+			// similar warning message. Except in the case of a back to back
+			// pair, in which case, we need to handle it here.
+			if (sm_topop->num_sws == 0) {
+				IB_LOG_WARN_FMT(__func__,
+					"Mismatch/Unable to set SCVL_t Map for node %s nodeGuid " 
+					FMT_U64 " output port %d"FMT_PN": bouncing link", sm_nodeDescString(nodep),
+					nodep->nodeInfo.NodeGUID, in_portp->index,
+					sm_GetLogPortName(in_portp));
+				sm_bounce_port(topop, nodep, in_portp);
+				sm_mark_link_down(topop, in_portp);
+			} else if (smDebugPerf) {
+				IB_LOG_WARN_FMT(__func__,
+					"Mismatch/Unable to set SCVL_t Map for node %s nodeGuid " 
+					FMT_U64 " output port %d"FMT_PN, sm_nodeDescString(nodep),
+					nodep->nodeInfo.NodeGUID, in_portp->index,
+					sm_GetLogPortName(in_portp));
+			}
+			status = VSTATUS_OK;
 		}
 	}
 
-	// set SCVL_t Map for the port
-	in_portp->portData->scvltMap = scvlmap;
 	//
 	// set SCVL_nt map of the neighbor port
 	amod = (1 << 24) | neighborPortp->index; // 1 block, port
@@ -1903,7 +2484,11 @@ _initialize_Node_Port_SCVLMaps(ParallelSweepContext_t *psc, SmMaiHandle_t *fd,
 	if (!neighborPortp->portData->current.scvlnt ||
 		memcmp((void *)curScvlnt, (void *)&scvlmap, sizeof(scvlmap)) != 0) {
 		if (synchModeGen1) {
-			SMP_ADDR_SET_LR(&addr, sm_lid, (neighborNodep->nodeInfo.NodeType == NI_TYPE_SWITCH) ? swportp->portData->lid : neighborPortp->portData->lid);
+			smp_addr_set_stl_lr(topop, sm_lid,
+				(neighborNodep->nodeInfo.NodeType == NI_TYPE_SWITCH) ? swportp->portData->lid : neighborPortp->portData->lid,
+				(neighborNodep->nodeInfo.NodeType == NI_TYPE_SWITCH) ? swportp : neighborPortp,
+				&addr);
+
 			psc_unlock(psc);
 			status = SM_Set_SCVLntMap(fd, amod, &addr, &scvlmap,
 				sm_config.mkey);
@@ -1913,20 +2498,37 @@ _initialize_Node_Port_SCVLMaps(ParallelSweepContext_t *psc, SmMaiHandle_t *fd,
 			if (status != VSTATUS_OK) {
 				IB_LOG_WARN_FMT(__func__,
 					"Failed to set SCVL_nt Map for neighbor node %s nodeGuid " FMT_U64
-					" output port %d", sm_nodeDescString(neighborNodep),
-					neighborNodep->nodeInfo.NodeGUID, neighborPortp->index);
+					" output port %d"FMT_PN, sm_nodeDescString(neighborNodep),
+					neighborNodep->nodeInfo.NodeGUID, neighborPortp->index,
+					sm_GetLogPortName(neighborPortp));
 				return status;
+			} else {
+				// set SCVL_nt Map for the neighbor port
+				neighborPortp->portData->scvlntMap = scvlmap;
 			}
 		} else {
-			IB_LOG_WARN_FMT(__func__,
-				"Mismatch/Unable to set SCVL_nt Map for neighbor node %s nodeGuid " FMT_U64
-				" output port %d", sm_nodeDescString(neighborNodep),
-				neighborNodep->nodeInfo.NodeGUID, neighborPortp->index);
+			// The link has to be bounced to address the SCVL_nt Map mismatch.
+			// The neighbor switch will handle bouncing the link and report a
+			// similar warning message. Except in the case of a back to back
+			// pair, in which case, we will handle it here.
+			if (sm_topop->num_sws == 0) {
+				IB_LOG_WARN_FMT(__func__,
+					"Mismatch/Unable to set SCVL_nt Map for node %s nodeGuid " 
+					FMT_U64 " output port %d"FMT_PN": bouncing link", sm_nodeDescString(neighborNodep),
+					neighborNodep->nodeInfo.NodeGUID, neighborPortp->index,
+					sm_GetLogPortName(neighborPortp));
+				sm_bounce_port(topop, nodep, neighborPortp);
+				sm_mark_link_down(topop, neighborPortp);
+			} else if (smDebugPerf) {
+				IB_LOG_WARN_FMT(__func__,
+					"Mismatch/Unable to set SCVL_nt Map for node %s nodeGuid " 
+					FMT_U64 " output port %d"FMT_PN, sm_nodeDescString(neighborNodep),
+					neighborNodep->nodeInfo.NodeGUID, in_portp->index,
+					sm_GetLogPortName(in_portp));
+			}
+			status = VSTATUS_OK;
 		}
 	}
-
-	// set SCVL_nt Map for the neighbor port
-	neighborPortp->portData->scvlntMap = scvlmap;
 
 	IB_EXIT(__func__, 0);
 	return (status);
@@ -1973,7 +2575,7 @@ _initialize_Node_SLMaps(ParallelSweepContext_t *psc, SmMaiHandle_t *fd,
 
 	if (status != VSTATUS_OK) {
 		IB_LOG_ERROR_FMT(__func__,
-			"Error on synching SMA updates; status : 0x%02x; last-node processed NodeGUID : "
+			"Error on syncing SMA updates; status : 0x%02x; last-node processed NodeGUID : "
 			FMT_U64, status, nodep->nodeInfo.NodeGUID);
 	}
 
@@ -2025,7 +2627,7 @@ _initialize_Switch_SLMaps(ParallelSweepContext_t *psc, SmMaiHandle_t *fd,
 
 	if (status != VSTATUS_OK) {
 		IB_LOG_ERROR_FMT(__func__,
-			"Error on synching SMA updates; status : 0x%02x; last-node processed NodeGUID : "
+			"Error on syncing SMA updates; status : 0x%02x; last-node processed NodeGUID : "
 			FMT_U64, status, nodep->nodeInfo.NodeGUID);
 	}
 
@@ -2066,12 +2668,8 @@ _port_syncSma_aggregate(ParallelSweepContext_t *psc, SmMaiHandle_t *fd,
 	Status_t s = VSTATUS_OK;
 	STL_AGGREGATE * aggrBuffer = NULL;
 
-	STL_LID destLid;
-
 	if (!sm_valid_port(smaportp))
 		return VSTATUS_BAD;
-
-	destLid = smaportp->portData->portInfo.LID;
 
 	const size_t reqMem =
 		smaportp->portData->dirty.scsl * (sizeof(STL_AGGREGATE) + sizeof(STL_SCSLMAP)) +
@@ -2113,9 +2711,12 @@ _port_syncSma_aggregate(ParallelSweepContext_t *psc, SmMaiHandle_t *fd,
 	uint32_t madStatus = 0;
 	STL_AGGREGATE * lastSeg = NULL;
 
+	// For a switch, this is a multi-port switch map operation.  If necessary,
+	// then Native Port and Sibling Port map sharing must be handled at the
+	// switch firmware level.
 	psc_unlock(psc);
 	s = SM_Set_Aggregate_LR(fd, aggrBuffer, aggrHdr,
-							sm_lid, destLid, sm_config.mkey, &lastSeg, &madStatus);
+							sm_lid, smaportp, sm_config.mkey, &lastSeg, &madStatus);
 	psc_lock(psc);
 
 	if (!lastSeg && s == VSTATUS_OK) {
@@ -2155,18 +2756,20 @@ _port_syncSma_solo(ParallelSweepContext_t *psc, SmMaiHandle_t *fd,
 	Topology_t * topop, Node_t * nodep, Port_t * smaportp)
 {
 	Status_t status = VSTATUS_OK;
+	SmpAddr_t addr;
 
-	STL_LID dlid;
 	if (!sm_valid_port(smaportp))
 		return VSTATUS_BAD;
 
-	dlid = smaportp->portData->lid;
-	SmpAddr_t addr = SMP_ADDR_CREATE_LR(sm_lid, dlid);
+	smp_addr_set_stl_lr(topop, sm_lid, smaportp->portData->lid, smaportp, &addr);
 
 	if (smaportp->portData->dirty.slsc) {
 		uint32_t amod = 0;
 		STL_SLSCMAP slsc = *smaportp->portData->changes.slsc;
 
+		// For a switch, this is a multi-port switch map operation.  If necessary,
+		// then Native Port and Sibling Port map sharing must be handled at the
+		// switch firmware level.
 		psc_unlock(psc);
 		status = SM_Set_SLSCMap(fd, amod, &addr, &slsc, sm_config.mkey);
 		psc_lock(psc);
@@ -2183,6 +2786,9 @@ _port_syncSma_solo(ParallelSweepContext_t *psc, SmMaiHandle_t *fd,
 	if (smaportp->portData->dirty.scsl) {
 		uint32_t amod = 0;
 		STL_SCSLMAP scsl = *smaportp->portData->changes.scsl;
+		// For a switch, this is a multi-port switch map operation.  If necessary,
+		// then Native Port and Sibling Port map sharing must be handled at the
+		// switch firmware level.
 		psc_unlock(psc);
 		status = SM_Set_SCSLMap(fd, amod, &addr, &scsl, sm_config.mkey);
 		psc_lock(psc);
@@ -2220,8 +2826,9 @@ _node_syncSmaChanges(ParallelSweepContext_t *psc, SmMaiHandle_t *fd,
 				status = sm_popo_port_error(&sm_popo, topop, smaportp, status);
 
 				IB_LOG_WARN_FMT(__func__,
-					"Failed to sync changes for node %s, node GUID "FMT_U64", port %d",
-					sm_nodeDescString(nodep), nodep->nodeInfo.NodeGUID, smaportp->index);
+					"Failed to sync changes for node %s, node GUID "FMT_U64", port %d"FMT_PN,
+					sm_nodeDescString(nodep), nodep->nodeInfo.NodeGUID, smaportp->index,
+					sm_GetLogPortName(smaportp));
 				if (status == VSTATUS_TIMEOUT_LIMIT)
 					return status;
 			}
@@ -2275,6 +2882,9 @@ sm_node_handleGetRespAggr(Node_t * nodep, Port_t * smaportp, STL_AGGREGATE * agg
 				break;
 			case STL_MCLASS_ATTRIB_ID_VL_ARBITRATION:
 				s = _aggregate_to_vlarb(nodep, aggr);
+				break;
+			case STL_MCLASS_ATTRIB_ID_BW_ARBITRATION:
+				s = _aggregate_to_bwarb(nodep, aggr);
 				break;
 			case STL_MCLASS_ATTRIB_ID_BUFFER_CONTROL_TABLE:
 				s = _aggregate_to_bfrctrl(nodep, aggr);
@@ -2361,7 +2971,11 @@ _aggregate_to_scvl(Node_t * nodep, STL_AGGREGATE * aggr)
 					break;
 				case STL_MCLASS_ATTRIB_ID_SC_VLR_MAPPING_TABLE:
 					memcpy(&portp->portData->scvlrMap, &((STL_SCVLMAP*)aggr->Data)[j], sizeof(STL_SCVLMAP));
-					portp->portData->current.scvlr = 1;
+
+					// The SC2VLr Map for all ports of a switch are configured via a single LR set request.
+					// One or more switch ports might have been bounced, so the setting of the dirty flag
+					// for switch port 0, will done during the LR set request of the SC2VLr Map.
+					portp->portData->current.scvlr = (portp->index == 0) ? 0 : 1;
 
 					break;
 			}
@@ -2445,6 +3059,71 @@ _aggregate_to_vlarb(Node_t * nodep, STL_AGGREGATE * aggr)
 	return VSTATUS_OK;
 }
 
+static Status_t
+_aggregate_to_bwarb(Node_t * nodep, STL_AGGREGATE * aggr)
+{
+	// It's ok to have an error, just means that nothing will get updated
+	if (aggr->Result.s.Error)
+		return VSTATUS_OK;
+
+	uint8_t startPort=0;
+	uint8_t blkCount = (uint8_t)(aggr->AttributeModifier >> 24);
+	uint8_t section  = (uint8_t)(aggr->AttributeModifier >> 16);
+
+	size_t respSize = aggr->Result.s.RequestLength * 8;
+
+	if ((blkCount * sizeof(STL_BW_ARB)) > respSize)
+		return VSTATUS_BAD;
+
+	STL_BW_ARB * resp = (STL_BW_ARB*)aggr->Data;
+
+	int i,b,found;
+	for (b=0; b < blkCount; b++) {
+		BSWAP_STL_BW_ARB(&resp[b], section);
+		// get port
+		if (nodep->nodeInfo.NodeType != NI_TYPE_SWITCH) {
+			startPort = 1;
+		} else {
+			found = 0;
+			for (i=startPort+1; i <= nodep->nodeInfo.NumPorts; i++) {
+				if (!StlIsPortInPortMask(resp[b].PortSelectMask, i)) continue;
+				startPort = i;
+				found = 1;
+				break;
+	}
+
+			if (!found) {
+				return VSTATUS_OK;
+		}
+	}
+
+		Port_t * portp = sm_get_port(nodep, startPort);
+
+		if (!sm_valid_port(portp) || (portp->state <= IB_PORT_DOWN))
+			continue;
+
+		struct _PortDataVLArb * arbp = &portp->portData->curArb;
+		uint8_t * dest = NULL;
+		size_t cpySize = 0;
+		switch (section) {
+			case STL_BWARB_BW_GROUP:
+				dest = (uint8_t*) arbp->u.bwGroup;
+				cpySize = sizeof(STL_BW_ELEMENT)*portp->portData->portInfo.VL.BwGroupCap,
+				portp->portData->current.bwMeter = 1;
+				break;
+			case STL_BWARB_PREEMPT_MATRIX:
+				dest = (uint8_t*)arbp->vlarbMatrix;
+				cpySize = sizeof(arbp->vlarbMatrix);
+				portp->portData->current.vlarbMatrix = 1;
+				break;
+			default:
+				return VSTATUS_BAD;
+		}
+
+		memcpy(dest, (uint8_t*)(&resp[b].ArbBlock), cpySize);
+	}
+	return VSTATUS_OK;
+}
 
 static Status_t
 _aggregate_to_bfrctrl(Node_t * nodep, STL_AGGREGATE * aggr)
@@ -2476,20 +3155,24 @@ _aggregate_to_bfrctrl(Node_t * nodep, STL_AGGREGATE * aggr)
 
 static Status_t
 _write_vlarb_tables(ParallelSweepContext_t *psc, SmMaiHandle_t *fd,
-	Node_t* nodep, Port_t* portp,  STL_LID dlid, PortDataVLArb* arbp)
+	Node_t* nodep, Port_t* portp, Port_t* dstportp, PortDataVLArb* arbp)
 {
 	uint32_t amod;
 	uint16_t numPorts = 1;
 	uint32_t dataSize = 0;
 	Status_t status = VSTATUS_OK;
-	SmpAddr_t addr = SMP_ADDR_CREATE_LR(sm_lid, dlid);
+	SmpAddr_t addr;
+
+	smp_addr_set_stl_lr(sm_topop, sm_lid, dstportp->portData->lid, dstportp, &addr);
+
 	//
 	// High priority table.
 	//
 	if (!portp->portData->current.vlarbHigh || !portp->portData->current.vlarbLow || !portp->portData->current.vlarbMatrix) {
 		IB_LOG_WARN_FMT(__func__,
-			"VLArb information is not current on node %s nodeGUID "FMT_U64" port %d",
-			sm_nodeDescString(nodep), nodep->nodeInfo.NodeGUID, portp->index);
+			"VLArb information is not current on node %s nodeGUID "FMT_U64" port %d"FMT_PN,
+			sm_nodeDescString(nodep), nodep->nodeInfo.NodeGUID, portp->index,
+			sm_GetLogPortName(portp));
 	}
 
 	amod = (numPorts << 24) | (STL_VLARB_HIGH_ELEMENTS << 16) | portp->index;
@@ -2565,6 +3248,127 @@ _write_vlarb_tables(ParallelSweepContext_t *psc, SmMaiHandle_t *fd,
 	return status;
 }
 
+static Status_t
+_write_bwarb_tables(ParallelSweepContext_t *psc, SmMaiHandle_t *fd,
+	Node_t* nodep, Port_t* portp, Port_t* dstportp, PortDataVLArb* arbp)
+{
+	uint32_t amod;
+	uint32_t dataSize = 0;
+	Status_t status = VSTATUS_OK;
+	STL_PORTMASK portMask[4] = {0};
+	SmpAddr_t addr;
+
+	smp_addr_set_stl_lr(sm_topop, sm_lid, dstportp->portData->lid, dstportp, &addr);
+
+	//
+	// BwMeter
+	//
+	dataSize = MIN(portp->portData->portInfo.VL.BwGroupCap * sizeof(STL_BW_ELEMENT), sizeof(portp->portData->curArb.u.bwGroup));
+	if (!portp->portData->current.bwMeter ||
+		memcmp(portp->portData->curArb.u.bwGroup, arbp->u.bwGroup,
+		dataSize) != 0 || sm_config.forceAttributeRewrite) {
+
+		StlAddPortToPortMask(portMask, portp->index);
+
+		amod = (1 << 24) | (STL_BWARB_BW_GROUP << 16);
+
+		psc_unlock(psc);
+		status = SM_Set_BWArbitration(fd, amod, &addr, portMask,
+			(STL_BW_ARB_TABLE *)arbp->u.bwGroup,
+			sizeof(STL_BW_ELEMENT)*portp->portData->portInfo.VL.BwGroupCap,
+			sm_config.mkey);
+		psc_lock(psc);
+
+		if (status != VSTATUS_OK) {
+			IB_LOG_ERROR_FMT(__func__,
+				"SET of BW Arbitration BWGroup table has failed for node %s guid "
+				FMT_U64 " status=%d", sm_nodeDescString(nodep),
+				nodep->nodeInfo.NodeGUID, status);
+		} else {
+			memcpy(portp->portData->curArb.u.bwGroup, arbp->u.bwGroup, dataSize);
+		}
+
+		portp->portData->current.bwMeter = (status == VSTATUS_OK);
+	}
+
+	/*
+	 *  Preemption Matrix.
+	 */
+
+	if (sm_IsInterleaveEnabled(&portp->portData->portInfo)) {
+		if (!portp->portData->current.vlarbMatrix ||
+			memcmp(portp->portData->curArb.vlarbMatrix, arbp->vlarbMatrix,
+				sizeof(portp->portData->curArb.vlarbMatrix)) != 0 || sm_config.forceAttributeRewrite) {
+
+			StlAddPortToPortMask(portMask, portp->index);
+
+			amod = (1 << 24) | (STL_BWARB_PREEMPT_MATRIX << 16);
+
+			psc_unlock(psc);
+			status = SM_Set_BWArbitration(fd, amod, &addr, portMask,
+				(STL_BW_ARB_TABLE *)arbp->vlarbMatrix,
+				sizeof(arbp->vlarbMatrix), sm_config.mkey);
+			psc_lock(psc);
+
+			if (status != VSTATUS_OK) {
+				IB_LOG_ERROR_FMT(__func__,
+					 "SET of VL Arbitration Matrix has failed for node %s guid "
+					 FMT_U64 " status=%d", sm_nodeDescString(nodep),
+					 nodep->nodeInfo.NodeGUID, status);
+			} else {
+				memcpy(portp->portData->curArb.vlarbMatrix, arbp->vlarbMatrix, sizeof(arbp->vlarbMatrix));
+			}
+
+			portp->portData->current.vlarbMatrix = (status == VSTATUS_OK);
+		}
+
+	}
+
+	return status;
+}
+
+static PortDataVLArb*
+_get_bwarb_data(Node_t* nodep, Port_t* portp, int *dataValid)
+{
+	uint8_t arbcap=0;
+	Qos_t * qos=NULL;
+	BwarbList_t *bwarbEntry=NULL;
+
+	*dataValid = 1;
+
+	if (!portp) {
+		// switch internal setup
+		arbcap = nodep->arbCap;
+		qos = sm_get_qos(nodep->vlCap);
+
+	} else {
+		qos = sm_get_qos(portp->portData->vl1);
+		arbcap = portp->portData->portInfo.VL.BwGroupCap;
+	}
+
+	if (qos->bwarbList) {
+		// don't calculate this for every port, cache it and copy
+		for (bwarbEntry = qos->bwarbList; bwarbEntry; bwarbEntry = bwarbEntry->next) {
+			if (bwarbEntry->cap != arbcap) continue;
+
+			// appropriate entry is already set up
+			return &bwarbEntry->bwarb;
+		}
+	}
+
+	if (vs_pool_alloc(&sm_pool, sizeof(BwarbList_t), (void*)&bwarbEntry) != VSTATUS_OK) {
+		return NULL;
+	}
+
+	memset (bwarbEntry, 0, sizeof(BwarbList_t));
+
+	bwarbEntry->cap = arbcap;
+	bwarbEntry->next = qos->bwarbList;
+	qos->bwarbList = bwarbEntry;
+
+	*dataValid = 0;
+	return &bwarbEntry->bwarb;
+}
 
 static void
 _fill_vlarb_table_default(Node_t *nodep, struct _PortDataVLArb * arb, uint8_t numVls)
@@ -2589,11 +3393,19 @@ _fill_vlarb_table_default(Node_t *nodep, struct _PortDataVLArb * arb, uint8_t nu
 			arb->u.vlarb.vlarbHigh[i].Weight = 0;
 		}
 
-		// Filling pre-empt table with (15,0).
+		// Filling preempt table with (15,0).
 		for (i = 0; i < STL_MAX_PREEMPT_CAP; i++) {
 			arb->u.vlarb.vlarbPre[i].s.VL = 15;
 			arb->u.vlarb.vlarbPre[i].Weight = 0;
 		}
+
+	} else if (nodep->bwMeter) {
+		// One BW Group, all VLs are a member, both active & not active
+
+		for (i=0; i<numVls; i++)
+			arb->u.bwGroup[0].VLMask |= 1<<i;
+		arb->u.bwGroup[0].Priority = STL_VL_PRIORITY_LOW;
+		arb->u.bwGroup[0].BwPercentage = 100;
 
 	}
 
@@ -2605,7 +3417,7 @@ _initialize_VLArbitration(ParallelSweepContext_t *psc, SmMaiHandle_t *fd,
 	Topology_t * topop, Node_t * nodep, Port_t * portp)
 {
 	Status_t status = VSTATUS_OK;
-	STL_LID dlid=0;
+	Port_t * dstportp = portp;
 	IB_ENTER(__func__, topop, nodep, portp, 0);
 
 	if (!sm_valid_port(portp) || portp->state <= IB_PORT_DOWN) {	// Port is down
@@ -2633,23 +3445,29 @@ _initialize_VLArbitration(ParallelSweepContext_t *psc, SmMaiHandle_t *fd,
 							nodep->nodeInfo.NodeGUID);
 			return VSTATUS_BAD;
 		}
-		dlid = swportp->portData->lid;
-	} else {
-		dlid = portp->portData->lid;
+		dstportp = swportp;
 	}
 
 	struct _PortDataVLArb * arbp = sm_port_getNewArb(portp);
 
+	if (!arbp) {
+		IB_LOG_ERROR_FMT(__func__, "Unable to get new VL Arb for node " FMT_U64,
+							nodep->nodeInfo.NodeGUID);
+		return VSTATUS_BAD;
+	}
+
 	status = topop->routingModule->funcs.fill_stl_vlarb_table(topop, nodep, portp, arbp);
 
 	if (status != VSTATUS_OK) {
-		IB_LOG_WARNRC("Failed to get VL Arbitration "
+		IB_LOG_WARNRC("Failed to get VL/BW Arbitration "
 			"data from routing algorithm; using default; rc:", status);
 		_fill_vlarb_table_default(nodep, arbp, portp->portData->vl1);
 	}
 
 	if (nodep->vlArb) {
-		status = _write_vlarb_tables(psc, fd, nodep, portp, dlid, arbp);
+		status = _write_vlarb_tables(psc, fd, nodep, portp, dstportp, arbp);
+	} else if (nodep->bwMeter) {
+		status = _write_bwarb_tables(psc, fd, nodep, portp, dstportp, arbp);
 	}
 
 	// Whether things succeeded or not, have no use for newArb anymore
@@ -2659,6 +3477,242 @@ _initialize_VLArbitration(ParallelSweepContext_t *psc, SmMaiHandle_t *fd,
 	return (status);
 }
 
+static Status_t
+_write_bw_all(ParallelSweepContext_t *psc, SmMaiHandle_t *fd,
+	Node_t* nodep, STL_PORTMASK * portMask, Port_t *dstportp, PortDataVLArb* arbp,
+	uint8_t section, int internal)
+{
+	uint32_t amod = (1 << 24) | (section << 16) | (internal << 9) | (1 << 8);
+	Status_t status = VSTATUS_OK;
+	Port_t* portp;
+	int i;
+	SmpAddr_t addr;
+
+	smp_addr_set_stl_lr(sm_topop, sm_lid, dstportp->portData->lid, dstportp, &addr);
+
+	//
+	// BwMeter
+	//
+	if (section == STL_BWARB_BW_GROUP) {
+		psc_unlock(psc);
+		status = SM_Set_BWArbitration(fd, amod, &addr, portMask,
+			(STL_BW_ARB_TABLE *)arbp->u.bwGroup,
+			sizeof(arbp->u.bwGroup), sm_config.mkey);
+		psc_lock(psc);
+		if (status != VSTATUS_OK) {
+			IB_LOG_ERROR_FMT(__func__,
+			 	"SET of BW Arbitration table has failed for node %s guid "
+			 	FMT_U64 " status=%d", sm_nodeDescString(nodep),
+			 	nodep->nodeInfo.NodeGUID, status);
+			return status;
+
+		}
+
+		// Update status
+		if (internal) {
+			memcpy(nodep->bwGroup, arbp->u.bwGroup, MIN(
+						nodep->arbCap * sizeof(STL_BW_ELEMENT),
+						sizeof(nodep->bwGroup)));
+		}
+		for (i=1; i<=nodep->nodeInfo.NumPorts; i++) {
+			if (StlIsPortInPortMask(portMask, i)) {
+			    portp = sm_get_port(nodep, i);
+				if (!sm_valid_port(portp)) continue;
+
+				// update success
+				portp->portData->current.bwMeter = 1;
+				memcpy(portp->portData->curArb.u.bwGroup, arbp->u.bwGroup, MIN(
+					portp->portData->portInfo.VL.BwGroupCap * sizeof(STL_BW_ELEMENT),
+						sizeof(portp->portData->curArb.u.bwGroup)));
+			}
+		}
+		return status;
+	}
+
+	/*
+	 *  Preemption Matrix.
+	 */
+	psc_unlock(psc);
+	status = SM_Set_BWArbitration(fd, amod, &addr, portMask,
+		(STL_BW_ARB_TABLE *)arbp->vlarbMatrix, sizeof(arbp->vlarbMatrix),
+		sm_config.mkey);
+	psc_lock(psc);
+
+	if (status != VSTATUS_OK) {
+		IB_LOG_ERROR_FMT(__func__,
+			 "SET of VL Arbitration Matrix has failed for node %s guid "
+			 FMT_U64 " status=%d", sm_nodeDescString(nodep),
+			 nodep->nodeInfo.NodeGUID, status);
+		return status;
+	}
+
+	// Update status
+	for (i=1; i<=nodep->nodeInfo.NumPorts; i++) {
+		if (StlIsPortInPortMask(portMask, i)) {
+		    portp = sm_get_port(nodep, i);
+			if (!sm_valid_port(portp)) continue;
+			portp->portData->current.vlarbMatrix = 1;
+			memcpy(portp->portData->curArb.vlarbMatrix, arbp->vlarbMatrix, sizeof(arbp->vlarbMatrix));
+		}
+	}
+
+	return status;
+}
+
+static Status_t
+_initialize_Switch_BwArbitration(ParallelSweepContext_t *psc, SmMaiHandle_t *fd,
+	Topology_t * topop, Node_t * nodep)
+{
+	Status_t status = VSTATUS_OK;
+	PortDataVLArb* arbp = NULL;
+	STL_PORTMASK bwPortMask[4] = {0};
+	STL_PORTMASK matrixPortMask[4] = {0};
+	bitset_t bwPorts;
+	int	port;
+	int dataValid=0;
+	int curVL = -1;
+	int writeBw=0;
+	int writeMatrix=0;
+	int writeInternal=0;
+
+	IB_ENTER(__func__, topop, nodep, 0, 0);
+
+	if (nodep->nodeInfo.NodeType != NI_TYPE_SWITCH) {
+		IB_EXIT(__func__, 1);
+		return (VSTATUS_OK);
+	}
+
+	Port_t *swportp;
+	swportp = sm_get_port(nodep, 0);
+	if (!sm_valid_port(swportp)) {
+		IB_LOG_WARN_FMT(__func__, "Failed to get Port 0 of Switch " FMT_U64,
+						nodep->nodeInfo.NodeGUID);
+		return VSTATUS_BAD;
+	}
+
+	if (!bitset_init(&sm_pool, &bwPorts, nodep->nodeInfo.NumPorts+1)) {
+		IB_FATAL_ERROR_NODUMP("_initialize_Switch_BwArbitration: No memory for QoS setup, exiting.");
+	}
+	bitset_set_all(&bwPorts);
+
+	// Setup arbitration for internal BW meters
+	arbp = _get_bwarb_data(nodep, NULL, &dataValid);
+	if (!arbp) {
+		return VSTATUS_BAD;
+	}
+	if (!dataValid) {
+		status = topop->routingModule->funcs.fill_stl_vlarb_table(topop, nodep, NULL, arbp);
+		if (status != VSTATUS_OK) {
+			return VSTATUS_BAD;
+		}
+	}
+
+	if (memcmp(nodep->bwGroup, arbp->u.bwGroup, sizeof(nodep->bwGroup)) != 0
+		|| sm_config.forceAttributeRewrite) {
+		writeBw = 1;
+		writeInternal = 1;
+		curVL = nodep->vlCap;
+	}
+	bitset_clear(&bwPorts, 0);
+
+	while (bitset_nset(&bwPorts)) {
+		memset(bwPortMask, 0, STL_PORT_SELECTMASK_SIZE);
+		memset(matrixPortMask, 0, STL_PORT_SELECTMASK_SIZE);
+
+		// Find all ports with the same VL configuration
+		// and set BW with the same data.
+		for (port = bitset_find_first_one(&bwPorts); port >= 0;
+		   	 port = bitset_find_next_one(&bwPorts, port+1)) {
+
+			Port_t * portp = sm_get_port(nodep, port);
+
+			if ((!sm_valid_port(portp) || portp->state <= IB_PORT_DOWN) ||
+				(portp->portData->vl0 == 1)) {
+				bitset_clear(&bwPorts, port);
+				continue;
+			}
+
+			if (portp->portData->current.bwMeter &&
+				(portp->portData->current.vlarbMatrix ||
+				 !sm_IsInterleaveEnabled(&portp->portData->portInfo))) {
+				if (!sm_QosConfigChange && !sm_config.forceAttributeRewrite) {
+					// no update required
+					bitset_clear(&bwPorts, port);
+					continue;
+				}
+			}
+
+			if (!portp->portData->isIsl) {
+				// Data filtered by vf membership when attached to HFI
+				// Setup discretely.
+				status = _initialize_VLArbitration(psc, fd, topop, nodep,
+					portp);
+				if (status != VSTATUS_OK) {
+					status = sm_popo_port_error(&sm_popo, sm_topop, portp, status);
+					if (status == VSTATUS_TIMEOUT_LIMIT)
+						return status;
+				}
+				bitset_clear(&bwPorts, port);
+				continue;
+			}
+
+			if (curVL == -1) {
+				// Get Arb data associated with this VL configuration.
+				curVL = portp->portData->vl1;
+				arbp = _get_bwarb_data(nodep, portp, &dataValid);
+				if (!arbp) {
+					return VSTATUS_BAD;
+				}
+				if (!dataValid) {
+					status = topop->routingModule->funcs.fill_stl_vlarb_table(topop, nodep, portp, arbp);
+					if (status != VSTATUS_OK) {
+						return VSTATUS_BAD;
+					}
+				}
+			}
+			bitset_clear(&bwPorts, port);
+
+			if (!portp->portData->current.bwMeter ||
+				memcmp(portp->portData->curArb.u.bwGroup, arbp->u.bwGroup, sizeof(portp->portData->curArb.u.bwGroup)) != 0
+				|| sm_config.forceAttributeRewrite) {
+				writeBw = 1;
+				StlAddPortToPortMask(bwPortMask, portp->index);
+			}
+
+			if (sm_IsInterleaveEnabled(&portp->portData->portInfo) &&
+				(!portp->portData->current.vlarbMatrix ||
+				memcmp(portp->portData->curArb.vlarbMatrix, arbp->vlarbMatrix, sizeof(portp->portData->curArb.vlarbMatrix)) != 0
+				 || sm_config.forceAttributeRewrite)) {
+				writeMatrix = 1;
+
+				StlAddPortToPortMask(matrixPortMask, portp->index);
+			}
+		}
+
+		if (curVL == -1) {
+			// nothing to update
+			break;
+		}
+
+		if (writeBw) {
+			if (_write_bw_all(psc, fd, nodep, bwPortMask, swportp, arbp,
+				STL_BWARB_BW_GROUP, writeInternal) != VSTATUS_OK)
+				return sm_popo_port_error(&sm_popo, sm_topop, sm_get_port(nodep, 0), status);
+			writeInternal = 0;
+		}
+
+		if (writeMatrix) {
+			if (_write_bw_all(psc, fd, nodep, matrixPortMask, swportp, arbp,
+				STL_BWARB_PREEMPT_MATRIX, 0) != VSTATUS_OK)
+				return sm_popo_port_error(&sm_popo, sm_topop, sm_get_port(nodep, 0), status);
+		}
+
+		curVL = -1;
+	}
+	bitset_free(&bwPorts);
+
+	return VSTATUS_OK;
+}
 
 // We need to set the VLARB tables with equal cost slices.
 // If minimum BW is 10% or a multiple of 10%, fits nicely
@@ -2761,22 +3815,24 @@ _update_hoq(Node_t * nodep, Port_t * curPort, boolean * updHoq)
 	memset(maxHoqVals, 0, sizeof(maxHoqVals));
 
 	// Default VL15 to SM instance values.
-	maxHoqVals[15] = sm_config.hoqlife_n2;
+	maxHoqVals[15] = sm_config.hoqlife_vl_n2[15];
 
 	status = sm_topop->routingModule->funcs.select_vlvf_map(sm_topop, nodep, curPort, &vlvfmap);
 
 	if (status != VSTATUS_OK) {
 		IB_LOG_ERROR_FMT(__func__,
-			 "Unable to acquire VF-VL map for node %s guid "FMT_U64", port %d, status = %d",
-			 sm_nodeDescString(nodep), nodep->nodeInfo.NodeGUID, curPort->index, status);
+			 "Unable to acquire VF-VL map for node %s guid "FMT_U64", port %d"FMT_PN", status = %d",
+			 sm_nodeDescString(nodep), nodep->nodeInfo.NodeGUID, curPort->index,
+			 sm_GetLogPortName(curPort), status);
 		return status;
 	}
 
 	status = sm_topop->routingModule->funcs.select_vlbw_map(sm_topop, nodep, curPort, &vlbwmap);
 	if (status != VSTATUS_OK) {
 		IB_LOG_ERROR_FMT(__func__,
-			 "Unable to acquire VF-BW map for node %s guid "FMT_U64", port %d, status = %d",
-			 sm_nodeDescString(nodep), nodep->nodeInfo.NodeGUID, curPort->index, status);
+			 "Unable to acquire VF-BW map for node %s guid "FMT_U64", port %d"FMT_PN", status = %d",
+			 sm_nodeDescString(nodep), nodep->nodeInfo.NodeGUID, curPort->index,
+			 sm_GetLogPortName(curPort), status);
 
 		for (vl = 0; vl < STL_MAX_VLS; vl++) {
 			bitset_free(&vlvfmap.vf[vl]);
@@ -2799,13 +3855,13 @@ _update_hoq(Node_t * nodep, Port_t * curPort, boolean * updHoq)
 		if (bitset_nset(&vlvfmap.vf[vl]))
 			bitset_set(&isVlActive, vl);
 
-		maxHoqVals[vl] = vfs->qos_all[vlbwmap.qos[vl]].hoqlife_qos;
+		maxHoqVals[vl] = vfs->qos_all[vlbwmap.qos[vl]].hoqlife_vl_qos[vl];
 
 		// get a bitmask of preemptible VLs.
 		preemptibleVLs |= curPort->portData->curArb.vlarbMatrix[vl];
 	} else {
 		// No QOS. One VL.
-		maxHoqVals[0] = sm_config.hoqlife_n2;
+		maxHoqVals[0] = sm_config.hoqlife_vl_n2[0];
 		bitset_set(&isVlActive, 0);
 	}
 
@@ -2831,7 +3887,19 @@ _update_hoq(Node_t * nodep, Port_t * curPort, boolean * updHoq)
 		uint8_t vlStallCnt = sm_config.vlstall;
 		if (curPort->portData->portInfo.XmitQ[vl].VLStallCount != vlStallCnt) {
 			curPort->portData->portInfo.XmitQ[vl].VLStallCount = vlStallCnt;
+			/*
+			 * WORKAROUND: IPoIB ping failing between many nodes on benchmarking cluster
+			 *
+			 * Modifications to the MYR switch firmware to workaround this issue, causes the firmware
+			 * to ignore data in the PortInfo.XmitQ fields in a Set PortInfo request.  Because the
+			 * firmware does not retrain the data, this causes the FM to send a Set PortInfo request
+			 * with every sweep.  Until a permanent solution has been implemented, the FM will ignore
+			 * the data in the PortInfo.XmitQ fields from a Get PortInfo response.
+			 */
+
+#ifdef STL_VERIFY_PORTINFO_XMITQ_ENABLE
 			*updHoq = 1;
+#endif /* STL_VERIFY_PORTINFO_XMITQ_ENABLE */
 		}
 
 		if (bitset_test(&isVlActive, vl)) {
@@ -2853,16 +3921,25 @@ _update_hoq(Node_t * nodep, Port_t * curPort, boolean * updHoq)
 
 				IB_LOG_DEBUG1_FMT(__func__,
 								  "Adjusting HOQ Lifetime values.  "
-								  "Node %s guid "FMT_U64": port %d; VL : %d;"
+								  "Node %s guid "FMT_U64": port %d"FMT_PN"; VL : %d;"
 								  " current value HOQLife : %d; new values HOQLife : %d",
 								  sm_nodeDescString(nodep), nodep->nodeInfo.NodeGUID, curPort->index,
-								  vl, oldHoq, maxHoqVals[vl]);
+								  sm_GetLogPortName(curPort), vl, oldHoq, maxHoqVals[vl]);
 			}
 
 			uint8 vlHll = maxHoqVals[vl];
 			if (curPort->portData->portInfo.XmitQ[vl].HOQLife != vlHll) {
 				curPort->portData->portInfo.XmitQ[vl].HOQLife = vlHll;
-				*updHoq = 1;
+#if defined(STL_VERIFY_PORTINFO_XMITQ_ENABLE) || defined(STL_SET_HOQLIFE_PER_VL_ENABLE)
+				// WORKAROUND: IPoIB ping failing between many nodes on benchmarking cluster
+				//
+				// For details on this workaround, reference above comment.  For now as a temporary
+				// workaround, only update the port HOQLife during the first sweep, or when
+				// the port was bounced.
+				if ((topology_passcount == 0) || (curPort->state == IB_PORT_INIT)) {
+					*updHoq = 1;
+				}
+#endif /* STL_VERIFY_PORTINFO_XMITQ_ENABLE || STL_SET_HOQLIFE_PER_VL_ENABLE */
 			}
 		}
 	}
@@ -3056,7 +4133,7 @@ _fill_low_rr(Node_t * nodep, Port_t * portp, STL_VLARB_TABLE_ELEMENT * vlblockp,
 	if (totalSlots > portp->portData->portInfo.VL.ArbitrationLowCap) {
 		// Unexpected device (less than 16 vlarb entries) and BW configured with
 		// too small of an increment.  Disable BW and log a warning.  Will allow
-		// config to run, but QoS BW disbled on this device port.
+		// config to run, but QoS BW disabled on this device port.
 		IB_LOG_WARN_FMT(__func__,
 			"Disabling QoS BW allocation for node %s guid "
 			FMT_U64", VLARB table is too small for this configuration",
@@ -3380,6 +4457,22 @@ _print_vlvf_bw_info(Topology_t *topop, Node_t *nodep, Port_t *portp, Qos_t *qos,
 	}
 
 	if (!nodep->vlArb) {
+		if (nodep->bwMeter) {
+			for (i = 0; i < STL_MAX_BW_GROUPS; ++i) {
+				char buf[1024] = "";
+				int bufSize = sizeof(buf);
+				uint32_t vlSet = arbp->u.bwGroup[i].VLMask;
+				if (!arbp->u.bwGroup[i].BwPercentage || !vlSet)
+					continue;
+
+				_dbg_sprintf_vlvf_bw_info(topop, buf, bufSize, qos, vfs,
+						dbgSlsc, vlSet);
+				IB_LOG_DEBUG1_FMT(NULL, "Node,%s,Port,%d"FMT_PN",BwLvl,%s,BwPct,%d,%s",
+						sm_nodeDescString(nodep), portp->index, sm_GetLogPortName(portp),
+						StlBwPriorityToText(arbp->u.bwGroup[i].Priority),
+						arbp->u.bwGroup[i].BwPercentage, buf);
+			}
+		}
 		return;
 	}
 
@@ -3417,14 +4510,95 @@ _print_vlvf_bw_info(Topology_t *topop, Node_t *nodep, Port_t *portp, Qos_t *qos,
 
 			_dbg_sprintf_vlvf_bw_info(topop, buf, bufSize, qos, vfs,
 				dbgSlsc, (1 << j)); // one VL at a time
-			IB_LOG_DEBUG1_FMT(NULL, "Node,%s,Port,%d,VlArbTbl,%s,BwPct,%d,%s",
-				sm_nodeDescString(nodep), portp->index,
+			IB_LOG_DEBUG1_FMT(NULL, "Node,%s,Port,%d"FMT_PN",VlArbTbl,%s,BwPct,%d,%s",
+				sm_nodeDescString(nodep), portp->index, sm_GetLogPortName(portp),
 				StlVlarbSecToText(STL_VLARB_LOW_ELEMENTS + i),
 				(vlBw[j]*100)/totalBw, buf);
 		}
 	}
 }
 
+static Status_t
+_fill_bw_vlarb_table(Qos_t* qos, uint8_t bwCap, PortDataVLArb * arbp, VlBwMap_t* vlbwmap)
+{
+
+	int 	vl, qosi, i;
+	int		bwGroup = 0;
+	uint16_t vlGrouped[STL_MAX_VLS] = {0};
+	uint8_t vlGroupedBw[STL_MAX_VLS] = {0};
+	int		vlGroups = 0;
+
+	// First setup high priority VLs in BW Group 0, this will
+	// have unlimited BW.
+	for (vl = bitset_find_first_one(&qos->highPriorityVLs); vl >= 0;
+		 vl = bitset_find_next_one(&qos->highPriorityVLs, vl+1)) {
+
+		arbp->u.bwGroup[0].VLMask |= 1<<vl;
+	   	arbp->u.bwGroup[0].Priority = STL_VL_PRIORITY_HIGH;
+	   	arbp->u.bwGroup[0].BwPercentage = 100;
+		bwGroup = 1;
+	}
+
+	bitset_t vlsInUse;
+	if (!bitset_init(&sm_pool, &vlsInUse, STL_MAX_VLS)) {
+		IB_LOG_ERROR0("No memory error.");
+		return VSTATUS_BAD;
+	}
+	bitset_copy(&vlsInUse, &qos->lowPriorityVLs);
+
+	for (vl = 0; (vl = bitset_find_next_one(&vlsInUse, vl)) != -1; vl = 0) {
+		// Add all the VLs that map to the same QOS group to a single BW group
+		qosi = vlbwmap->qos[vl];
+		for (; (vl = bitset_find_next_one(&vlsInUse, vl)) != -1; vl++) {
+			if (qosi == vlbwmap->qos[vl]) {
+				bitset_clear(&vlsInUse, vl);
+				vlGrouped[vlGroups] |= 1<<vl;
+				vlGroupedBw[vlGroups] += qos->vlBandwidth.bw[vl];
+			}
+		}
+		if (vlGroupedBw[vlGroups])
+			vlGroups++;
+	}
+
+	// If there are more groups than bwCap, then sort the groups by percentage
+	// bwGroup will be 0 or 1, depending whether there is a high priority group
+	if (bwGroup + vlGroups >= bwCap) {
+		// Sort the groups by BW, highest to lowest
+		int i, j, best;
+
+		for (i = 0; i < vlGroups; i++) {
+			best = i;
+			for (j = i + 1; j < vlGroups; j++) {
+				if (vlGroupedBw[j] > vlGroupedBw[best]) {
+					best = j;
+				}
+			}
+			if (best != i) {
+				// Swap ranks
+				int tmp;
+				tmp = vlGrouped[i]; vlGrouped[i] = vlGrouped[best]; vlGrouped[best] = tmp;
+				tmp = vlGroupedBw[i]; vlGroupedBw[i] = vlGroupedBw[best]; vlGroupedBw[best] = tmp;
+			}
+		}
+
+	}
+	// Fill in bwGroups until one for one till we run out of bwCap
+	for (i = 0; i < vlGroups; i++) {
+		if (bwGroup == bwCap) break;
+		arbp->u.bwGroup[bwGroup].VLMask = vlGrouped[i];
+		arbp->u.bwGroup[bwGroup].Priority = STL_VL_PRIORITY_MEDIUM;
+		arbp->u.bwGroup[bwGroup].BwPercentage = vlGroupedBw[i];
+		bwGroup++;
+	}
+	// If we exceeded bwCap, combine all the remaining groups into the last bwGroup
+	for (; i < vlGroups; i++) {
+		arbp->u.bwGroup[bwGroup - 1].VLMask |= vlGrouped[i];
+		arbp->u.bwGroup[bwGroup - 1].BwPercentage += vlGroupedBw[i];
+	}
+
+	bitset_free(&vlsInUse);
+	return VSTATUS_OK;
+}
 
 Status_t
 sm_select_vlvf_map(Topology_t *topop, Node_t *nodep, Port_t *portp, VlVfMap_t * vlvfmap)
@@ -3433,7 +4607,7 @@ sm_select_vlvf_map(Topology_t *topop, Node_t *nodep, Port_t *portp, VlVfMap_t * 
 
 	// IMPLEMENTATION NOTES - 12/5/2013 - ASB
 	// This code is potentially called per port, and should therefore be optimized.
-	//   [and not re-evaluated for every port if it yeilds the same result]
+	//   [and not re-evaluated for every port if it yields the same result]
 	// There are several optimization opportunities:
 	//
 	// UNIFORM SL-VL MAPPING (Implemented):
@@ -3541,6 +4715,12 @@ sm_fill_stl_vlarb_table(Topology_t *topop, Node_t *nodep, Port_t *portp, PortDat
 		numVls = nodep->vlCap;
 	}
 
+	if (!arbp) {
+		IB_LOG_ERROR_FMT(__func__, "VL Arb is NULL for node " FMT_U64,
+							nodep->nodeInfo.NodeGUID);
+		return VSTATUS_BAD;
+	}
+
 	qos = sm_get_qos(numVls);
 
 	memset(arbp, 0, sizeof(*arbp));
@@ -3582,6 +4762,10 @@ sm_fill_stl_vlarb_table(Topology_t *topop, Node_t *nodep, Port_t *portp, PortDat
 	if (nodep->vlArb && portp) {
 		// port always passed for STL1 vlarb mode
 		status = _fill_vlarb_table(topop, nodep, portp, qos, arbp);
+	} else if (nodep->bwMeter) {
+		status = _fill_bw_vlarb_table(qos,
+					portp ? portp->portData->portInfo.VL.BwGroupCap : nodep->arbCap,
+					arbp, &vlbwmap);
 	}
 
 	if (IB_LOG_IS_INTERESTED(VS_LOG_DEBUG1) && status == VSTATUS_OK &&
@@ -3714,6 +4898,69 @@ sm_select_scvlr_map(Topology_t *topop, uint8_t vlCap, STL_SCVLMAP *outScvlMap)
 	return VSTATUS_OK;
 }
 
+/*
+ *  copy the old cong exch data to new topology
+ */
+void
+sm_cong_exch_copy(void)
+{
+	Topology_t		*newtopop;
+	Node_t			*oldswp, *newswp;
+	Port_t			*portp, *swportP0;
+
+	newtopop = (Topology_t *)&sm_newTopology;
+
+	for_all_switch_nodes(newtopop, newswp) {
+		if (sm_valid_port((swportP0 = sm_get_port(newswp,0)))) {
+			if ((oldswp = lidmap[swportP0->portData->lid].oldNodep)) {
+				for_all_physical_ports(newswp, portp) {
+					if (sm_valid_port(portp) && portp->state > IB_PORT_DOWN) {
+						Port_t *oldportp = sm_get_port(oldswp, portp->index);
+						if (sm_valid_port(oldportp)) { /* Port did exist before */
+							/* copy cong exch data over into new topology */
+							memcpy(&portp->portData->swPortCongExchange,
+									&oldportp->portData->swPortCongExchange,
+									sizeof(portp->portData->swPortCongExchange));
+						}
+					}
+				}
+			}
+		}
+	}
+}
+
+/*
+ *  copy the old telem exch data to new topology
+ */
+void
+sm_telem_exch_copy(void)
+{
+	Topology_t		*newtopop;
+	Node_t			*oldswp, *newswp;
+	Port_t			*portp, *swportP0;
+
+	newtopop = (Topology_t *)&sm_newTopology;
+
+	for_all_switch_nodes(newtopop, newswp) {
+		if (sm_valid_port((swportP0 = sm_get_port(newswp,0)))) {
+			if ((oldswp = lidmap[swportP0->portData->lid].oldNodep)) {
+				memcpy(&newswp->swTelemExgConfig,
+					&oldswp->swTelemExgConfig,
+					sizeof(newswp->swTelemExgConfig));
+				for_all_physical_ports(newswp, portp) {
+					if (sm_valid_port(portp) && portp->state > IB_PORT_DOWN) {
+						Port_t *oldportp = sm_get_port(oldswp, portp->index);
+						if (sm_valid_port(oldportp)) { /* Port did exist before */
+							memcpy(&portp->portData->swTelemExgTxPort,
+									&oldportp->portData->swTelemExgTxPort,
+									sizeof(portp->portData->swTelemExgTxPort));
+						}
+					}
+				}
+			}
+		}
+	}
+}
 
 void
 sm_printf_vf_debug(VirtualFabrics_t *vfs)
@@ -3723,11 +4970,11 @@ sm_printf_vf_debug(VirtualFabrics_t *vfs)
 		if (vfs->v_fabric_all[vf].standby) continue;
 		uint32_t qos_idx = vfs->v_fabric_all[vf].qos_index;
 		IB_LOG_INFINI_INFO_FMT_VF(vfs->v_fabric_all[vf].name, "",
-			"Base SL:%d Resp SL:%d Requires Resp SL:%d Multicast SL:%d QOS:%d HP:%d PKey:0x%04x",
+			"Base SL:%d Resp SL:%d Requires Resp SL:%d Multicast SL:%d MHP:%d QOS:%d HP:%d PKey:0x%04x",
 			vfs->qos_all[qos_idx].base_sl, vfs->qos_all[qos_idx].resp_sl,
 			vfs->qos_all[qos_idx].requires_resp_sl, vfs->qos_all[qos_idx].mcast_sl,
-			vfs->qos_all[qos_idx].qos_enable, vfs->qos_all[qos_idx].priority,
-			vfs->v_fabric_all[vf].pkey);
+			vfs->qos_all[qos_idx].mcast_high_priority, vfs->qos_all[qos_idx].qos_enable,
+			vfs->qos_all[qos_idx].priority, vfs->v_fabric_all[vf].pkey);
 	}
 
 	if (sm_config.sm_debug_vf)
@@ -3839,9 +5086,9 @@ _qos_switch_worker(ParallelSweepContext_t *psc, ParallelWorkItem_t *pwi)
 				topology_changed = 1;   /* indicates a fabric change has been detected */
 				IB_LOG_ERROR_FMT(__func__,
 								"Failed to init VL Arb on node %s nodeGuid "
-								FMT_U64 " node index %d port index %d; Setting Port Down",
+								FMT_U64 " node index %d port index %d"FMT_PN"; Setting Port Down",
 								sm_nodeDescString(nodep), nodep->nodeInfo.NodeGUID,
-								nodep->index, portp->index);
+								nodep->index, portp->index, sm_GetLogPortName(portp));
 
 				status = sm_popo_port_error(&sm_popo, sm_topop, portp, status);
 				if (status == VSTATUS_TIMEOUT_LIMIT) {
@@ -3849,8 +5096,25 @@ _qos_switch_worker(ParallelSweepContext_t *psc, ParallelWorkItem_t *pwi)
 				}
 			}
 		}
+	} else if (nodep->bwMeter) {
+		if ((status = _initialize_Switch_BwArbitration(psc, mpp->fd,
+										sm_topop, nodep)) != VSTATUS_OK) {
+			if (topology_main_exit == 1) {
+#ifdef __VXWORKS__
+				ESM_LOG_ESMINFO(add_quotes(__func__)": SM has been stopped", 0);
+#endif
+				psc_stop(psc);
+				goto bail;
+			}
+
+			// sm_popo_port_error() would have already been called
+			// by _initialize_BwArbitration(). Don't call it again.
+			if (status == VSTATUS_TIMEOUT_LIMIT) {
+				goto bail;
+			}
+		}
 	} else {
-		// Physically unpossible, but let's handle it anyway.
+		// Physically impossible, but let's handle it anyway.
 		sm_mark_switch_down(sm_topop, nodep);
 		topology_changed = 1;
 		IB_LOG_ERROR_FMT(__func__, "Switch %s nodeGuid " FMT_U64
@@ -3876,8 +5140,9 @@ _qos_switch_worker(ParallelSweepContext_t *psc, ParallelWorkItem_t *pwi)
 		status = _update_hoq(nodep, curPort, &updHoq);
 		if (status != VSTATUS_OK) {
 			IB_LOG_ERROR_FMT(__func__,
-							"Failed to compute HOQ values for node %s nodeGuid "FMT_U64" port %d status = %d",
-							sm_nodeDescString(nodep), nodep->nodeInfo.NodeGUID, curPort->index, status);
+							"Failed to compute HOQ values for node %s nodeGuid "FMT_U64" port %d"FMT_PN" status = %d",
+							 sm_nodeDescString(nodep), nodep->nodeInfo.NodeGUID, curPort->index,
+							 sm_GetLogPortName(curPort), status);
 
 			goto bail;
 		}
@@ -3893,8 +5158,10 @@ _qos_switch_worker(ParallelSweepContext_t *psc, ParallelWorkItem_t *pwi)
 			uint32 amod = (1 << 24) | curPort->index;
 
 			Port_t * switchP0 = sm_get_port(nodep, 0);
-			STL_LID dlid = switchP0->portData->lid;
-			SmpAddr_t addr = SMP_ADDR_CREATE_LR(sm_lid, dlid);
+			SmpAddr_t addr;
+
+			smp_addr_set_stl_lr(sm_topop, sm_lid, switchP0->portData->lid, switchP0, &addr);
+
 			psc_unlock(psc);
 			status = SM_Set_PortInfo(mpp->fd, amod, &addr,
 							&curPort->portData->portInfo,
@@ -3905,16 +5172,18 @@ _qos_switch_worker(ParallelSweepContext_t *psc, ParallelWorkItem_t *pwi)
 
 			if (status != VSTATUS_OK) {
 				IB_LOG_ERROR_FMT(__func__,
-								"Failed to set PortInfo for node %s nodeGuid "FMT_U64", port %d: status = %d",
-								sm_nodeDescString(nodep), nodep->nodeInfo.NodeGUID, curPort->index, status);
+								"Failed to set PortInfo for node %s nodeGuid "FMT_U64", port %d"FMT_PN": status = %d",
+								sm_nodeDescString(nodep), nodep->nodeInfo.NodeGUID, curPort->index,
+								sm_GetLogPortName(curPort), status);
 				status = sm_popo_port_error(&sm_popo, sm_topop, switchP0, status);
 				goto bail;
 			}
 
 			if (!sm_eq_XmitQ(xmitQVals, curPort->portData->portInfo.XmitQ, curPort->portData->portInfo.s4.OperationalVL)) {
 				IB_LOG_ERROR_FMT(__func__,
-								"Mismatch between expected and actual XmitQ values on port.  Failed to set PortInfo for node %s nodeGuid "FMT_U64", port %d: status = %d.",
-								sm_nodeDescString(nodep), nodep->nodeInfo.NodeGUID, curPort->index, status);
+								"Mismatch between expected and actual XmitQ values on port.  Failed to set PortInfo for node %s nodeGuid "FMT_U64", port %d"FMT_PN": status = %d.",
+								sm_nodeDescString(nodep), nodep->nodeInfo.NodeGUID, curPort->index,
+								sm_GetLogPortName(curPort), status);
 				status = VSTATUS_BAD;
 				goto bail;
 			}
@@ -3974,8 +5243,9 @@ _qos_hfi_worker(ParallelSweepContext_t *psc, ParallelWorkItem_t *pwi)
 				sm_mark_link_down(sm_topop, portp);
 				topology_changed = 1;	/* indicates a fabric change has been detected */
 				IB_LOG_ERROR_FMT(__func__,
-					"Failed to init SL2SC/SC2SL Map (ignoring port) on node %s nodeGuid "FMT_U64" node index %d port index %d",
-					sm_nodeDescString(nodep), nodep->nodeInfo.NodeGUID, nodep->index, portp->index);
+					"Failed to init SL2SC/SC2SL Map (ignoring port) on node %s nodeGuid "FMT_U64" node index %d port index %d"FMT_PN,
+					sm_nodeDescString(nodep), nodep->nodeInfo.NodeGUID, nodep->index, portp->index,
+					sm_GetLogPortName(portp));
 
 				status = sm_popo_port_error(&sm_popo, sm_topop, portp, status);
 				if (status == VSTATUS_TIMEOUT_LIMIT) {
@@ -3999,8 +5269,9 @@ _qos_hfi_worker(ParallelSweepContext_t *psc, ParallelWorkItem_t *pwi)
 				sm_mark_link_down(sm_topop, portp);
 				topology_changed = 1;	/* indicates a fabric change has been detected */
 				IB_LOG_ERROR_FMT(__func__,
-					"Failed to init VL Arb (ignoring port) on node %s nodeGuid "FMT_U64" node index %d port index %d",
-					sm_nodeDescString(nodep), nodep->nodeInfo.NodeGUID, nodep->index, portp->index);
+					"Failed to init VL Arb (ignoring port) on node %s nodeGuid "FMT_U64" node index %d port index %d"FMT_PN,
+					sm_nodeDescString(nodep), nodep->nodeInfo.NodeGUID, nodep->index, portp->index,
+					sm_GetLogPortName(portp));
 
 				status = sm_popo_port_error(&sm_popo, sm_topop, portp, status);
 				if (status == VSTATUS_TIMEOUT_LIMIT) {

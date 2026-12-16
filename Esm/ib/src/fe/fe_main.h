@@ -1,6 +1,7 @@
 /* BEGIN_ICS_COPYRIGHT2 ****************************************
 
 Copyright (c) 2015-2017, Intel Corporation
+Copyright (c) 2021-2026, Cornelis Networks
 
 Redistribution and use in source and binary forms, with or without
 modification, are permitted provided that the following conditions are met:
@@ -10,7 +11,7 @@ modification, are permitted provided that the following conditions are met:
     * Redistributions in binary form must reproduce the above copyright
       notice, this list of conditions and the following disclaimer in the
       documentation and/or other materials provided with the distribution.
-    * Neither the name of Intel Corporation nor the names of its contributors
+    * Neither the name of Cornelis Networks nor the names of its contributors
       may be used to endorse or promote products derived from this software
       without specific prior written permission.
 
@@ -42,7 +43,7 @@ OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 *
 * NAME  DATE            REMARKS
 * ----  ---------       ----------------------------------------------
-* joc   01/17/2000      Initial file for checkin to source control
+* joc   01/17/2000      Initial file for check-in to source control
 * jrw   12/04/2001      Changes from code review 
 *
 ***********************************************************************/
@@ -165,12 +166,12 @@ typedef struct _FE_ConnList {
 
 #define FE_VALID_CACHE(c) (c && c->fe_in_buf_timestamp && c->fe_in_buff && c->fe_nodes_len)
 
-/* debug trace control for embeded FE */
+/* debug trace control for embedded FE */
 #define _FE_TRACE(l) (l == 0) ? VS_LOG_VERBOSE : VS_LOG_INFINI_INFO
 
 /*
- * FE debug flag for embeded 
- * re-routes all verbose messages to info level for embeded
+ * FE debug flag for embedded 
+ * re-routes all verbose messages to info level for embedded
  */
 void feDebugOn(void);
 void feDebugOff(void);

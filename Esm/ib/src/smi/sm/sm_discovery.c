@@ -1,6 +1,7 @@
 /* BEGIN_ICS_COPYRIGHT7 ****************************************
 
 Copyright (c) 2015-2020, Intel Corporation
+Copyright (c) 2021-2026, Cornelis Networks
 
 Redistribution and use in source and binary forms, with or without
 modification, are permitted provided that the following conditions are met:
@@ -10,7 +11,7 @@ modification, are permitted provided that the following conditions are met:
     * Redistributions in binary form must reproduce the above copyright
       notice, this list of conditions and the following disclaimer in the
       documentation and/or other materials provided with the distribution.
-    * Neither the name of Intel Corporation nor the names of its contributors
+    * Neither the name of Cornelis Networks nor the names of its contributors
       may be used to endorse or promote products derived from this software
       without specific prior written permission.
 
@@ -45,9 +46,17 @@ OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 #include "sm_parallelsweep.h"
 #include "sm_discovery.h"
 
-#define PORTINFO_UNAVAILABLE    0x01
-#define SWINFO_UNAVAILABLE      0x02
-#define NODEDESC_UNAVAILABLE    0x04
+#define PORTINFO_UNAVAILABLE    	0x01
+#define SWINFO_UNAVAILABLE      	0x02
+#define NODEDESC_UNAVAILABLE    	0x04
+#define PORTINFO_EXT_UNAVAILABLE    0x08
+#define VIRTUALIZATIONINFO_UNAVAILABLE 0x10
+#define VNODEINFO_UNAVAILABLE          0x20
+#define VPORTINFO_UNAVAILABLE          0x40
+#define VNODEDESC_UNAVAILABLE          0x80
+#define VPORTPARTITIONTABLE_UNAVAILABLE 0x100
+#define VPORTSTATE_UNAVAILABLE          0x200
+#define VPORTGUIDINFO_UNAVAILABLE       0x400
 
 extern int		sm_peer_quarantined;
 extern Pool_t	sm_pool;
@@ -65,6 +74,7 @@ typedef struct {
 	uint8_t path[64];       // Used for DR routing.
 	Node_t *upstream_nodep;  // Existing node to operate on.
 	Port_t *upstream_portp;  // Existing port to operate on.
+	uint8_t retries;
 } DiscoveryWorkItem_t;
 
 static void
@@ -174,20 +184,21 @@ _log_predef_field_violation(Topology_t* topop, uint32_t logQuarantineReasons,
 	if (logError) {
 		IB_LOG_ERROR_FMT(__func__, "Pre-Defined Topology: Line %"PRIu64
 			" Found %s (NodeGUID: "FMT_U64", NodeType: %s,%sPortNum: %d)"
-			" connected to %s (NodeGUID: "FMT_U64", NodeType: %s,%sPortNum: %d)"
+			" connected to %s (NodeGUID: "FMT_U64", NodeType: %s,%sPortNum: %d"FMT_PN")"
 			", but expected:%s%s"/* */"%s%s"/* */"%s%s",
 			(validationPort)?( validationPort->enodep->lineno):0,
 			nodeDesc->NodeString, nodeInfo->NodeGUID, StlNodeTypeToText(nodeInfo->NodeType),
 			nodeInfo->PortGUID ? foundPortGuidPrint : " ", nodeInfo->u1.s.LocalPortNum,
 			sm_nodeDescString(upstreamNodep), upstreamNodep->nodeInfo.NodeGUID, StlNodeTypeToText(upstreamNodep->nodeInfo.NodeType),
 			upstreamPortp->portData->guid ? basePortGuidPrint : " ", upstreamPortp->index,
+			sm_GetLogPortName(upstreamPortp),
 			expectedNodeDescPrint, nodeDescViolation && (nodeGuidViolation || portGuidViolation) ? "," : "",
 			expectedNodeGuidPrint, nodeGuidViolation && portGuidViolation ? "," : "",
 			expectedPortGuidPrint, undefinedLinkPrint);
 	} else {
 		IB_LOG_WARN_FMT(__func__, "Pre-Defined Topology: Line %"PRIu64
 			" Found %s (NodeGUID: "FMT_U64", NodeType: %s,%sPortNum: %d)"
-			" connected to %s (NodeGUID: "FMT_U64", NodeType: %s,%sPortNum: %d)"
+			" connected to %s (NodeGUID: "FMT_U64", NodeType: %s,%sPortNum: %d"FMT_PN")"
 			", but expected:%s%s"/* */"%s%s"/* */"%s%s",
 			(validationPort)?( validationPort->enodep->lineno):0, nodeDesc->NodeString,
 			nodeInfo->NodeGUID, StlNodeTypeToText(nodeInfo->NodeType),
@@ -195,6 +206,7 @@ _log_predef_field_violation(Topology_t* topop, uint32_t logQuarantineReasons,
 			sm_nodeDescString(upstreamNodep), upstreamNodep->nodeInfo.NodeGUID,
 			StlNodeTypeToText(upstreamNodep->nodeInfo.NodeType),
 			upstreamPortp->portData->guid ? basePortGuidPrint : " ", upstreamPortp->index,
+			sm_GetLogPortName(upstreamPortp),
 			expectedNodeDescPrint, nodeDescViolation && (nodeGuidViolation || portGuidViolation) ? "," : "",
 			expectedNodeGuidPrint, nodeGuidViolation && portGuidViolation ? "," : "",
 			expectedPortGuidPrint, undefinedLinkPrint);
@@ -397,10 +409,11 @@ _validate_predef_fields(Topology_t* topop, FabricData_t* pdtop, Node_t * upstrea
 		if(pdtCfg->logMessageThreshold == 0 ||
 			topop->preDefLogCounts.totalLogCount < pdtCfg->logMessageThreshold) {
 			IB_LOG_WARN_FMT(__func__, "Validation link not found using (NodeGUID: "
-				FMT_U64", PortNum: %d). Looking up link by (NodeDesc: %s,"
-				" PortNum: %d). False matches may occur if node descriptions are"
+				FMT_U64", PortNum: %d"FMT_PN"). Looking up link by (NodeDesc: %s,"
+				" PortNum: %d"FMT_PN"). False matches may occur if node descriptions are"
 				" not unique.", upstreamNodep->nodeInfo.NodeGUID, upstreamPortp->index,
-				sm_nodeDescString(upstreamNodep), upstreamPortp->index);
+				sm_GetLogPortName(upstreamPortp), sm_nodeDescString(upstreamNodep), upstreamPortp->index,
+				sm_GetLogPortName(upstreamPortp));
 			topop->preDefLogCounts.totalLogCount++;
 			forcePrint = (topop->preDefLogCounts.totalLogCount >= pdtCfg->logMessageThreshold);
 		}
@@ -413,8 +426,8 @@ _validate_predef_fields(Topology_t* topop, FabricData_t* pdtop, Node_t * upstrea
 			topop->preDefLogCounts.totalLogCount < pdtCfg->logMessageThreshold)) {
 			IB_LOG_WARN_FMT(__func__, "Multiple expected links matched by node"
 				" desc and port number. NodeGUID: "FMT_U64", NodeDesc: %s,"
-				" PortNum: %d", upstreamNodep->nodeInfo.NodeGUID, sm_nodeDescString(upstreamNodep),
-				upstreamPortp->index);
+				" PortNum: %d"FMT_PN, upstreamNodep->nodeInfo.NodeGUID, sm_nodeDescString(upstreamNodep),
+				upstreamPortp->index, sm_GetLogPortName(upstreamPortp));
 			if (!forcePrint)
 				topop->preDefLogCounts.totalLogCount++;
 		}
@@ -559,7 +572,7 @@ _get_sminfo(Topology_t * topop, Node_t * nodep, Port_t * portp)
 
 static Status_t
 _get_portinfo_loop(SmMaiHandle_t *fd, Topology_t * topop, Node_t * nodep,
-	bitset_t * needPortInfo, STL_PORT_INFO * newPortInfos,
+	bitset_t * needPortInfo, STL_PORT_INFO * newPortInfos,  STL_PORT_INFO_EXTENSION * newPortInfoExts,
 	ParallelSweepContext_t *psc)
 {
 	Status_t status;
@@ -573,6 +586,25 @@ _get_portinfo_loop(SmMaiHandle_t *fd, Topology_t * topop, Node_t * nodep,
 			&addr, newPortInfos + i);
 		psc_lock(psc);
 		if (status == VSTATUS_OK) {
+			Port_t * portp = sm_find_node_port(topop, nodep, i);
+
+			STL_PORT_INFO * portInfo = (newPortInfos + i);
+
+			if (sm_is_portinfoext_needed(i, portInfo, &nodep->switchInfo, SM_PIE_CHECK_ALL)) {
+				psc_unlock(psc);
+				status = SM_Get_PortInfoExtension(fd, 1<<24 | STL_SM_CONF_START_ATTR_MOD | (uint32_t)i,
+					&addr, newPortInfoExts + i);
+				psc_lock(psc);
+				if (status != VSTATUS_OK) {
+					if ((status = sm_popo_port_error(&sm_popo, sm_topop, portp,
+						status)) == VSTATUS_TIMEOUT_LIMIT) {
+						return status;
+					}
+				}
+
+				STL_PORT_INFO_EXTENSION *PortInfoExtension = (newPortInfoExts + i);
+			}
+
 			bitset_clear(needPortInfo, i);
 		} else {
 			Port_t * portp = sm_find_node_port(topop, nodep, i);
@@ -599,9 +631,9 @@ _get_portinfo_loop(SmMaiHandle_t *fd, Topology_t * topop, Node_t * nodep,
  */
 static Status_t
 _get_portinfo_aggr(SmMaiHandle_t *fd, Topology_t *topop, Node_t *nodep,
-	bitset_t *ports, STL_PORT_INFO *res, ParallelSweepContext_t *psc)
+	bitset_t *ports, STL_PORT_INFO *res, STL_PORT_INFO_EXTENSION *resExt, ParallelSweepContext_t *psc)
 {
-	const size_t blockSize = sizeof(STL_AGGREGATE) + 8*((sizeof(STL_PORT_INFO) + 7)/8);
+	const size_t blockSize = sizeof(STL_AGGREGATE) + 8*((sizeof(STL_PORT_INFO) + 7)/8) + 8*((sizeof(STL_PORT_INFO_EXTENSION) + 7)/8);
 	const size_t portsPerAggr = (STL_MAX_PAYLOAD_SMP_DR / blockSize);
 	uint8_t buffer[STL_MAX_PAYLOAD_SMP_DR];
 	STL_AGGREGATE *aggrHdr = (STL_AGGREGATE*)buffer;
@@ -619,7 +651,7 @@ _get_portinfo_aggr(SmMaiHandle_t *fd, Topology_t *topop, Node_t *nodep,
 	port = bitset_find_first_one(&local_ports);
 
 	while (port != -1) {
-
+		// Get the PortInfo
 		aggrHdr->AttributeID = STL_MCLASS_ATTRIB_ID_PORT_INFO;
 		aggrHdr->Result.s.Error = 0;
 		aggrHdr->Result.s.Reserved = 0;
@@ -629,6 +661,20 @@ _get_portinfo_aggr(SmMaiHandle_t *fd, Topology_t *topop, Node_t *nodep,
 		*((STL_PORT_INFO*)aggrHdr->Data) = (STL_PORT_INFO){0};
 
 		aggrHdr = STL_AGGREGATE_NEXT(aggrHdr);
+
+		// Get the PortInfoExtension for all ports except switch port zero.
+		if (resExt && port > 0) {
+			aggrHdr->AttributeID = STL_MCLASS_ATTRIB_ID_PORT_INFO_EXTENSION;
+			aggrHdr->Result.s.Error = 0;
+			aggrHdr->Result.s.Reserved = 0;
+			aggrHdr->Result.s.RequestLength = (sizeof(STL_PORT_INFO_EXTENSION) + 7)/8;
+
+			aggrHdr->AttributeModifier = (1<<24) | STL_SM_CONF_START_ATTR_MOD | (uint32_t)port;
+			*((STL_PORT_INFO_EXTENSION*)aggrHdr->Data) = (STL_PORT_INFO_EXTENSION){0};
+
+			aggrHdr = STL_AGGREGATE_NEXT(aggrHdr);
+		}
+
 		++i;
 
 		if (port == bitset_find_last_one(&local_ports) || i == portsPerAggr) {
@@ -656,12 +702,37 @@ _get_portinfo_aggr(SmMaiHandle_t *fd, Topology_t *topop, Node_t *nodep,
 						// Let caller know of failed ports.
 						// Stop processing, rest of the Aggregate is bunk.
 						bitset_set(ports, cport);
+						IB_LOG_ERROR_FMT(__func__,
+							"Error on Get(PortInfo) aggregate DR from NodeGUID "FMT_U64" [%s] port %d",
+							nodep->nodeInfo.NodeGUID, sm_nodeDescString(nodep), cport);
+						break;
+					} else if (cport > MAX_STL_PORTS || cport == -1) {
+						// No more segments to process.
 						break;
 					}
 
 					BSWAP_STL_PORT_INFO(pPortInfo);
 					res[cport] = *pPortInfo;
-				}
+
+					// Processing this PortInfoExtension
+					if (resExt && cport > 0) {
+						aggrHdr = STL_AGGREGATE_NEXT(aggrHdr);
+
+						STL_PORT_INFO_EXTENSION *pPortInfoExt = (STL_PORT_INFO_EXTENSION*)aggrHdr->Data;
+						if (aggrHdr->Result.s.Error) {
+							IB_LOG_ERROR_FMT(__func__,
+								"Error on Get(PortInfoExtension) aggregate DR from NodeGUID "FMT_U64" [%s] port %d",
+								nodep->nodeInfo.NodeGUID, sm_nodeDescString(nodep), cport);
+							// Let caller know of failed ports.
+							// Stop processing, rest of the Aggregate is bunk.
+							bitset_set(ports, cport);
+							break;
+						}
+
+						BSWAP_STL_PORT_INFO_EXTENSION(pPortInfoExt);
+						resExt[cport] = *pPortInfoExt;
+					}
+				} // end for loop
 			} else {
 				IB_LOG_ERROR_FMT(__func__,
 					"Error on Get(Aggregate) DR from NodeGUID "FMT_U64" [%s]; status=%u",
@@ -673,7 +744,7 @@ _get_portinfo_aggr(SmMaiHandle_t *fd, Topology_t *topop, Node_t *nodep,
 			}
 
 			i = 0;
-		}
+		} // end if bitset_find_last_one || portsPerAggr check
 
 		// Reset the port we're processing if we had an error.
 		if (aggrHdr->Result.s.Error)
@@ -684,7 +755,7 @@ _get_portinfo_aggr(SmMaiHandle_t *fd, Topology_t *topop, Node_t *nodep,
 		if (i == 0)
 			aggrHdr = (STL_AGGREGATE*)buffer;
 
-	}
+	}	// end while loop
 
 exit:
 	bitset_free(&local_ports);
@@ -742,16 +813,16 @@ _get_trusted_node_type(Port_t *upstreamPort, const STL_NODE_INFO *downstreamNode
 
 // _get_discovery_node_attributes()
 //  Retrieves attributes from a new node that are useful during discovery.
-//  Currently retreives nodeDesc, PortInfo, and SwitchInfo (in that order). When
+//  Currently retrieves nodeDesc, PortInfo, and SwitchInfo (in that order). When
 //  available, utilizes aggregate MADs.
 //
 //   Parameters:
 //    fd - MAI file descriptor to use. Defaults to fd_topology.
 //    path - DR path to the node
-//    portNumber - port index of the node we will be interogating
+//    portNumber - port index of the node we will be interrogating
 //    nodeDesc - Pointer to where nodeDesc we retrieve should be placed
-//    PortInfo - Pointer to where PortInfo we retreive should be placed
-//    switchInfo - OPTIONAL pointer to where swInfo we retreive should be
+//    PortInfo - Pointer to where PortInfo we retrieve should be placed
+//    switchInfo - OPTIONAL pointer to where swInfo we retrieve should be
 //    placed (set to NULL if this is not a switch)
 //    err - Pointer to buffer where we will place a string indicating error
 //    should we have one
@@ -762,12 +833,13 @@ _get_trusted_node_type(Port_t *upstreamPort, const STL_NODE_INFO *downstreamNode
 //
 static Status_t
 _get_discovery_node_attributes(SmMaiHandle_t *fd, uint8_t *path, uint8_t portNumber,
-	STL_NODE_DESCRIPTION *nodeDesc, STL_PORT_INFO *PortInfo,
-	STL_SWITCH_INFO *switchInfo, char *err, uint8_t *discnodestatus)
+	STL_NODE_DESCRIPTION *nodeDesc, STL_PORT_INFO *portInfo, STL_PORT_INFO_EXTENSION *portInfoExtension,
+	STL_SWITCH_INFO *switchInfo, char *err, uint16_t *discnodestatus)
 {
 	Status_t status = VSTATUS_OK;
-	uint8_t buffer[3 * sizeof(STL_AGGREGATE) + 8*((sizeof(STL_NODE_DESCRIPTION) + 7)/8) + 8*((sizeof(STL_PORT_INFO) + 7)/8)
-					+ 8*((sizeof(STL_SWITCH_INFO) + 7)/8)] = {0};
+
+	uint8_t buffer[4 * sizeof(STL_AGGREGATE) + 8*((sizeof(STL_NODE_DESCRIPTION) + 7)/8) + 8*((sizeof(STL_PORT_INFO) + 7)/8)
+					+ 8*((sizeof(STL_PORT_INFO_EXTENSION) + 7)/8) + 8*((sizeof(STL_SWITCH_INFO) + 7)/8)] = {0};
 	STL_AGGREGATE *aggrHdr = (STL_AGGREGATE*)buffer;
 	STL_AGGREGATE *lastSeg = NULL;
 	SmpAddr_t addr = SMP_ADDR_CREATE_DR(path);
@@ -793,6 +865,18 @@ _get_discovery_node_attributes(SmMaiHandle_t *fd, uint8_t *path, uint8_t portNum
 
 		aggrHdr = STL_AGGREGATE_NEXT(aggrHdr);
 
+
+		// If needed, then get the PortInfoExtension.
+		if (portInfoExtension && portNumber > 0) {
+			aggrHdr->AttributeID = STL_MCLASS_ATTRIB_ID_PORT_INFO_EXTENSION;
+			aggrHdr->Result.s.Error = 0;
+			aggrHdr->Result.s.Reserved = 0;
+			aggrHdr->Result.s.RequestLength = (sizeof(STL_PORT_INFO_EXTENSION) + 7)/8;
+			aggrHdr->AttributeModifier = (1<<24) | STL_SM_CONF_START_ATTR_MOD | (uint32_t)portNumber;
+
+			aggrHdr = STL_AGGREGATE_NEXT(aggrHdr);
+		}
+
 		// If switch, get SwitchInfo too
 		if (switchInfo) {
 			aggrHdr->AttributeID = STL_MCLASS_ATTRIB_ID_SWITCH_INFO;
@@ -810,6 +894,7 @@ _get_discovery_node_attributes(SmMaiHandle_t *fd, uint8_t *path, uint8_t portNum
 		aggrHdr = (STL_AGGREGATE*)buffer;
 	}
 
+fallback:
 	if (!sm_config.use_aggregates || status != VSTATUS_OK) {
 		if (sm_config.use_aggregates)
 			err += sprintf(err, "Get(Aggregate) failed with status = %d, attempting fallback Gets()...", status);
@@ -820,7 +905,7 @@ _get_discovery_node_attributes(SmMaiHandle_t *fd, uint8_t *path, uint8_t portNum
 			return status;
 		}
 
-		if ((status = SM_Get_PortInfo(fd, (1<<24) | STL_SM_CONF_START_ATTR_MOD | (uint32_t)portNumber, &addr, PortInfo)) != VSTATUS_OK) {
+		if ((status = SM_Get_PortInfo(fd, (1<<24) | STL_SM_CONF_START_ATTR_MOD | (uint32_t)portNumber, &addr, portInfo)) != VSTATUS_OK) {
 			sprintf(err, "Get(PortInfo) failed with status = %d", status);
 			*discnodestatus |= PORTINFO_UNAVAILABLE;
 			return status;
@@ -830,46 +915,967 @@ _get_discovery_node_attributes(SmMaiHandle_t *fd, uint8_t *path, uint8_t portNum
 			sprintf(err, "Get(SwitchInfo) failed with status = %d", status);
 			*discnodestatus |= SWINFO_UNAVAILABLE;
 			return status;
+		}
 
+		// SwitchInfo must be fetched before this check so IsTelemetryExchangeSupported is valid.
+		if (portInfoExtension && sm_is_portinfoext_needed(portNumber, portInfo, switchInfo, SM_PIE_CHECK_ALL)) {
+			if ((status = SM_Get_PortInfoExtension(fd, (1<<24) | STL_SM_CONF_START_ATTR_MOD | (uint32_t)portNumber,
+				&addr, portInfoExtension)) != VSTATUS_OK) {
+				sprintf(err, "Get(PortInfoExtension) failed with status = %d", status);
+				*discnodestatus |= PORTINFO_EXT_UNAVAILABLE;
+				return status;
+			}
 		}
 
 	} else {
-		// Aggregate itself was okay, but encapsulated NodeDesc or PortInfo was bad.
-		if (status != VSTATUS_OK) {
-			switch (lastSeg->AttributeID) {
-				case STL_MCLASS_ATTRIB_ID_NODE_DESCRIPTION:
-					sprintf(err, "Get(NodeDesc) failed with status = %d", status);
-					*discnodestatus |= NODEDESC_UNAVAILABLE;
-					return status;
+		// Aggregate itself was okay, get encapsulated NodeDesc, PortInfo, and PortInfoExtension.
+		if (status == VSTATUS_OK && lastSeg) {
+			int i;
+			for (i = 0, aggrHdr = (STL_AGGREGATE*)buffer; aggrHdr < lastSeg; aggrHdr = STL_AGGREGATE_NEXT(aggrHdr), ++i) {
+				if (aggrHdr->Result.s.Error) {
+					status = VSTATUS_BAD;
+					goto fallback;
+				}
 
-				case STL_MCLASS_ATTRIB_ID_PORT_INFO:
-					sprintf(err, "Get(PortInfo) failed with status = %d", status);
-					*discnodestatus |= PORTINFO_UNAVAILABLE;
-					return status;
+				switch (aggrHdr->AttributeID) {
+					case STL_MCLASS_ATTRIB_ID_NODE_DESCRIPTION:
+						*nodeDesc = *((STL_NODE_DESCRIPTION*)aggrHdr->Data);
+						BSWAP_STL_NODE_DESCRIPTION(nodeDesc);
+						break;
 
-				case STL_MCLASS_ATTRIB_ID_SWITCH_INFO:
-					sprintf(err, "Get(SwitchInfo) failed with status = %d", status);
-					*discnodestatus |= SWINFO_UNAVAILABLE;
-					return status;
-				default:
-					break;
-			}
-		} else {
-			*PortInfo = *((STL_PORT_INFO*)STL_AGGREGATE_NEXT(aggrHdr)->Data);
-			BSWAP_STL_PORT_INFO(PortInfo);
+					case STL_MCLASS_ATTRIB_ID_PORT_INFO:
+						*portInfo = *((STL_PORT_INFO*)aggrHdr->Data);
+						BSWAP_STL_PORT_INFO(portInfo);
+						break;
 
-			if (switchInfo) {
-				*switchInfo = *((STL_SWITCH_INFO*)STL_AGGREGATE_NEXT(STL_AGGREGATE_NEXT(aggrHdr))->Data);
-				BSWAP_STL_SWITCH_INFO(switchInfo);
-			}
+					case STL_MCLASS_ATTRIB_ID_PORT_INFO_EXTENSION:
+						if (portInfoExtension) {
+							*portInfoExtension = *((STL_PORT_INFO_EXTENSION*)aggrHdr->Data);
+							BSWAP_STL_PORT_INFO_EXTENSION(portInfoExtension);
+						}
+						break;
+
+					case STL_MCLASS_ATTRIB_ID_SWITCH_INFO:
+						*switchInfo = *((STL_SWITCH_INFO*)aggrHdr->Data);
+						BSWAP_STL_SWITCH_INFO(switchInfo);
+						break;
+
+					default:
+						break;
+				}
+			} // end for loop
 		}
-
-		*nodeDesc = *((STL_NODE_DESCRIPTION*)(aggrHdr)->Data);
-		BSWAP_STL_NODE_DESCRIPTION(nodeDesc);
 	}
 
 	// Success
 	return VSTATUS_OK;
+}
+
+/*
+ * Consecutive per-VPort MAD errors (replies carrying a bad MAD status, as
+ * opposed to timeouts) tolerated on one physical port before the remaining
+ * VPorts are not probed.  A timeout stops discovery on that port immediately:
+ * the MAD layer has already exhausted its retries, and every further VPort
+ * would cost another full retry cycle against the same unresponsive node.
+ */
+#define SM_VPORT_DISCOVERY_MAX_CONSEC_ERRORS 3
+
+static boolean
+_vport_status_is_timeout(Status_t status)
+{
+	return status == VSTATUS_TIMEOUT || status == VSTATUS_TIMEOUT_LIMIT;
+}
+
+/* Name of the first attribute flagged unavailable in vpstatus, for logging. */
+static const char *
+_vport_unavailable_text(uint16_t vpstatus)
+{
+	if (vpstatus & VNODEINFO_UNAVAILABLE)
+		return "VNodeInfo";
+	if (vpstatus & VPORTINFO_UNAVAILABLE)
+		return "VPortInfo";
+	if (vpstatus & VNODEDESC_UNAVAILABLE)
+		return "VNodeDescription";
+	if (vpstatus & VPORTPARTITIONTABLE_UNAVAILABLE)
+		return "VPortPartitionTable";
+	if (vpstatus & VPORTGUIDINFO_UNAVAILABLE)
+		return "VPortGUIDInfo";
+	return "unknown";
+}
+
+/*
+ * Why was a VPort not (fully) discovered?  The messages below explain it, one
+ * line per cause.  They are enabled when the opafm.xml SmPerfDebug parameter is
+ * 2 or greater (see sm_vport_debug_enabled() in sm_l.h; the SM diagnostic
+ * command that toggles smDebugPerf only sets it to 0 or 1, so it does not
+ * switch them on) and use the INFINI_INFO severity, so they appear with the
+ * default SM_LogMask.
+ * Every message starts with "VPort discovery:" and names the node, port GUID
+ * and physical port, which makes them easy to grep for.
+ */
+#define VPORT_DISC_PORT_FMT "%s guid "FMT_U64" port %u"FMT_PN": "
+#define VPORT_DISC_PORT_ARGS(NP, PP) \
+	sm_nodeDescString(NP), (NP)->nodeInfo.NodeGUID, (PP)->index, \
+	sm_GetLogPortName(PP)
+#define VPORT_DISC_DBG(fmt...) \
+	do { \
+		if (sm_vport_debug_enabled()) \
+			IB_LOG_INFINI_INFO_FMT(__func__, "VPort discovery: " fmt); \
+	} while (0)
+
+/* Comma separated names of every attribute flagged unavailable in vpstatus. */
+static const char *
+_vport_unavailable_list(uint16_t vpstatus, char *buf, size_t len)
+{
+	static const struct {
+		uint16_t bit;
+		const char *name;
+	} attrs[] = {
+		{ VNODEINFO_UNAVAILABLE, "VNodeInfo" },
+		{ VPORTINFO_UNAVAILABLE, "VPortInfo" },
+		{ VNODEDESC_UNAVAILABLE, "VNodeDescription" },
+		{ VPORTPARTITIONTABLE_UNAVAILABLE, "VPortPartitionTable" },
+		{ VPORTGUIDINFO_UNAVAILABLE, "VPortGUIDInfo" },
+	};
+	size_t i;
+	size_t n = 0;
+
+	buf[0] = '\0';
+	for (i = 0; i < sizeof(attrs) / sizeof(attrs[0]) && n < len; ++i) {
+		if (vpstatus & attrs[i].bit) {
+			int w = snprintf(buf + n, len - n, "%s%s", n ? "," : "",
+				attrs[i].name);
+
+			if (w < 0)
+				break;
+			n += (size_t)w;
+		}
+	}
+	if (!buf[0])
+		snprintf(buf, len, "none");
+	return buf;
+}
+
+/*
+ * Retrieve the per-VPort attributes required for discovery.  These individual
+ * Gets intentionally bypass aggregate MADs: Annex A18.4 VPort counts are low,
+ * and the normal discovery aggregate has no VPort-index fanout.
+ *
+ * Returns VSTATUS_OK unless a Get failed; otherwise the status of the first
+ * failing Get (the timeout status if any Get timed out).  An undeclared VPort
+ * slot (NodeGUID or PortGUID of zero) is not a failure: it returns VSTATUS_OK
+ * with vport->guidValid clear.  A VPort whose mandatory VNodeInfo/VPortInfo
+ * Gets succeeded stays usable (guidValid set) when only an optional attribute
+ * failed; the per-attribute valid flags (pkeyValid, guidInfoValid) are left
+ * clear so consumers fail closed.  After a timeout no further Gets are issued
+ * for this VPort.
+ */
+static Status_t
+_get_discovery_vport_attributes(SmMaiHandle_t *fd, uint8_t *path,
+	uint16_t vportIndex, VPort_t *vport, uint16_t *vpstatus,
+	ParallelSweepContext_t *psc)
+{
+	Status_t status;
+	Status_t firstFail = VSTATUS_OK;
+	uint32_t amod = ((uint32_t)vportIndex << 16);
+	SmpAddr_t addr = SMP_ADDR_CREATE_DR(path);
+
+	psc_unlock(psc);
+	status = SM_Get_VNodeInfo(fd, amod, &addr, &vport->vnodeInfo);
+	psc_lock(psc);
+	if (status != VSTATUS_OK) {
+		*vpstatus |= VNODEINFO_UNAVAILABLE;
+		vport->guidValid = 0;
+		return status;
+	}
+
+	vport->nodeGUID = vport->vnodeInfo.NodeGUID;
+	vport->guidValid = (vport->nodeGUID != 0 &&
+		vport->vnodeInfo.PortGUID != 0) ? 1 : 0;
+	if (!vport->guidValid) {
+		/* Undeclared slot, not a transport failure. */
+		*vpstatus |= VNODEINFO_UNAVAILABLE;
+		return VSTATUS_OK;
+	}
+
+	psc_unlock(psc);
+	status = SM_Get_VPortInfo(fd, amod, &addr, &vport->vportInfo);
+	psc_lock(psc);
+	if (status != VSTATUS_OK) {
+		*vpstatus |= VPORTINFO_UNAVAILABLE;
+		vport->guidValid = 0;
+		return status;
+	}
+
+	vport->lidRequired = vport->vportInfo.u1.s.LIDRequired;
+	vport->lidByVPortIndex = vport->vportInfo.LIDByVPortIndex;
+	vport->lidByVPortIndex_valid = !vport->lidRequired;
+	vport->vportIndex = vportIndex;
+
+	psc_unlock(psc);
+	status = SM_Get_VNodeDescription(fd, amod, &addr, &vport->vnodeDesc);
+	psc_lock(psc);
+	if (status != VSTATUS_OK) {
+		*vpstatus |= VNODEDESC_UNAVAILABLE;
+		firstFail = status;
+		if (_vport_status_is_timeout(status))
+			return status;
+	}
+
+	/*
+	 * IBTA Annex A18.4.2.8 VPortPartitionTable: identical payload to the
+	 * physical PKeyTable attribute, fetched one 32-element block at a time.
+	 * PartitionCap comes from VNodeInfo above, so this must run after it.
+	 */
+	{
+		uint16_t pkeyCap = vport->vnodeInfo.PartitionCap;
+		uint16_t pkeyBlkCnt = (pkeyCap + NUM_PKEY_ELEMENTS_BLOCK - 1) / NUM_PKEY_ELEMENTS_BLOCK;
+		uint16_t blkNum;
+
+		if (pkeyBlkCnt > (SM_PKEYS / NUM_PKEY_ELEMENTS_BLOCK))
+			pkeyBlkCnt = SM_PKEYS / NUM_PKEY_ELEMENTS_BLOCK;
+
+		vport->pkeyValid = 1;
+		for (blkNum = 0; blkNum < pkeyBlkCnt; ++blkNum) {
+			uint32_t pkeyAmod = ((uint32_t)vportIndex << 16) | blkNum;
+			Status_t pkeyStatus;
+
+			psc_unlock(psc);
+			pkeyStatus = SM_Get_VPortPartitionTable(fd, pkeyAmod, &addr,
+				(STL_VPORT_PARTITION_TABLE *)&vport->pPKey[blkNum * NUM_PKEY_ELEMENTS_BLOCK]);
+			psc_lock(psc);
+			if (pkeyStatus != VSTATUS_OK) {
+				*vpstatus |= VPORTPARTITIONTABLE_UNAVAILABLE;
+				vport->pkeyValid = 0;
+				if (firstFail == VSTATUS_OK)
+					firstFail = pkeyStatus;
+				if (_vport_status_is_timeout(pkeyStatus))
+					return pkeyStatus;
+				break;
+			}
+		}
+	}
+
+	/*
+	 * IBTA Annex A18.4.2.7 VPortGUIDInfo: identical payload to the base
+	 * GUIDInfo attribute, fetched one 8-entry block at a time.  GUIDCap
+	 * comes from VPortInfo above, so this must run after it.  Get-only for
+	 * now: entry 0 of block 0 is the VPort's own read-only identity, and
+	 * there is no computed alias-GUID assignment policy yet, so the FM
+	 * never issues SM_Set_VPortGUIDInfo (mirrors how the physical port's
+	 * base GuidInfo table is also never actively managed by the FM today).
+	 */
+	{
+		uint8_t guidCap = vport->vportInfo.GUIDCap;
+		uint16_t guidBlkCnt = (guidCap + STL_VPORT_GUID_INFO_BLOCK_SIZE - 1) / STL_VPORT_GUID_INFO_BLOCK_SIZE;
+		uint16_t blkNum;
+
+		if (guidBlkCnt == 0)
+			guidBlkCnt = 1;	/* Entry 0 of block 0 always exists per spec. */
+		if (guidBlkCnt > (VPORT_GUID_INFO_MAX_BLOCK_NUM + 1))
+			guidBlkCnt = VPORT_GUID_INFO_MAX_BLOCK_NUM + 1;
+
+		vport->guidInfoValid = 1;
+		for (blkNum = 0; blkNum < guidBlkCnt; ++blkNum) {
+			uint32_t guidAmod = ((uint32_t)vportIndex << 16) | blkNum;
+			Status_t guidStatus;
+
+			psc_unlock(psc);
+			guidStatus = SM_Get_VPortGUIDInfo(fd, guidAmod, &addr,
+				(STL_VPORT_GUID_INFO *)&vport->pGUID[blkNum * STL_VPORT_GUID_INFO_BLOCK_SIZE]);
+			psc_lock(psc);
+			if (guidStatus != VSTATUS_OK) {
+				*vpstatus |= VPORTGUIDINFO_UNAVAILABLE;
+				vport->guidInfoValid = 0;
+				if (firstFail == VSTATUS_OK)
+					firstFail = guidStatus;
+				if (_vport_status_is_timeout(guidStatus))
+					return guidStatus;
+				break;
+			}
+		}
+	}
+
+	return firstFail;
+}
+
+/*
+ * IBTA Volume 1, Release 1.4, Annex A18.4.  VirtualizationInfo describes one
+ * physical port, so it is read once per discovered port.
+ * PortInfo:CapabilityMask2.IsVirtualizationSupported (Table 164) is the port's
+ * affirmation that it implements Annex A18; skip the Get entirely on ports that
+ * don't claim support, matching how other CapabilityMask3/4-gated attributes
+ * (e.g. PortInfoExtension, SitSCVLt) are only fetched when advertised.
+ *
+ * The Get and Set carry no port number: the device answers for the port the
+ * MAD arrives on.  addr must therefore be the directed-route address of
+ * portp's own link; reading it over another port's path would describe that
+ * port instead.
+ */
+static void
+_discover_virtualization_info(SmMaiHandle_t *fd, ParallelSweepContext_t *psc,
+	Node_t *nodep, Port_t *portp, STL_PORT_INFO *portInfo, SmpAddr_t *addr,
+	uint16_t *discnodestatus)
+{
+	PortData_t *pd = portp->portData;
+	Status_t vstatus;
+
+	if (pd) {
+		pd->virtualizationEnabled = 0;
+		pd->vportStateChanged = 0;
+		pd->numVPorts = 0;
+		/* Re-validated by sm_set_vport_lid_check() later this sweep. */
+		pd->portInfoExtensionValid = 0;
+		memset(&pd->virtualizationInfo, 0,
+			sizeof(pd->virtualizationInfo));
+		if (!portInfo->CapabilityMask2.s.IsVirtualizationSupported) {
+			/* Port does not claim Annex A18 support; nothing to fetch. */
+			VPORT_DISC_DBG(VPORT_DISC_PORT_FMT
+				"no VPorts: PortInfo CapabilityMask2 does not advertise "
+				"IsVirtualizationSupported\n",
+				VPORT_DISC_PORT_ARGS(nodep, portp));
+		} else {
+			psc_unlock(psc);
+			vstatus = SM_Get_VirtualizationInfo(fd, 0, addr,
+				&pd->virtualizationInfo);
+			psc_lock(psc);
+			if (vstatus != VSTATUS_OK) {
+				*discnodestatus |= VIRTUALIZATIONINFO_UNAVAILABLE;
+				VPORT_DISC_DBG(VPORT_DISC_PORT_FMT
+					"no VPorts: Get(VirtualizationInfo) failed, status %d%s\n",
+					VPORT_DISC_PORT_ARGS(nodep, portp), (int)vstatus,
+					_vport_status_is_timeout(vstatus) ? " (timeout)" : "");
+			} else {
+				/*
+				 * IBTA Vol 1, Release 1.4, Annex A18.4 SUBNET
+				 * MANAGEMENT: the SM enables/disables Virtualization
+				 * support by writing
+				 * VirtualizationInfo:VirtualizationEnable. The
+				 * opafm.xml "SrIov" configuration parameter
+				 * (sm_config.sriov_enabled) is authoritative; drive
+				 * the port's bit to match it, issuing a Set only
+				 * when it actually needs to change (mirrors the
+				 * CapabilityMask4.IsSRIOVEnabled toggle pattern in
+				 * sm_initialize_port(), sm_utility.c).
+				 */
+				boolean wantEnable = sm_config.sriov_enabled ? TRUE : FALSE;
+				/*
+				 * IBTA A18.4.2.1.2 Trap 1146: VirtualizationInfo.
+				 * PortStateChange is a sticky RW bit the CA sets
+				 * on any VPort Down<->non-Down transition; the SM
+				 * must echo it back with 1 to clear it, exactly
+				 * like the existing SwitchInfo.PortStateChange
+				 * clear-on-echo pattern (sm_switch_info.c). Until
+				 * cleared, the CA will not send another 1146 for
+				 * this port (trap coalescing), so this Set must
+				 * not be skipped even when VirtualizationEnable
+				 * itself doesn't need to change.
+				 */
+				boolean needPscAck = pd->virtualizationInfo.u1.s.PortStateChange ? TRUE : FALSE;
+
+				/* A VPort went Down<->non-Down: its tables must be Set again. */
+				pd->vportStateChanged = needPscAck;
+				/*
+				 * IBTA A18.4.1, CA18-13: the SM may enable Virtualization
+				 * only if the device's Revision is present (>=1) and not
+				 * above the highest revision this SM understands.  Decide
+				 * that before any Set: a device with a newer revision may
+				 * lay out VirtualizationInfo differently, so this SM must
+				 * not write the enable bit (or the PortStateChange echo)
+				 * into it at the offsets it knows.  VirtualizationEnable
+				 * is left exactly as the device reports it.
+				 */
+				boolean revUnsupported =
+					(pd->virtualizationInfo.Revision >= 1 &&
+					 pd->virtualizationInfo.Revision > SM_A18_VIRTUALIZATION_MAX_REVISION) ? TRUE : FALSE;
+
+				if (!revUnsupported &&
+					(((boolean)pd->virtualizationInfo.u1.s.VirtualizationEnable != wantEnable) ||
+					needPscAck)) {
+					uint8_t priorEnable = pd->virtualizationInfo.u1.s.VirtualizationEnable;
+					uint32_t madStatus = 0;
+
+					pd->virtualizationInfo.u1.s.VirtualizationEnable = wantEnable;
+					/* Echo PortStateChange back as-read to clear it
+					 * (0 is a no-op on the wire, so this is safe to
+					 * always include). Force ClientReregister off so
+					 * this incidental Set never asks VPort clients
+					 * to reregister as a side effect. */
+					pd->virtualizationInfo.u1.s.ClientReregister = 0;
+					psc_unlock(psc);
+					vstatus = SM_Set_VirtualizationInfo(fd, 0, addr,
+						&pd->virtualizationInfo, sm_config.mkey, &madStatus);
+					psc_lock(psc);
+					if (vstatus != VSTATUS_OK) {
+						*discnodestatus |= VIRTUALIZATIONINFO_UNAVAILABLE;
+						/* Set failed; keep pd->virtualizationInfo in
+						 * sync with what the port actually reports. */
+						pd->virtualizationInfo.u1.s.VirtualizationEnable = priorEnable;
+						VPORT_DISC_DBG(VPORT_DISC_PORT_FMT
+							"Set(VirtualizationInfo) failed, status %d madStatus 0x%x; "
+							"VirtualizationEnable stays %u (wanted %u)\n",
+							VPORT_DISC_PORT_ARGS(nodep, portp), (int)vstatus,
+							(unsigned int)madStatus, (unsigned int)priorEnable,
+							(unsigned int)wantEnable);
+					}
+					/* On success, SM_Set_VirtualizationInfo() has
+					 * already copied the device's Set response
+					 * (which reflects the now-cleared bit) back
+					 * into pd->virtualizationInfo; nothing further
+					 * to do here for PortStateChange. */
+				}
+
+				/*
+				 * Only treat Virtualization as usable if the revision
+				 * was accepted above.  A device reporting a revision
+				 * beyond SM_A18_VIRTUALIZATION_MAX_REVISION may rely
+				 * on semantics this SM does not implement, so it is
+				 * treated as if Virtualization were unsupported on
+				 * this port rather than risk misinterpreting its
+				 * VPort attributes; no Set was sent to it.
+				 */
+				if (revUnsupported) {
+					IB_LOG_WARN_FMT(__func__,
+						"NodeGUID "FMT_U64" port %d reports IBTA A18 VirtualizationInfo.Revision %d, "
+						"which exceeds the highest revision (%d) supported by this SM; "
+						"Virtualization will not be enabled on this port and VirtualizationEnable "
+						"(%u) was left unchanged.",
+						nodep->nodeInfo.NodeGUID, portp->index,
+						pd->virtualizationInfo.Revision, SM_A18_VIRTUALIZATION_MAX_REVISION,
+						(unsigned int)pd->virtualizationInfo.u1.s.VirtualizationEnable);
+				} else if (pd->virtualizationInfo.u1.s.VirtualizationEnable &&
+					pd->virtualizationInfo.Revision >= 1 &&
+					pd->virtualizationInfo.VPortIndexTop > pd->virtualizationInfo.VPortIndexCap) {
+					/*
+					 * IBTA A18.4.1: VPortIndexTop is the highest VPort
+					 * index in use and can never exceed VPortIndexCap,
+					 * the highest index the port supports. A larger
+					 * value is a bad device response; trusting it would
+					 * size the VPort cache from it and issue thousands
+					 * of failing per-VPort Gets, so leave Virtualization
+					 * unused on this port.
+					 */
+					IB_LOG_WARN_FMT(__func__,
+						"NodeGUID "FMT_U64" port %d reports IBTA A18 VirtualizationInfo.VPortIndexTop %u, "
+						"which exceeds VPortIndexCap %u; Virtualization will not be used on this port.",
+						nodep->nodeInfo.NodeGUID, portp->index,
+						pd->virtualizationInfo.VPortIndexTop,
+						pd->virtualizationInfo.VPortIndexCap);
+				} else if (pd->virtualizationInfo.u1.s.VirtualizationEnable &&
+					pd->virtualizationInfo.Revision >= 1 &&
+					(uint32_t)pd->virtualizationInfo.VPortIndexTop + 1 > SM_MAX_VPORTS_PER_PORT) {
+					/*
+					 * VPortIndexCap is device supplied, so a value that
+					 * passes the Top <= Cap test can still be huge.
+					 * Bound the VPort cache and the per-VPort discovery
+					 * MADs by an FM-local limit instead of trusting it.
+					 */
+					IB_LOG_WARN_FMT(__func__,
+						"NodeGUID "FMT_U64" port %d reports IBTA A18 VirtualizationInfo.VPortIndexTop %u, "
+						"which needs more than the %u VPorts this SM supports per port; "
+						"Virtualization will not be used on this port.",
+						nodep->nodeInfo.NodeGUID, portp->index,
+						pd->virtualizationInfo.VPortIndexTop,
+						(unsigned int)SM_MAX_VPORTS_PER_PORT);
+				} else if (pd->virtualizationInfo.u1.s.VirtualizationEnable &&
+					pd->virtualizationInfo.Revision >= 1 &&
+					pd->virtualizationInfo.VPortIndexTop != IB_UINT16_MAX) {
+					pd->virtualizationEnabled = 1;
+					pd->numVPorts = pd->virtualizationInfo.VPortIndexTop + 1;
+					VPORT_DISC_DBG(VPORT_DISC_PORT_FMT
+						"VirtualizationInfo: revision %u VPortIndexCap %u "
+						"VPortIndexTop %u; %u VPort index(es) will be probed\n",
+						VPORT_DISC_PORT_ARGS(nodep, portp),
+						(unsigned int)pd->virtualizationInfo.Revision,
+						(unsigned int)pd->virtualizationInfo.VPortIndexCap,
+						(unsigned int)pd->virtualizationInfo.VPortIndexTop,
+						(unsigned int)pd->numVPorts);
+				} else {
+					/* None of the rejections above applied: say why not. */
+					VPORT_DISC_DBG(VPORT_DISC_PORT_FMT
+						"no VPorts: VirtualizationEnable %u (SrIov %s), "
+						"revision %u, VPortIndexTop %u (a value of %u means "
+						"no VPort is in use)\n",
+						VPORT_DISC_PORT_ARGS(nodep, portp),
+						(unsigned int)pd->virtualizationInfo.u1.s.VirtualizationEnable,
+						sm_config.sriov_enabled ? "enabled" : "disabled",
+						(unsigned int)pd->virtualizationInfo.Revision,
+						(unsigned int)pd->virtualizationInfo.VPortIndexTop,
+						(unsigned int)IB_UINT16_MAX);
+				}
+			}
+		}
+	}
+}
+
+/*
+ * Carry pkeyProgrammed from the previous sweep's copy of this VPort.  It is
+ * kept only for the same VPort instance: same parent port and VPort index,
+ * same PortGUID, the parent port was already up (no bounce), no VPort on the
+ * port changed Down<->non-Down (VirtualizationInfo.PortStateChange, set when
+ * a VF is destroyed/recreated or VPortIndexTop moves), and the VPort did not
+ * come out of Down or fall back in state.  The state test also covers a
+ * PortStateChange that an abandoned sweep acknowledged.  Anything else means
+ * the host VF driver may hold its defaults again, so Set once more.
+ */
+static void
+_vport_carry_pkey_programmed(Node_t *nodep, Port_t *portp, VPort_t *vport)
+{
+	Node_t *oldnodep;
+	Port_t *oldportp;
+	VPort_t *oldvp;
+
+	vport->pkeyProgrammed = 0;
+	if (!vport->vportStateValid)
+		return;
+	if (!topology_passcount || portp->portData->vportStateChanged ||
+		portp->state == IB_PORT_INIT)
+		return;
+	oldnodep = sm_find_guid(&old_topology, nodep->nodeInfo.NodeGUID);
+	if (!oldnodep)
+		return;
+	oldportp = sm_get_port(oldnodep, portp->index);
+	if (!sm_valid_port(oldportp) || oldportp->state <= IB_PORT_DOWN ||
+		!oldportp->portData->vports ||
+		vport->vportIndex >= oldportp->portData->numVPorts)
+		return;
+	oldvp = &oldportp->portData->vports[vport->vportIndex];
+	if (!oldvp->guidValid || !oldvp->pkeyProgrammed || !oldvp->vportStateValid ||
+		oldvp->vnodeInfo.PortGUID != vport->vnodeInfo.PortGUID)
+		return;
+	if (vport->portState != IB_PORT_DOWN &&
+		(oldvp->portState == IB_PORT_DOWN || vport->portState < oldvp->portState))
+		return;
+	vport->pkeyProgrammed = 1;
+}
+
+/*
+ * Discover and group a physical port's VPorts as specified by IBTA Volume 1,
+ * Release 1.4, Annex A18.4.  The topology lock is released only by the
+ * attribute helper while its blocking MAD transactions are outstanding.
+ *
+ * The VPort attribute Gets are directed-routed over each port's own path, so
+ * a port is probed only once discovery has reached it through its own link.
+ * An HFI is first reached through one of its ports; its other ports are reached
+ * later, when discovery follows their links, and _setup_node() therefore calls
+ * this function again for a CA it already knows.  A port whose VPorts were
+ * already read is skipped, so each port is probed exactly once per sweep.
+ *
+ * VPort LIDs are not assigned here: they depend on the final physical port LID,
+ * which is not known yet for a port other than the first one discovered.  See
+ * smAssignNodeVPortLids(), run from sweep_resolve.
+ */
+void
+smSetupNodeVPorts(Node_t *nodep, ParallelSweepContext_t *psc, SmMaiHandle_t *fd)
+{
+	Port_t *portp;
+
+	sm_reclaim_stale_vport_lids();
+
+	for_all_ports(nodep, portp) {
+		PortData_t *pd = portp->portData;
+		uint16_t vpstatus;
+		uint32_t v;
+		size_t vportBytes;
+		uint32_t failCount = 0;
+		uint32_t consecErrors = 0;
+		uint32_t probed = 0;
+		uint32_t declared = 0;
+		uint32_t undeclared = 0;
+		uint32_t failed = 0;
+		boolean stopProbing = FALSE;
+		Status_t vpStatus;
+
+		if (!pd || !pd->virtualizationEnabled || !pd->numVPorts)
+			continue;
+
+		/*
+		 * No directed-route path yet: discovery has not reached this port
+		 * through its own link, so there is no way to address its VPorts.
+		 * Every Get would fail locally without leaving this node.  The port is
+		 * probed when discovery reaches it.
+		 */
+		if (!sm_valid_port_dr_path(portp)) {
+			IB_LOG_DEBUG1_FMT(__func__,
+				"%s guid "FMT_U64" port %u"FMT_PN": no directed-route path yet; "
+				"VPort discovery deferred until the port is reached",
+				sm_nodeDescString(nodep), nodep->nodeInfo.NodeGUID,
+				portp->index, sm_GetLogPortName(portp));
+			VPORT_DISC_DBG(VPORT_DISC_PORT_FMT
+				"%u VPort index(es) not probed: no directed-route path to the "
+				"port yet; they are probed when discovery reaches the port\n",
+				VPORT_DISC_PORT_ARGS(nodep, portp),
+				(unsigned int)pd->numVPorts);
+			continue;
+		}
+
+		if (pd->virtualizationInfo.Revision < 1) {
+			pd->virtualizationEnabled = 0;
+			VPORT_DISC_DBG(VPORT_DISC_PORT_FMT
+				"%u VPort index(es) not probed: VirtualizationInfo revision %u "
+				"is below 1\n", VPORT_DISC_PORT_ARGS(nodep, portp),
+				(unsigned int)pd->numVPorts,
+				(unsigned int)pd->virtualizationInfo.Revision);
+			continue;
+		}
+
+		if (pd->vports) {
+			/* Cache population is once per PortData_t instance per sweep. */
+			VPORT_DISC_DBG(VPORT_DISC_PORT_FMT
+				"VPorts already discovered earlier this sweep; not probed again\n",
+				VPORT_DISC_PORT_ARGS(nodep, portp));
+			continue;
+		}
+
+		/*
+		 * Defense in depth: numVPorts is already bounded where it is set from
+		 * the device's VirtualizationInfo, but keep the size computation
+		 * itself safe so the allocation can never be sized by an unchecked
+		 * device value.
+		 */
+		if (pd->numVPorts > SM_MAX_VPORTS_PER_PORT) {
+			VPORT_DISC_DBG(VPORT_DISC_PORT_FMT
+				"%u VPort index(es) not probed: more than the %u VPorts per "
+				"port this SM supports\n", VPORT_DISC_PORT_ARGS(nodep, portp),
+				(unsigned int)pd->numVPorts, (unsigned int)SM_MAX_VPORTS_PER_PORT);
+			pd->virtualizationEnabled = 0;
+			pd->numVPorts = 0;
+			continue;
+		}
+		vportBytes = (size_t)pd->numVPorts * sizeof(VPort_t);
+		if (vs_pool_alloc(&sm_pool, vportBytes, (void *)&pd->vports) != VSTATUS_OK) {
+			VPORT_DISC_DBG(VPORT_DISC_PORT_FMT
+				"%u VPort index(es) not probed: cannot allocate %u bytes for "
+				"the VPort cache\n", VPORT_DISC_PORT_ARGS(nodep, portp),
+				(unsigned int)pd->numVPorts, (unsigned int)vportBytes);
+			pd->virtualizationEnabled = 0;
+			pd->numVPorts = 0;
+			continue;
+		}
+		memset(pd->vports, 0, vportBytes);
+		cl_qmap_init(&pd->vnodeMap, NULL);
+
+		for (v = 0; v < pd->numVPorts; ++v) {
+			VPort_t *vport = &pd->vports[v];
+			cl_map_item_t *item;
+			VNode_t *vnodep;
+
+			if (stopProbing)
+				break;
+
+			vpstatus = 0;
+			vpStatus = _get_discovery_vport_attributes(fd, portp->path,
+				(uint16_t)v, vport, &vpstatus, psc);
+			++probed;
+			if (vpStatus != VSTATUS_OK) {
+				char attrs[128];
+
+				++failed;
+				VPORT_DISC_DBG(VPORT_DISC_PORT_FMT
+					"VPort index %u: Get failed on %s, status %d%s; "
+					"unavailable attributes: %s; VPort %s\n",
+					VPORT_DISC_PORT_ARGS(nodep, portp), (unsigned int)v,
+					_vport_unavailable_text(vpstatus), (int)vpStatus,
+					_vport_status_is_timeout(vpStatus) ? " (timeout)" : "",
+					_vport_unavailable_list(vpstatus, attrs, sizeof(attrs)),
+					vport->guidValid ?
+						"is still usable, only the optional attributes above are missing" :
+						"was NOT discovered");
+				/*
+				 * Log the first failure on this port in full and then only a
+				 * summary, so a node that fails every VPort cannot flood the
+				 * log: at most three lines per physical port per discovery.
+				 */
+				if (failCount++ == 0) {
+					IB_LOG_WARN_FMT(__func__,
+						"%s guid "FMT_U64" port %u"FMT_PN": VPort index %u "
+						"discovery failed on %s, status %d%s",
+						sm_nodeDescString(nodep), nodep->nodeInfo.NodeGUID,
+						portp->index, sm_GetLogPortName(portp), (unsigned int)v,
+						_vport_unavailable_text(vpstatus), (int)vpStatus,
+						_vport_status_is_timeout(vpStatus) ? " (timeout)" : "");
+				}
+				++consecErrors;
+				if (_vport_status_is_timeout(vpStatus) ||
+					consecErrors >= SM_VPORT_DISCOVERY_MAX_CONSEC_ERRORS ||
+					sm_popo_should_abandon(&sm_popo)) {
+					IB_LOG_WARN_FMT(__func__,
+						"%s guid "FMT_U64" port %u"FMT_PN": stopping VPort "
+						"discovery at index %u after %s; %u of %u VPorts were "
+						"not probed and are ignored this sweep",
+						sm_nodeDescString(nodep), nodep->nodeInfo.NodeGUID,
+						portp->index, sm_GetLogPortName(portp), (unsigned int)v,
+						_vport_status_is_timeout(vpStatus) ?
+							"a timeout" : "repeated errors",
+						(unsigned int)(pd->numVPorts - v - 1),
+						(unsigned int)pd->numVPorts);
+					stopProbing = TRUE;
+				}
+			} else {
+				consecErrors = 0;
+			}
+			if (!vport->guidValid) {
+				if (vpStatus == VSTATUS_OK) {
+					/* The device answered, but the slot holds no VPort. */
+					++undeclared;
+					VPORT_DISC_DBG(VPORT_DISC_PORT_FMT
+						"VPort index %u: slot not declared (VNodeInfo NodeGUID "
+						FMT_U64" PortGUID "FMT_U64"; a zero GUID means no VPort)\n",
+						VPORT_DISC_PORT_ARGS(nodep, portp), (unsigned int)v,
+						vport->vnodeInfo.NodeGUID, vport->vnodeInfo.PortGUID);
+				}
+				continue;
+			}
+			++declared;
+
+			/*
+			 * The VPort identity map belongs to this topology.  physPortp is
+			 * deliberately only a sweep-scoped routing anchor: consumers must
+			 * hold old_topology_lock and never retain either pointer past a sweep.
+			 */
+			vport->physPortp = portp;
+			if (vport->vportIndex == 0) {
+				/* VPort0 is the physical port identity already indexed in portMap. */
+				IB_LOG_DEBUG2_FMT(__func__,
+					"Skipping VPort0 GUID "FMT_U64" in VPort map", vport->vnodeInfo.PortGUID);
+			} else if (!sm_topop->vportMap) {
+				IB_LOG_WARN_FMT(__func__,
+					"VPort map unavailable for VPort index %u GUID "FMT_U64,
+					vport->vportIndex, vport->vnodeInfo.PortGUID);
+			} else if (sm_topop->portMap &&
+				cl_qmap_get(sm_topop->portMap, vport->vnodeInfo.PortGUID) !=
+				cl_qmap_end(sm_topop->portMap)) {
+				/*
+				 * Avoid aliasing a real physical-port identity. The VPort is
+				 * unusable (its PortGUID is the key for its LID, SA records and
+				 * lookups), so invalidate it: every consumer (LID assignment,
+				 * SA records, activation, lookups) already skips !guidValid
+				 * VPorts, which keeps them consistently out of the fabric
+				 * instead of publishing records with LID 0.
+				 */
+				IB_LOG_WARN_FMT(__func__,
+					"%s port %u VPort index %u reports PortGUID "FMT_U64
+					", which is the GUID of a physical port; the VF driver must "
+					"assign each VF a unique per-VF port GUID. VPort ignored "
+					"(no LID assigned, not published)",
+					sm_nodeDescString(nodep), portp->index,
+					vport->vportIndex, vport->vnodeInfo.PortGUID);
+				vport->guidValid = 0;
+				continue;
+			} else if (cl_qmap_get(sm_topop->vportMap,
+				vport->vnodeInfo.PortGUID) != cl_qmap_end(sm_topop->vportMap)) {
+				IB_LOG_WARN_FMT(__func__,
+					"%s port %u VPort index %u reports PortGUID "FMT_U64
+					", which is already used by another VPort. VPort ignored "
+					"(no LID assigned, not published)",
+					sm_nodeDescString(nodep), portp->index,
+					vport->vportIndex, vport->vnodeInfo.PortGUID);
+				vport->guidValid = 0;
+				continue;
+			} else if (cl_qmap_insert(sm_topop->vportMap,
+				vport->vnodeInfo.PortGUID, &vport->guidMapObj.item) !=
+				&vport->guidMapObj.item) {
+				IB_LOG_WARN_FMT(__func__,
+					"%s port %u failed to add VPort index %u PortGUID "FMT_U64
+					" to VPort map. VPort ignored",
+					sm_nodeDescString(nodep), portp->index,
+					vport->vportIndex, vport->vnodeInfo.PortGUID);
+				vport->guidValid = 0;
+				continue;
+			} else {
+				cl_qmap_set_obj(&vport->guidMapObj, vport);
+			}
+
+			item = cl_qmap_get(&pd->vnodeMap, vport->nodeGUID);
+			if (item != cl_qmap_end(&pd->vnodeMap)) {
+				vnodep = (VNode_t *)cl_qmap_obj((cl_map_obj_t *)item);
+			} else {
+				if (vs_pool_alloc(&sm_pool, sizeof(VNode_t),
+					(void *)&vnodep) != VSTATUS_OK) {
+					VPORT_DISC_DBG(VPORT_DISC_PORT_FMT
+						"VPort index %u: not grouped under its VNode: cannot "
+						"allocate the VNode record for NodeGUID "FMT_U64"\n",
+						VPORT_DISC_PORT_ARGS(nodep, portp), (unsigned int)v,
+						vport->nodeGUID);
+					continue;
+				}
+
+				memset(vnodep, 0, sizeof(VNode_t));
+				vnodep->nodeGUID = vport->nodeGUID;
+				vnodep->firstVPortIndex = (uint16_t)v;
+				if (cl_qmap_insert(&pd->vnodeMap, vnodep->nodeGUID,
+					&vnodep->mapObj.item) != &vnodep->mapObj.item) {
+					VPORT_DISC_DBG(VPORT_DISC_PORT_FMT
+						"VPort index %u: not grouped under its VNode: cannot "
+						"add NodeGUID "FMT_U64" to the VNode map\n",
+						VPORT_DISC_PORT_ARGS(nodep, portp), (unsigned int)v,
+						vport->nodeGUID);
+					vs_pool_free(&sm_pool, vnodep);
+					continue;
+				}
+				cl_qmap_set_obj(&vnodep->mapObj, vnodep);
+			}
+
+			vport->vnodep = vnodep;
+			++vnodep->numVPorts;
+		}
+
+		/*
+		 * IBTA Annex A18.4.2.5 VPortState: block-addressed (AttrMod bits
+		 * 9:0 = block number, no VPort-index component), unlike every
+		 * other VPort attribute above. Each block summarizes the PortState
+		 * of 128 consecutive VPort indices as 4-bit nibbles, so it is
+		 * fetched once per physical port rather than once per VPort.
+		 */
+		{
+			SmpAddr_t vsAddr = SMP_ADDR_CREATE_DR(portp->path);
+			/* Skip the state read when probing stopped: the node is not answering. */
+			uint32_t numBlocks = stopProbing ? 0 : (pd->numVPorts + 127) / 128;
+			uint32_t blkNum;
+
+			for (blkNum = 0; blkNum < numBlocks; ++blkNum) {
+				STL_VPORT_STATE vportState;
+				Status_t vsStatus;
+
+				vpstatus = 0;
+				psc_unlock(psc);
+				vsStatus = SM_Get_VPortState(fd, blkNum, &vsAddr, &vportState);
+				psc_lock(psc);
+				if (vsStatus != VSTATUS_OK) {
+					vpstatus |= VPORTSTATE_UNAVAILABLE;
+					VPORT_DISC_DBG(VPORT_DISC_PORT_FMT
+						"Get(VPortState) block %u failed, status %d%s; the state "
+						"of VPort indexes %u..%u is unknown, so those VPorts are "
+						"not activated\n", VPORT_DISC_PORT_ARGS(nodep, portp),
+						(unsigned int)blkNum, (int)vsStatus,
+						_vport_status_is_timeout(vsStatus) ? " (timeout)" : "",
+						(unsigned int)(blkNum * 128),
+						(unsigned int)(((blkNum + 1) * 128 < pd->numVPorts ?
+							(blkNum + 1) * 128 : pd->numVPorts) - 1));
+					break;
+				}
+
+				for (v = blkNum * 128;
+					 v < pd->numVPorts && v < (blkNum + 1) * 128; ++v) {
+					VPort_t *vport = &pd->vports[v];
+					uint32_t elemIdx = (v % 128) / 2;
+					STL_VPORT_STATE_ELEMENT *elem =
+						&vportState.VPortStateBlock[elemIdx];
+
+					/* Even VPort index -> low nibble (PortState0),
+					 * odd -> high nibble (PortState1), as produced by the
+					 * JKR firmware (see STL_VPORT_STATE_ELEMENT). */
+					vport->portState = (v % 2 == 0) ?
+						elem->u.s.PortState0 : elem->u.s.PortState1;
+					vport->vportStateValid = 1;
+				}
+			}
+		}
+
+		VPORT_DISC_DBG(VPORT_DISC_PORT_FMT
+			"summary: %u of %u VPort index(es) probed, %u discovered, %u slot(s) "
+			"not declared, %u with a failed Get%s\n",
+			VPORT_DISC_PORT_ARGS(nodep, portp), (unsigned int)probed,
+			(unsigned int)pd->numVPorts, (unsigned int)declared,
+			(unsigned int)undeclared, (unsigned int)failed,
+			stopProbing ? "; probing stopped early (see the earlier warning), "
+				"the remaining indexes were not probed" : "");
+
+		for (v = 0; v < pd->numVPorts; ++v) {
+			if (pd->vports[v].guidValid)
+				_vport_carry_pkey_programmed(nodep, portp, &pd->vports[v]);
+		}
+	}
+}
+
+/*
+ * Assign LIDs to a node's discovered VPorts.  Run from sweep_resolve, after the
+ * physical port LIDs are final: VPort0 mirrors the physical port's LID and LMC,
+ * and an independent VPort is placed in the aligned block around that LID.
+ * Doing this during discovery would see a physical LID of zero for every port
+ * but the first one discovered.
+ *
+ * The assignment is idempotent: a PortGUID already bound to a LID keeps it, so
+ * running it for a port every sweep changes nothing once the LIDs are settled.
+ */
+void
+smAssignNodeVPortLids(Node_t *nodep)
+{
+	Port_t *portp;
+
+	for_all_physical_ports(nodep, portp) {
+		PortData_t *pd;
+		uint32_t v;
+		uint32_t assigned = 0, failed = 0, notDiscovered = 0;
+
+		if (!sm_valid_port(portp))
+			continue;
+		if (portp->state <= IB_PORT_DOWN) {
+			/* Only worth a line when the port was set up to carry VPorts. */
+			if (portp->portData && portp->portData->virtualizationEnabled)
+				VPORT_LID_DBG(VPORT_LID_PORT_FMT "no VPort LIDs assigned: the "
+					"physical port is not up (state %u)\n",
+					VPORT_LID_PORT_ARGS(nodep, portp),
+					(unsigned int)portp->state);
+			continue;
+		}
+		pd = portp->portData;
+		if (!pd || !pd->virtualizationEnabled || !pd->vports) {
+			if (pd && nodep->nodeInfo.NodeType == NI_TYPE_CA)
+				VPORT_LID_DBG(VPORT_LID_PORT_FMT "no VPort LIDs assigned: %s\n",
+					VPORT_LID_PORT_ARGS(nodep, portp),
+					!pd->virtualizationEnabled ?
+						"virtualization is not enabled on this port "
+						"(see the \"VPort discovery:\" lines)" :
+						"no VPort was discovered on this port");
+			continue;
+		}
+
+		/* Pass one assigns VPort0 and every VPort requiring its own LID. */
+		for (v = 0; v < pd->numVPorts; ++v) {
+			VPort_t *vport = &pd->vports[v];
+			int newLidCount;
+
+			if (vport->guidValid &&
+				(vport->vportIndex == 0 || vport->lidRequired)) {
+				if (sm_vport_assign_lid(nodep, portp, vport,
+					&newLidCount) == VSTATUS_OK) {
+					++assigned;
+					if (newLidCount) {
+						topology_changed = 1;
+						(void)sm_mark_new_endnode(nodep);
+					}
+				} else {
+					++failed;
+				}
+			} else if (!vport->guidValid) {
+				++notDiscovered;
+				VPORT_LID_DBG(VPORT_LID_PORT_FMT "VPort index %u: LID not "
+					"assigned: the VPort was not discovered (no valid "
+					"NodeGUID/PortGUID; see the \"VPort discovery:\" lines)\n",
+					VPORT_LID_PORT_ARGS(nodep, portp), (unsigned int)v);
+			}
+		}
+
+		/* Pass two follows LIDByVPortIndex references established in pass one. */
+		for (v = 0; v < pd->numVPorts; ++v) {
+			VPort_t *vport = &pd->vports[v];
+
+			if (vport->guidValid && vport->vportIndex != 0 &&
+				!vport->lidRequired) {
+				if (sm_vport_assign_lid(nodep, portp, vport, NULL) == VSTATUS_OK)
+					++assigned;
+				else
+					++failed;
+			}
+		}
+
+		VPORT_LID_DBG(VPORT_LID_PORT_FMT "summary: %u VPort index(es), %u got a "
+			"LID, %u failed to get one, %u not discovered\n",
+			VPORT_LID_PORT_ARGS(nodep, portp), (unsigned int)pd->numVPorts,
+			(unsigned int)assigned, (unsigned int)failed,
+			(unsigned int)notDiscovered);
+	}
 }
 
 // Authenticates node described by neighborInfo and neighborPI, which is being
@@ -879,12 +1885,12 @@ _get_discovery_node_attributes(SmMaiHandle_t *fd, uint8_t *path, uint8_t portNum
 // node.  neighborInfo must not be NULL for authentication to succeed
 static __inline__ int
 _stl_authentic_node(Topology_t *tp, Node_t *upstreamNodep, Port_t *upstreamPortp,
-	STL_NODE_INFO *neighborInfo, STL_PORT_INFO *neighborPI,
+	STL_NODE_INFO *neighborInfo, STL_PORT_INFO *neighborPI, STL_PORT_INFO_EXTENSION *neighborExtPI,
 	STL_SWITCH_INFO *swInfo, uint32 *quarantineReasons,
-	uint8_t discnodestatus)
+	uint16_t discnodestatus)
 {
 	int authentic = 1;
-	uint64 expectedPortGuid;
+	uint64 expectedPortGuid, neighborPortGuid;
 
 	if (quarantineReasons == NULL) {
 		return 0;
@@ -926,6 +1932,24 @@ _stl_authentic_node(Topology_t *tp, Node_t *upstreamNodep, Port_t *upstreamPortp
 		// against NeighborPortNum instead, but as this code is only called
 		// when communicating directly across the LocalPortNum link to this
 		// node, the point is moot
+		if (SM_IS_INVALID_VL_CAP(neighborPI->LocalPortNum, neighborPI->VL.s2.Cap)) {
+			// WORKAROUND: Diagnostic enhancements to help debug credit loss issues
+			if (upstreamNodep) {
+				IB_LOG_WARN_FMT(__func__,
+					"Invalid VL Cap for port[%d] of node %s, nodeGuid "FMT_U64
+					", updating from %d to %d.", neighborPI->LocalPortNum,
+					sm_nodeDescString(upstreamNodep), upstreamNodep->nodeInfo.NodeGUID,
+					neighborPI->VL.s2.Cap, sm_needed_vls);
+			} else {
+				IB_LOG_WARN_FMT(__func__,
+					"Invalid VL Cap for neighbor port[%d] of nodeGuid "FMT_U64
+					", updating from %d to %d.", neighborPI->LocalPortNum,
+					neighborInfo->NodeGUID, neighborPI->VL.s2.Cap, sm_needed_vls);
+			}
+
+			neighborPI->VL.s2.Cap = sm_needed_vls;
+		}
+
 		if ((neighborInfo->NodeType != NI_TYPE_SWITCH) ||
 			((neighborInfo->NodeType == NI_TYPE_SWITCH) &&
 			(neighborPI->LocalPortNum!=0))) {
@@ -944,6 +1968,10 @@ _stl_authentic_node(Topology_t *tp, Node_t *upstreamNodep, Port_t *upstreamPortp
 		}
 	}
 
+	if (neighborExtPI && !(discnodestatus & PORTINFO_EXT_UNAVAILABLE)) {
+		// For now, nothing to verify in the PortInfoExtension.  
+	}
+
 	if (!sm_config.sma_spoofing_check)
 		return authentic;
 
@@ -952,7 +1980,7 @@ _stl_authentic_node(Topology_t *tp, Node_t *upstreamNodep, Port_t *upstreamPortp
 	if (!(upstreamNodep && upstreamPortp))
 		return authentic;
 
-	// If the device is an appliance as configued in opafm.xml, we bypass
+	// If the device is an appliance as configured in opafm.xml, we bypass
 	// security checks.
 	if (sm_stl_appliance(upstreamPortp->portData->portInfo.NeighborNodeGUID))
 		return authentic;
@@ -971,6 +1999,8 @@ _stl_authentic_node(Topology_t *tp, Node_t *upstreamNodep, Port_t *upstreamPortp
 		StlNeighNodeTypeToNodeType(upstreamPortp->portData->portInfo.PortNeighborMode.NeighborNodeType) != neighborInfo->NodeType ||
 		(neighborPI && !(discnodestatus & PORTINFO_UNAVAILABLE) &&
 		upstreamPortp->portData->portInfo.NeighborPortNum != neighborPI->LocalPortNum) ||
+		(neighborExtPI && !(discnodestatus & PORTINFO_EXT_UNAVAILABLE) &&
+		upstreamPortp->portData->portInfo.NeighborPortNum != neighborPI->LocalPortNum) ||
 		upstreamPortp->portData->portInfo.NeighborPortNum != neighborInfo->u1.s.LocalPortNum) {
 
 		authentic = 0;
@@ -987,10 +2017,11 @@ _stl_authentic_node(Topology_t *tp, Node_t *upstreamNodep, Port_t *upstreamPortp
 
 		case NI_TYPE_CA:
 			expectedPortGuid = NodeGUIDtoPortGUID(upstreamPortp->portData->portInfo.NeighborNodeGUID, upstreamPortp->portData->portInfo.NeighborPortNum);
+			neighborPortGuid = NodeGUIDtoPortGUID(neighborInfo->NodeGUID, neighborInfo->u1.s.LocalPortNum);
 
 			// for Gen-1 the HFI is never trusted, no need to check the
 			// portInfo.PortNeighborMode.NeighborFWAuthenBypass field
-			if (expectedPortGuid != neighborInfo->PortGUID)	 {
+			if (expectedPortGuid != neighborPortGuid)	 {
 				authentic = 0;
 				*quarantineReasons |= STL_QUARANTINE_REASON_SPOOF_GENERIC;
 			}
@@ -1033,7 +2064,8 @@ _stl_authentic_node(Topology_t *tp, Node_t *upstreamNodep, Port_t *upstreamPortp
 static void
 _stl_quarantine_reasons(Topology_t *tp, Node_t *upstreamNodep,
 	Port_t *upstreamPortp, Node_t *qnp,	uint32 quarantineReasons,
-	STL_EXPECTED_NODE_INFO* expNodeInfo, const STL_PORT_INFO *pQPI)
+	STL_EXPECTED_NODE_INFO* expNodeInfo, const STL_PORT_INFO *pQPI,
+	STL_PORT_INFO_EXTENSION *pQPIE)
 {
 	if (pQPI) {
 		if (quarantineReasons & STL_QUARANTINE_REASON_VL_COUNT) {
@@ -1056,11 +2088,16 @@ _stl_quarantine_reasons(Topology_t *tp, Node_t *upstreamNodep,
 		}
 	}
 
+	if (pQPIE) {
+		// For now, no quarantine reasons to report for PortInfoExtension.
+	}
+
 	if (upstreamPortp) {
-		IB_LOG_ERROR_FMT(__func__, "Neighbor of %s %s NodeGUID "FMT_U64" port %d could not be authenticated. "
+		IB_LOG_ERROR_FMT(__func__, "Neighbor of %s %s NodeGUID "FMT_U64" port %d"FMT_PN" could not be authenticated. "
 			"Reports: %s %s Guid "FMT_U64" Port %d: Actual: %s Guid "FMT_U64", Port %d",
 			StlNodeTypeToText(upstreamNodep->nodeInfo.NodeType),
 			sm_nodeDescString(upstreamNodep), upstreamNodep->nodeInfo.NodeGUID, upstreamPortp->index,
+			sm_GetLogPortName(upstreamPortp),
 			//reports
 			StlNodeTypeToText(qnp->nodeInfo.NodeType),
 			sm_nodeDescString(qnp), qnp->nodeInfo.NodeGUID,
@@ -1081,7 +2118,7 @@ _stl_quarantine_reasons(Topology_t *tp, Node_t *upstreamNodep,
 static void
 _stl_quarantine_node(Topology_t *tp, Node_t *upstreamNodep, Port_t *upstreamPortp,
 	Node_t *qnp, uint32 quarantineReasons, STL_EXPECTED_NODE_INFO* expNodeInfo,
-	const STL_PORT_INFO *pQPI)
+	const STL_PORT_INFO *pQPI, STL_PORT_INFO_EXTENSION *pQPIE)
 {
 	QuarantinedNode_t * qnodep;
 
@@ -1113,7 +2150,7 @@ _stl_quarantine_node(Topology_t *tp, Node_t *upstreamNodep, Port_t *upstreamPort
 	}
 
 	_stl_quarantine_reasons(tp, upstreamNodep, upstreamPortp, qnp, quarantineReasons,
-		expNodeInfo, pQPI);
+		expNodeInfo, pQPI, pQPIE);
 }
 
 //
@@ -1209,6 +2246,51 @@ _reorder_node_lists(Topology_t * topop)
 }
 
 static Status_t
+sm_add_native_port_sibling(Node_t * switchp, Port_t * ntvPortp, Port_t * portp)
+{
+	if (!switchp || !ntvPortp || !portp)
+		return VSTATUS_ILLPARM;
+	if ((ntvPortp->portData->nativePortSiblings.numSiblings + 1) >= STL_MAX_ATOMIC_PORTS)
+		return VSTATUS_NODEV;
+
+	ntvPortp->portData->nativePortSiblings.siblings[ntvPortp->portData->nativePortSiblings.numSiblings++] =
+		portp->index;
+
+	return VSTATUS_OK;
+}
+
+static __inline__ int sm_is_node_portinfoext_supported(const STL_NODE_INFO *downstreamNodeInfo)
+{
+	if (!downstreamNodeInfo)
+		return 0;
+
+	// Currently, there is no generic uniform way to detect next generation
+	// HFI and switch devices (i.e., capability bit, etc.), so check various
+	// fields for values that reflect support for next generation
+	// functionality. 
+	switch (downstreamNodeInfo->NodeType) {
+		case NI_TYPE_CA:
+			if (sm_is_cn_next_gen_ca(NULL, downstreamNodeInfo)) {
+				// Currently, PortInfoExtension related features not implemented
+				// in next generation HFI devices.
+				return 0;
+			}
+			break;
+
+		case NI_TYPE_SWITCH:
+			if (sm_is_cn_next_gen_switch(NULL, downstreamNodeInfo)) {
+				return 1;
+			}
+			break;
+
+		default:
+			break;
+	}
+
+	return 0;
+}
+
+static Status_t
 _setup_node(Topology_t * topop, FabricData_t * pdtop, Node_t **nnp,
 	ParallelSweepContext_t *psc, DiscoveryWorkItem_t *disc_item)
 {
@@ -1222,15 +2304,18 @@ _setup_node(Topology_t * topop, FabricData_t * pdtop, Node_t **nnp,
 	uint64_t portGuid;
 	Node_t *qnodep = NULL, *nodep = NULL, *oldnodep = NULL;
 	Node_t *linkednodep = NULL;
-	Port_t *portp, *oldportp, *swPortp = NULL;
+	Port_t *portp, *oldportp, *curNtvPortp = NULL, *swPortp = NULL;
 	int use_cache = 0;
 	Node_t *cache_nodep = NULL, *noresp_nodep = NULL;
 	Port_t *cache_portp = NULL, *noresp_portp = NULL;
 	Status_t status = VSTATUS_OK;
+	uint16_t discnodestatus = 0x0000;
 	STL_NODE_DESCRIPTION nodeDesc = {{ 0 }};
 	STL_NODE_INFO nodeInfo = { 0 };
 	STL_PORT_INFO *portInfo;
+	STL_PORT_INFO_EXTENSION *portInfoExt = NULL;
 	STL_PORT_INFO conPortInfo, *conPIp = NULL;
+	STL_PORT_INFO_EXTENSION conPortInfoExtension, *conPIEp = NULL;
 	STL_SWITCH_INFO switchInfo = { 0 };
 	STL_PORT_STATE_INFO *portStateInfo = NULL;
 	STL_EXPECTED_NODE_INFO expNodeInfo = {{{ 0 }}};
@@ -1290,7 +2375,21 @@ _setup_node(Topology_t * topop, FabricData_t * pdtop, Node_t **nnp,
 			// it's currently in progress; abandon
 			// it will enqueue a discovery back this way
 			status = VSTATUS_OK;
-			goto bail;
+
+			// Construct port GUID for an HFI that supports multiple ports.
+			if (upstreamNodep->nodeInfo.NodeType == NI_TYPE_CA && upstreamPortp->index > 1) {
+				upstreamPortp->portData->guid = NodeGUIDtoPortGUID(upstreamNodep->nodeInfo.PortGUID, upstreamPortp->index);
+			}
+
+			if (nodep) {
+				// already discovered; continue down the "existing node" path
+				new_node = 0;
+			} else {
+				// attempt to process this port later, another thread is processing
+				// the neighbor node of the this port.
+				status = VSTATUS_AGAIN;
+				goto bail;
+			}
 		} else if (nodep) {
 			// already discovered; continue down the "existing node" path
 			new_node = 0;
@@ -1370,9 +2469,9 @@ _setup_node(Topology_t * topop, FabricData_t * pdtop, Node_t **nnp,
 						(oldUpstreamNodep = sm_find_guid(&old_topology, upstreamNodep->nodeInfo.NodeGUID))) {
 						if ((oldUpstreamPortp = sm_get_port(oldUpstreamNodep, upstreamPortp->index)) == NULL) {
 							IB_LOG_WARN_FMT(__func__,
-								"Failed to get Port %d of Node "FMT_U64":%s, status=%d",
-								upstreamPortp->index, upstreamNodep->nodeInfo.NodeGUID,
-								sm_nodeDescString(upstreamNodep), status);
+								"Failed to get Port %d"FMT_PN" of Node "FMT_U64":%s, status=%d",
+								upstreamPortp->index, sm_GetLogPortName(upstreamPortp),
+								upstreamNodep->nodeInfo.NodeGUID, sm_nodeDescString(upstreamNodep), status);
 						} else if (oldUpstreamPortp->portno) {
 							topology_changed = 1;
 						}
@@ -1391,8 +2490,9 @@ _setup_node(Topology_t * topop, FabricData_t * pdtop, Node_t **nnp,
 			IB_LOG_ERROR0("Received zero node guid for local node.");
 		} else {
 			IB_LOG_ERROR_FMT(__func__,
-				 "Received zero node guid from node off Port %d of Node "FMT_U64":%s",
-				 upstreamPortp->index, upstreamNodep->nodeInfo.NodeGUID, sm_nodeDescString(upstreamNodep));
+				 "Received zero node guid from node off Port %d"FMT_PN" of Node "FMT_U64":%s",
+				 upstreamPortp->index, sm_GetLogPortName(upstreamPortp),
+				 upstreamNodep->nodeInfo.NodeGUID, sm_nodeDescString(upstreamNodep));
 		}
 
 		status = VSTATUS_BAD; goto bail;
@@ -1402,8 +2502,9 @@ _setup_node(Topology_t * topop, FabricData_t * pdtop, Node_t **nnp,
 			IB_LOG_ERROR("Received zero PORTGUID for local node.", 0);
 		} else {
 			IB_LOG_ERROR_FMT(__func__,
-				 "Received NULL PORTGUID from node off Port %d of Node "FMT_U64":%s",
-				 upstreamPortp->index, upstreamNodep->nodeInfo.NodeGUID, sm_nodeDescString(upstreamNodep));
+				 "Received NULL PORTGUID from node off Port %d"FMT_PN" of Node "FMT_U64":%s",
+				 upstreamPortp->index, sm_GetLogPortName(upstreamPortp),
+				 upstreamNodep->nodeInfo.NodeGUID, sm_nodeDescString(upstreamNodep));
 		}
 		status = VSTATUS_BAD; goto bail;
 	} else if (!local && (qnodep = sm_find_quarantined_guid(topop, upstreamPortp->portData->portInfo.NeighborNodeGUID))) {
@@ -1428,18 +2529,23 @@ _setup_node(Topology_t * topop, FabricData_t * pdtop, Node_t **nnp,
 		portNumber = sm_config.port;
 	}
 
+    if (nodeInfo.NodeType == NI_TYPE_CA && nodeInfo.u1.s.LocalPortNum > 1) {
+		// Construct port GUID for an HFI that supports multiple ports.
+        nodeInfo.PortGUID = NodeGUIDtoPortGUID(nodeInfo.PortGUID, nodeInfo.u1.s.LocalPortNum);
+    }
+
 	//
 	// Branch based on whether we've seen this node already during this
 	// discovery.
 	//
 	if (new_node) {
 		uint32 quarantineReasons = 0x00000000;
-		uint8_t discnodestatus = 0x00;
 		char errStr[256] = { '\0' };
 
 		conPIp = &conPortInfo;
+		conPIEp = &conPortInfoExtension;
 
-		// On re-sweep, attempt to re-use cached data for HFIs.
+		// On re-sweep, attempt to reuse cached data for HFIs.
 		if (!local && sm_config.use_cached_hfi_node_data && use_cache && cache_nodep
 				&& cache_nodep->nodeInfo.NodeType == NI_TYPE_CA
 				&& upstreamNodep->nodeInfo.NodeType == NI_TYPE_SWITCH
@@ -1448,6 +2554,7 @@ _setup_node(Topology_t * topop, FabricData_t * pdtop, Node_t **nnp,
 			// If the port hasn't changed we can just copy the data from the old topology!
 			nodeDesc = cache_nodep->nodeDesc;
 			conPortInfo = cache_portp->portData->portInfo;
+			conPortInfoExtension = cache_portp->portData->portInfoExtension;
 			conPortInfo.LocalPortNum = upstreamPortp->portData->portInfo.NeighborPortNum;
 			// LWD may have changed. Instead of checking manually, fill it in with the connected
 			// switch ports LWD value.
@@ -1461,20 +2568,22 @@ _setup_node(Topology_t * topop, FabricData_t * pdtop, Node_t **nnp,
 				&& sm_valid_port(cache_portp)) {
 			nodeDesc = cache_nodep->nodeDesc;
 			conPortInfo = cache_portp->portData->portInfo;
+			conPortInfoExtension = cache_portp->portData->portInfoExtension;
 			conPortInfo.LocalPortNum = upstreamPortp->portData->portInfo.NeighborPortNum;
 			switchInfo = cache_nodep->switchInfo;
 		} else {
 			if (!sm_popo_is_nonresp_this_sweep(&sm_popo, noresp_nodep)) {
 				psc_unlock(psc);
 				status = _get_discovery_node_attributes(fd, path, portNumber, &nodeDesc, conPIp,
+					(sm_is_node_portinfoext_supported(&nodeInfo)) ? conPIEp : NULL,
 					(_get_trusted_node_type(upstreamPortp, &nodeInfo) == NI_TYPE_SWITCH) ? &switchInfo : NULL,
 					errStr, &discnodestatus);
 				psc_lock(psc);
 			} else {
-				// If port was previously nonResp this Sweep, then use cache for NodeDesc/PortInfo
+				// If port was previously nonResp this Sweep, then use cache for NodeDesc/PortInfo/PortInfoExtension
 				status = VSTATUS_TIMEOUT;
-				discnodestatus = NODEDESC_UNAVAILABLE | PORTINFO_UNAVAILABLE;
-				sprintf(errStr, "Nonresponsive, skipping Get NodeDesc and PortInfo");
+				discnodestatus = NODEDESC_UNAVAILABLE | PORTINFO_UNAVAILABLE | PORTINFO_EXT_UNAVAILABLE;
+				sprintf(errStr, "Nonresponsive, skipping Get NodeDesc, PortInfo, and PortInfoExtension");
 			}
 			// If there was a failure this sweep and we can use the cache, then try.
 			if (sm_popo_inc_and_use_cache_nonresp(&sm_popo, noresp_nodep, &status)
@@ -1488,12 +2597,16 @@ _setup_node(Topology_t * topop, FabricData_t * pdtop, Node_t **nnp,
 					memcpy(conPIp, &noresp_portp->portData->portInfo, sizeof(STL_PORT_INFO));
 					discnodestatus &= ~PORTINFO_UNAVAILABLE;
 				}
+				if (discnodestatus & PORTINFO_EXT_UNAVAILABLE) {
+					memcpy(conPIEp, &noresp_portp->portData->portInfoExtension, sizeof(STL_PORT_INFO_EXTENSION));
+					discnodestatus &= ~PORTINFO_EXT_UNAVAILABLE;
+				}
 				// if no more errors reset error status
 				if (discnodestatus == 0) {
 					status = VSTATUS_OK;
-					IB_LOG_INFINI_INFO_FMT(__func__, "%s for node off Port %d of Node"FMT_U64":%s; using cached data",
-						errStr, upstreamPortp->index, upstreamNodep->nodeInfo.NodeGUID,
-						sm_nodeDescString(upstreamNodep));
+					IB_LOG_INFINI_INFO_FMT(__func__, "%s for node off Port %d"FMT_PN" of Node"FMT_U64":%s; using cached data",
+						errStr, upstreamPortp->index, sm_GetLogPortName(upstreamPortp),
+						upstreamNodep->nodeInfo.NodeGUID, sm_nodeDescString(upstreamNodep));
 					errStr[0] = '\0';
 				}
 			} else if (status == VSTATUS_OK) {
@@ -1505,9 +2618,9 @@ _setup_node(Topology_t * topop, FabricData_t * pdtop, Node_t **nnp,
 			if (local) {
 				IB_LOG_WARN_FMT(__func__, "%s for local node", errStr);
 			} else {
-				IB_LOG_WARN_FMT(__func__, "%s for node off Port %d of Node"FMT_U64":%s",
-					errStr, upstreamPortp->index, upstreamNodep->nodeInfo.NodeGUID,
-					sm_nodeDescString(upstreamNodep));
+				IB_LOG_WARN_FMT(__func__, "%s for node off Port %d"FMT_PN" of Node"FMT_U64":%s",
+					errStr, upstreamPortp->index, sm_GetLogPortName(upstreamPortp),
+					upstreamNodep->nodeInfo.NodeGUID, sm_nodeDescString(upstreamNodep));
 			}
 			if (status == VSTATUS_UNRECOVERABLE || status == VSTATUS_TIMEOUT_LIMIT)
 				goto bail;
@@ -1515,7 +2628,7 @@ _setup_node(Topology_t * topop, FabricData_t * pdtop, Node_t **nnp,
 
 		// authenticate the node in order to determine whether to allow the
 		// node to be part of the fabric.
-		authenticNode = _stl_authentic_node(topop, upstreamNodep, upstreamPortp, &nodeInfo, conPIp,
+		authenticNode = _stl_authentic_node(topop, upstreamNodep, upstreamPortp, &nodeInfo, conPIp, conPIEp,
 			(nodeInfo.NodeType == NI_TYPE_SWITCH) ? &switchInfo : NULL,
 			&quarantineReasons, discnodestatus);
 
@@ -1532,7 +2645,6 @@ _setup_node(Topology_t * topop, FabricData_t * pdtop, Node_t **nnp,
 			authenticNode = _validate_predef_fields(topop, pdtop, upstreamNodep, upstreamPortp,
 				&nodeInfo, &nodeDesc, &quarantineReasons, &expNodeInfo, forceLogAsWarn);
 		}
-
 		nodep = Node_Create(topop, &nodeInfo, nodeInfo.NodeType, nodeInfo.NumPorts + 1, &nodeDesc,
 			authenticNode);
 		if (nodep == NULL) {
@@ -1561,8 +2673,6 @@ _setup_node(Topology_t * topop, FabricData_t * pdtop, Node_t **nnp,
 				} else { // HFI
 					//node type may be spoofed so set it to correct value:
 					nodep->nodeInfo.NodeType = NI_TYPE_CA;
-					// if it is a HFI, the max num of ports is 1
-					nodep->nodeInfo.NumPorts = 1;
 					if(upstreamPortp->portData->portInfo.PortStates.s.PortState > IB_PORT_INIT) {
 						status = sm_bounce_link(topop, upstreamNodep, upstreamPortp);
 					}
@@ -1574,12 +2684,12 @@ _setup_node(Topology_t * topop, FabricData_t * pdtop, Node_t **nnp,
 				// and rechecked for quarantine Next sweep when it is back in
 				// INIT
 				(void)_stl_quarantine_node(topop, upstreamNodep, upstreamPortp, nodep,
-					quarantineReasons, &expNodeInfo, conPIp);
+					quarantineReasons, &expNodeInfo, conPIp, conPIEp);
 			} else {
 				if (!local) {
 					_stl_quarantine_reasons(topop, upstreamNodep, upstreamPortp, nodep,
-						quarantineReasons, &expNodeInfo, conPIp);
-					IB_LOG_WARN_FMT(__func__, "Link was bounced instead of quarantined to disable potentially unsecure traffic.");
+						quarantineReasons, &expNodeInfo, conPIp, conPIEp);
+					IB_LOG_WARN_FMT(__func__, "Link was bounced instead of quarantined to disable potentially insecure traffic.");
 				}
 			}
 			status = VSTATUS_BAD; goto bail;
@@ -1597,7 +2707,7 @@ _setup_node(Topology_t * topop, FabricData_t * pdtop, Node_t **nnp,
 		//Once the node is created, it passed the authentication and we
 		//validated switchinfo copy switchinfo.
 		if (nodeInfo.NodeType == NI_TYPE_SWITCH) {
-			// all switch specific information has been retreived
+			// all switch specific information has been retrieved
 			nodep->switchInfo = switchInfo;
 		}
 
@@ -1697,7 +2807,7 @@ _setup_node(Topology_t * topop, FabricData_t * pdtop, Node_t **nnp,
 		// attacker may attempt to use valid node GUID of an existing node, so
 		// authenticate the node in order to determine whether to continue to
 		// allow the node to be part of the fabric.
-		authenticNode = _stl_authentic_node(topop, upstreamNodep, upstreamPortp, &nodeInfo, NULL,
+		authenticNode = _stl_authentic_node(topop, upstreamNodep, upstreamPortp, &nodeInfo, NULL, NULL,
 			NULL, &quarantineReasons, 0);
 		nodeDesc = nodep->nodeDesc;
 
@@ -1736,13 +2846,13 @@ _setup_node(Topology_t * topop, FabricData_t * pdtop, Node_t **nnp,
 			memcpy((void *) attackerNodep->path, (void *) path, 64);
 			// quarantine the attacker node
 			(void) _stl_quarantine_node(topop, upstreamNodep, upstreamPortp, attackerNodep,
-				quarantineReasons, &expNodeInfo, NULL);
+				quarantineReasons, &expNodeInfo, NULL, NULL);
 			status = VSTATUS_BAD; goto bail;
 		}
 
 		if (!sm_config.loopback_mode && (nodep->nodeInfo.NodeType != nodeInfo.NodeType ||
 				((nodep->nodeInfo.NodeType == NI_TYPE_CA && nodeInfo.NodeType == NI_TYPE_CA) &&
-				(nodep->nodeInfo.PortGUID == nodeInfo.PortGUID || nodeInfo.u1.s.LocalPortNum == nodep->nodeInfo.u1.s.LocalPortNum)))) {
+				(nodep->nodeInfo.PortGUID == nodeInfo.PortGUID && nodeInfo.u1.s.LocalPortNum == nodep->nodeInfo.u1.s.LocalPortNum)))) {
 			char nodeDescStr[STL_NODE_DESCRIPTION_ARRAY_SIZE];
 			memcpy(nodeDescStr, nodeDesc.NodeString, STL_NODE_DESCRIPTION_ARRAY_SIZE);
 			nodeDescStr[STL_NODE_DESCRIPTION_ARRAY_SIZE - 1] = '\0';
@@ -1777,24 +2887,28 @@ _setup_node(Topology_t * topop, FabricData_t * pdtop, Node_t **nnp,
 	if (sm_dynamic_port_alloc()) {
 		/* allocate port record associated with the primary port of the node */
 		if ((portp->portData = sm_alloc_port(topop, nodep, portNumber)) == NULL) {
-			IB_LOG_ERROR_FMT(__func__, "cannot create primary port %d for node %s",
-				portNumber, sm_nodeDescString(nodep));
+			IB_LOG_ERROR_FMT(__func__, "cannot create primary port %d"FMT_PN" for node %s",
+				portp->index, sm_GetLogPortName(portp), sm_nodeDescString(nodep));
 			status = VSTATUS_BAD; goto bail;
 		}
 	}
 
 	if (!new_node) {
 		// This port may have failed to discover for various reasons (e.g.
-		// a failed Get(PortInfo)), or may have been legitimately DOWN at
-		// the time of discovery.
+		// a failed Get(PortInfo); or may have been legitimately DOWN at
+		// the time of discovery; or another discovery thread is actively
+		// processing the port).
 		if (portp->state <= IB_PORT_DOWN) {
-			IB_LOG_INFINI_INFO_FMT(__func__,
-				"Discovering node %s nodeGuid "FMT_U64" via inbound port %u which previously failed discovery.",
-				sm_nodeDescString(nodep), nodep->nodeInfo.NodeGUID, portNumber);
-			status = VSTATUS_BAD; goto bail;
+			if (smDebugPerf) {
+				IB_LOG_INFINI_INFO_FMT(__func__,
+					"Discovering node %s nodeGuid "FMT_U64" via inbound port %u which previously failed discovery is down: st=%d.",
+					sm_nodeDescString(nodep), nodep->nodeInfo.NodeGUID, portNumber, portp->state);
+			}
+			status = VSTATUS_AGAIN; goto bail;
 		}
 
 		conPIp = &portp->portData->portInfo;
+		conPIEp = &portp->portData->portInfoExtension;
 	}
 
 	// There can be a race condition where the state of local port of the
@@ -1808,12 +2922,12 @@ _setup_node(Topology_t * topop, FabricData_t * pdtop, Node_t **nnp,
 		 (upstreamPortp->state <= IB_PORT_INIT   && conPIp->PortStates.s.PortState == IB_PORT_ACTIVE)))
 	{
 		IB_LOG_INFINI_INFO_FMT(__func__, "Port states mismatched for"
-			" port[%d] of Node "FMT_U64 ":%s (State=%s), connected to port[%d]"
+			" port[%d]"FMT_PN" of Node "FMT_U64 ":%s (State=%s), connected to port[%d]"FMT_PN
 			" of Node "FMT_U64 ":%s (State=%s)",
-			upstreamPortp->index, upstreamNodep->nodeInfo.NodeGUID,
-			sm_nodeDescString(upstreamNodep), IbPortStateToText(upstreamPortp->state),
-			portNumber, nodeInfo.NodeGUID, nodeDesc.NodeString,
-			IbPortStateToText(conPIp->PortStates.s.PortState));
+			upstreamPortp->index, sm_GetLogPortName(upstreamPortp),
+			upstreamNodep->nodeInfo.NodeGUID, sm_nodeDescString(upstreamNodep),
+			IbPortStateToText(upstreamPortp->state), portNumber, sm_GetLogPortName(portp),
+			nodeInfo.NodeGUID, nodeDesc.NodeString, IbPortStateToText(conPIp->PortStates.s.PortState));
 		// sweep_discovery() will mark the link down
 		sm_request_resweep(0, 0, SM_SWEEP_REASON_ROUTING_FAIL);
 		status = VSTATUS_BAD; goto bail;
@@ -1825,8 +2939,8 @@ _setup_node(Topology_t * topop, FabricData_t * pdtop, Node_t **nnp,
 				/* allocate port record associated with the switch port */
 				if (!(swPortp->portData = sm_alloc_port(topop, nodep, 0))) {
 					IB_LOG_ERROR_FMT(__func__,
-						"failed to allocate switch port %d for node %s", 0,
-						sm_nodeDescString(nodep));
+						"failed to allocate switch port %d"FMT_PN" for node %s",
+						swPortp->index, sm_GetLogPortName(swPortp), sm_nodeDescString(nodep));
 					status = VSTATUS_BAD; goto bail;
 				}
 			}
@@ -1840,7 +2954,9 @@ _setup_node(Topology_t * topop, FabricData_t * pdtop, Node_t **nnp,
 		}
 
 	} else {
-		portp->portData->guid = portGuid;
+		// Construct port GUID for an HFI that might support multiple ports.
+		portp->portData->guid = NodeGUIDtoPortGUID(portGuid, portp->index);
+
 		// Default wire depth.
 		portp->portData->initWireDepth = -1;
 	}
@@ -1943,7 +3059,6 @@ _setup_node(Topology_t * topop, FabricData_t * pdtop, Node_t **nnp,
 
 		start_port = 0;
 		end_port = nodep->nodeInfo.NumPorts;
-
 		// if the switch supports adaptive routing, then allocate adaptive
 		// routing related structures
 		if (switchInfo.CapabilityMask.s.IsAdaptiveRoutingSupported) {
@@ -1958,6 +3073,7 @@ _setup_node(Topology_t * topop, FabricData_t * pdtop, Node_t **nnp,
 			}
 			if (sm_adaptiveRouting.enable) {
 				nodep->arSupport = 1;
+				if (switchInfo.CapabilityMask.s.IsFineGrainedSupported != 1) {
 				// We round up the allocation to a whole block.
 				if ((status = vs_pool_alloc(&sm_pool,
 					sizeof(STL_PORTMASK) * ROUNDUP(switchInfo.PortGroupCap+1,
@@ -1970,6 +3086,7 @@ _setup_node(Topology_t * topop, FabricData_t * pdtop, Node_t **nnp,
 					nodep->arSupport = 0;
 					IB_LOG_WARN0("No memory for "
 						"adaptive routing support");
+				}
 				}
 			}
 		}
@@ -2015,14 +3132,19 @@ _setup_node(Topology_t * topop, FabricData_t * pdtop, Node_t **nnp,
 			nodep->portStateInfo = portStateInfo;
 		}
 	} else {
-		start_port = portNumber;
-		end_port = portNumber;
+		start_port = 1;
+		end_port = nodep->nodeInfo.NumPorts;
 	}
 
 	STL_PORT_INFO *newPortInfos;
 	bitset_t needPortInfo, skipPorts, newlyDownPorts;
 
 	vs_pool_alloc(&sm_pool, sizeof(STL_PORT_INFO) * (end_port + 1), (void *)&newPortInfos );
+
+	STL_PORT_INFO_EXTENSION *newPortInfoExts = NULL;
+
+	vs_pool_alloc(&sm_pool, sizeof(STL_PORT_INFO_EXTENSION) * (end_port + 1), (void *)&newPortInfoExts );
+
 	bitset_init(&sm_pool, &needPortInfo, end_port + 1);
 	bitset_init(&sm_pool, &skipPorts, end_port + 1);
 	bitset_init(&sm_pool, &newlyDownPorts, end_port + 1);
@@ -2037,13 +3159,18 @@ _setup_node(Topology_t * topop, FabricData_t * pdtop, Node_t **nnp,
 
 		if (sm_dynamic_port_alloc()) {
 			if ((portp->portData = sm_alloc_port(topop, nodep, i)) == NULL) {
-				IB_LOG_ERROR_FMT(__func__, "cannot create port %d for node %s"
-					" nodeGuid "FMT_U64, i, sm_nodeDescString(nodep),
-					nodep->nodeInfo.NodeGUID);
+				IB_LOG_ERROR_FMT(__func__, "cannot create port %d"FMT_PN" for node %s"
+					" nodeGuid "FMT_U64, portp->index, sm_GetLogPortName(portp),
+					sm_nodeDescString(nodep), nodep->nodeInfo.NodeGUID);
 				continue;
 			}
 			// Default wire depth.
 			portp->portData->initWireDepth = -1;
+
+			// Assign Port GUID for non-switch ports yet to be visited
+			if (nodep->nodeInfo.NodeType != NI_TYPE_SWITCH) {
+				portp->portData->guid = NodeGUIDtoPortGUID(nodep->nodeInfo.NodeGUID, i);
+			}
 		}
 
 		/*
@@ -2086,6 +3213,8 @@ _setup_node(Topology_t * topop, FabricData_t * pdtop, Node_t **nnp,
 						//The Tx/RxActive values may have changed. Update in case.
 						newPortInfos[i].LinkWidthDowngrade.TxActive = nodep->portStateInfo[i].LinkWidthDowngradeTxActive;
 						newPortInfos[i].LinkWidthDowngrade.RxActive = nodep->portStateInfo[i].LinkWidthDowngradeRxActive;
+						// PortInfoExtension may have changed, update in case
+						newPortInfoExts[i] = cache_portp->portData->portInfoExtension;
 						continue;
 					}
 				}
@@ -2096,6 +3225,7 @@ _setup_node(Topology_t * topop, FabricData_t * pdtop, Node_t **nnp,
 			// Save the extra read since we've already read it.
 			// and we know the read was good.
 			newPortInfos[i] = *conPIp;
+			newPortInfoExts[i] = *conPIEp;
 			continue;
 		}
 
@@ -2131,13 +3261,16 @@ _setup_node(Topology_t * topop, FabricData_t * pdtop, Node_t **nnp,
 
 	if (!sm_config.use_aggregates) {
 		status = _get_portinfo_loop(fd, topop, nodep, &needPortInfo,
-			 newPortInfos, psc);
+			 newPortInfos, newPortInfoExts, psc);
 	} else {
 		status = _get_portinfo_aggr(fd, topop, nodep, &needPortInfo,
-			newPortInfos, psc);
-		if (status != VSTATUS_OK && status != VSTATUS_TIMEOUT_LIMIT) {
+			newPortInfos, (sm_is_node_portinfoext_supported(&nodep->nodeInfo)) ? newPortInfoExts : NULL, psc);
+
+		// If the aggregate request failed, then fallback to standard requests. 
+		if ((status != VSTATUS_OK && status != VSTATUS_TIMEOUT_LIMIT) ||
+			(bitset_find_first_one(&needPortInfo) != -1)) {
 			status = _get_portinfo_loop(fd, topop, nodep, &needPortInfo,
-				newPortInfos, psc);
+				newPortInfos, newPortInfoExts, psc);
 		}
 	}
 
@@ -2146,22 +3279,51 @@ _setup_node(Topology_t * topop, FabricData_t * pdtop, Node_t **nnp,
 		bitset_free(&skipPorts);
 		bitset_free(&newlyDownPorts);
 		vs_pool_free(&sm_pool, newPortInfos);
+		vs_pool_free(&sm_pool, newPortInfoExts);
 		goto bail;
 	}
 
 	for (i = start_port; i <= end_port; i++) {
 		portInfo = &newPortInfos[i];
+		portInfoExt = &newPortInfoExts[i];
+
 		if ((portp = sm_get_port(nodep, i)) == NULL) {
 			IB_LOG_ERROR_FMT(__func__, "get port %d for node %s failed",
 				i, sm_nodeDescString(nodep));
 			continue;
 		}
 
-		if (bitset_test(&skipPorts, i)) continue;
+		if (bitset_test(&skipPorts, i)) {
+			/*
+			 * A port that is already set up is not read again.  The local
+			 * HFI's other ports are in that state: they were set up with the
+			 * local node, and are reached here, over their own links, as a
+			 * node already known.  Their VirtualizationInfo has still not
+			 * been read, so read it now over the arrival path, using the
+			 * PortInfo the port already holds.  A port that already holds its
+			 * VPorts is left alone.
+			 *
+			 * Only an HFI is handled here, like the CA-only call at the end of
+			 * this function.  This read is not gated on the SrIov setting: with
+			 * SrIov off it is also what turns Virtualization off on such a
+			 * port, so a port that advertises support but has no VPorts costs
+			 * one extra Get(VirtualizationInfo) each time it is reached again.
+			 */
+			if (i == portNumber && !local &&
+				nodep->nodeInfo.NodeType == NI_TYPE_CA && portp->portData &&
+				portp->portData->vports == NULL &&
+				portp->state > IB_PORT_DOWN)
+				_discover_virtualization_info(fd, psc, nodep, portp,
+					&portp->portData->portInfo, &addr, &discnodestatus);
+			continue;
+		}
 
 		if (portStateInfo && portStateInfo[i].PortStates.s.PortState == IB_PORT_DOWN
 			&& !bitset_test(&newlyDownPorts, i))
 		{
+			goto cleanup_down_ports;
+		} else if (nodep->nodeInfo.NodeType == NI_TYPE_CA && portInfo->PortStates.s.PortState == IB_PORT_DOWN) {
+			portp->state = portInfo->PortStates.s.PortState;
 			goto cleanup_down_ports;
 		}
 
@@ -2173,18 +3335,18 @@ _setup_node(Topology_t * topop, FabricData_t * pdtop, Node_t **nnp,
 				topology_changed = 1;
 			IB_LOG_WARN_FMT(__func__,
 							"Failed to get PortInfo from NodeGUID " FMT_U64
-							" [%s] Port %d; Ignoring port!", nodep->nodeInfo.NodeGUID,
-							sm_nodeDescString(nodep), portp->index);
+							" [%s] Port %d"FMT_PN"; Ignoring port!", nodep->nodeInfo.NodeGUID,
+							sm_nodeDescString(nodep), portp->index, sm_GetLogPortName(portp));
 			sm_mark_link_down(topop, portp);
 			goto cleanup_down_ports;
 		}
 
 		if (portInfo->DiagCode.s.UniversalDiagCode != 0) {
 			IB_LOG_ERROR_FMT(__func__,
-							 "DiagCode of node %s index %d port %d: chain %d vendor %d universal %d",
+							 "DiagCode of node %s index %d port %d"FMT_PN": chain %d vendor %d universal %d",
 							 sm_nodeDescString(nodep), nodep->index, portp->index,
-							 portInfo->DiagCode.s.Chain, portInfo->DiagCode.s.VendorDiagCode,
-							 portInfo->DiagCode.s.UniversalDiagCode);
+							 sm_GetLogPortName(portp), portInfo->DiagCode.s.Chain,
+							 portInfo->DiagCode.s.VendorDiagCode, portInfo->DiagCode.s.UniversalDiagCode);
 
 			if (portInfo->DiagCode.s.UniversalDiagCode == DIAG_HARD_ERROR) {
 				sm_mark_link_down(topop, portp);
@@ -2197,6 +3359,9 @@ _setup_node(Topology_t * topop, FabricData_t * pdtop, Node_t **nnp,
 			if (portInfo->CapabilityMask3.s.VLSchedulingConfig ==
 					VL_SCHED_MODE_VLARB) {
 				nodep->vlArb = 1;
+			} else if (portInfo->CapabilityMask3.s.VLSchedulingConfig ==
+					VL_SCHED_MODE_BW_METER) {
+				nodep->bwMeter = 1;
 			}
 		}
 
@@ -2215,11 +3380,26 @@ _setup_node(Topology_t * topop, FabricData_t * pdtop, Node_t **nnp,
 		*(uint64_t *) & portp->portData->gid[8] =
 			ntoh64(*(uint64_t *) & portp->portData->gid[8]);
 		portp->portData->capmask = portInfo->CapabilityMask.AsReg32;
+		portp->portData->capmask2 = portInfo->CapabilityMask2.AsReg16;
 		portp->portData->capmask3 = portInfo->CapabilityMask3.AsReg16;
 		portp->portData->lid = portInfo->LID;
 		portp->portData->lmc = portInfo->s1.LMC;
 		portp->portData->mtuSupported = portInfo->MTU.Cap;
 		portp->state = portInfo->PortStates.s.PortState;
+		
+		// Process fields from newPortInfoExts
+		if (sm_is_portinfoext_needed(portp->index, &portp->portData->portInfo, &nodep->switchInfo, SM_PIE_CHECK_ALL)) {
+			// For now, no additional processing from newPortInfoExts is necessary.
+		}
+
+		/*
+		 * VirtualizationInfo is read over the path this node was reached by, so
+		 * it describes the arrival port only.  The node's other ports are read
+		 * when discovery reaches them through their own links.
+		 */
+		if (i == portNumber)
+			_discover_virtualization_info(fd, psc, nodep, portp, portInfo,
+				&addr, &discnodestatus);
 
 		oldnodep = sm_find_guid(&old_topology, nodep->nodeInfo.NodeGUID);
 		if (oldnodep) {
@@ -2249,19 +3429,52 @@ _setup_node(Topology_t * topop, FabricData_t * pdtop, Node_t **nnp,
 					if (portp->state > IB_PORT_INIT || portp->portData->lid != 0) {
 						IB_LOG_WARN_FMT(__func__,
 							"Node %s (GUID: " FMT_U64 ") attempted to change"
-							" LID on port %d from 0x%x to 0x%x."
+							" LID on port %d"FMT_PN" from 0x%x to 0x%x."
 							" Resetting to previous LID.",
 							sm_nodeDescString(nodep), nodep->nodeInfo.NodeGUID,
-							portp->index, oldportp->portData->lid, portp->portData->lid);
+							portp->index, sm_GetLogPortName(portp), oldportp->portData->lid,
+							portp->portData->lid);
 					}
 					portp->portData->lid = oldportp->portData->lid;
 					portp->portData->dirty.portInfo=1;
 				}
+
+				/* Copy PortInfoExtension related fields from the old topology. */
+				if (sm_is_portinfoext_needed(portp->index, &portp->portData->portInfo, &nodep->switchInfo, SM_PIE_CHECK_ALL)) {
+					// For now, no additional processing from newPortInfoExts is necessary.
+				}
 			}
 		}
 
-		/* save the portInfo and LinkDownReason*/
+		/* save the portInfo, portInfoExtension, and LinkDownReason*/
 		portp->portData->portInfo = newPortInfos[i];
+
+		portp->portData->portInfoExtension = newPortInfoExts[i];
+		if (sm_is_portinfoext_needed(portp->index, &portp->portData->portInfo, &nodep->switchInfo, SM_PIE_CHECK_PSD)) {
+			/* All ports are Atomic Ports.  Determine which ports are Native vs Sibling Ports */
+			if (sm_is_native_port(portp)) {
+				curNtvPortp = portp;
+
+				if (!StlIsPortInPortMask(nodep->nativePortMask, portp->index)) {
+					/* Add port to the Native Port mask of the node */
+					StlAddPortToPortMask(nodep->nativePortMask, i);
+				}
+			} else if (sm_is_native_port_sibling(curNtvPortp, portp)) {
+				/* Remove port from the Native Port mask of the node */
+				StlClearPortInPortMask(nodep->nativePortMask, portp->index);
+				if (sm_add_native_port_sibling(nodep, curNtvPortp, portp)) {
+					IB_LOG_WARN_FMT(__func__,
+									"NodeGUID " FMT_U64
+									" [%s] invalid Sibling Port %d"FMT_PN" of Native Port %d"FMT_PN"; Ignoring port!",
+									nodep->nodeInfo.NodeGUID, sm_nodeDescString(nodep),
+									portp->index, sm_GetLogPortName(portp), curNtvPortp->index,
+									sm_GetLogPortName(curNtvPortp));
+					sm_mark_link_down(topop, portp);
+					goto cleanup_down_ports;
+				}
+			}
+		}
+
 		sm_popo_update_port_state_with_ldr(&sm_popo, portp,
 			&portp->portData->portInfo.PortStates,
 			portp->portData->portInfo.LinkDownReason,
@@ -2304,7 +3517,22 @@ _setup_node(Topology_t * topop, FabricData_t * pdtop, Node_t **nnp,
 			}
 		}
 
-		portp->portData->vl0 = portInfo->VL.s2.Cap;
+		portp->portData->vl0 = Min(sm_config.operationalVLs, portInfo->VL.s2.Cap);
+		if (SM_IS_INVALID_VL_CAP(portp->index, portp->portData->vl0)) {
+			// WORKAROUND: Diagnostic enhancements to help debug credit loss issues
+			IB_LOG_WARN_FMT(__func__,
+				"Invalid minimal VL Cap derived for port[%d"FMT_PN":%s] of node %s, nodeGuid "FMT_U64
+				", updating from %d to %d.", portp->index, sm_GetLogPortName(portp),
+				StlPortStateToText(portp->state), sm_nodeDescString(nodep), nodep->nodeInfo.NodeGUID,
+				portp->portData->vl0, sm_config.operationalVLs);
+
+			portp->portData->vl0 = sm_config.operationalVLs;
+
+			IB_LOG_WARN_FMT(__func__,
+				"Minimal VL Cap derived from operationalVLs %d, PI.VL.s2.Cap %d",
+				sm_config.operationalVLs, portInfo->VL.s2.Cap);
+		}
+
 		/* we will only support one block of 8 guids for now */
 		portp->portData->guidCap = PORT_GUIDINFO_DEFAULT_RECORDS;	/* portInfo.GUIDCap; */
 		portp->portData->rate = linkWidthToRate(portp->portData);
@@ -2314,6 +3542,15 @@ _setup_node(Topology_t * topop, FabricData_t * pdtop, Node_t **nnp,
 		if (i == start_port || (nodep->index == 0 && i == sm_config.port)) {
 			int newLidCount;
 			Node_t *neighbor = sm_find_node(topop, portp->nodeno);
+
+			/* Port GUID may not have been initialized yet, because the link associated
+			 * with the port is still being discovered.
+			 */
+			if (portp->portData->guid == 0) {
+				// Construct port GUID for an HFI that supports multiple ports.
+				portp->portData->guid = NodeGUIDtoPortGUID(nodep->nodeInfo.PortGUID, portp->index); 
+			}
+
 			sm_update_or_assign_lid(portp, 0, &newLidCount, neighbor);
 
 			if (sm_config.sm_debug_lid_assign) {
@@ -2332,12 +3569,22 @@ _setup_node(Topology_t * topop, FabricData_t * pdtop, Node_t **nnp,
 			portp->portData->lid = STL_LID_RESERVED;
 		}
 
-		if ((portp->portData->vl0 < 1) || (portp->portData->vl0 > STL_MAX_VLS)) {
-			portp->portData->vl0 = 1;
+		if (SM_IS_INVALID_VL_CAP(portp->index, portp->portData->vl0)) {
+			// WORKAROUND: Diagnostic enhancements to help debug credit loss issues
+			IB_LOG_WARN_FMT(__func__,
+				"Invalid VL Cap for port[%d"FMT_PN"] of node %s, nodeGuid "FMT_U64
+				", updating from %d to %d.", portp->index, sm_GetLogPortName(portp),
+				sm_nodeDescString(nodep), nodep->nodeInfo.NodeGUID,
+				portp->portData->vl0, sm_config.operationalVLs);
+
+			portp->portData->vl0 = sm_config.operationalVLs;
 		}
 
 		if ((nodep->index != 0) || (portp->index != sm_config.port)) {
-			if ((portp->portData->capmask & PI_CM_IS_SM) != 0) {
+			/* DR path may not have been initialized yet, because the link
+			 * associated with the port is still being discovered.
+			 */
+			if ((sm_valid_port_dr_path(portp)) && ((portp->portData->capmask & PI_CM_IS_SM) != 0)) {
 				/* get and save the SmInfo of the SM node for later processing */
 				/* Note: If we encountered a temporarily non-responding node, skip this step */
 				status = _get_sminfo(topop, nodep, portp);
@@ -2346,6 +3593,7 @@ _setup_node(Topology_t * topop, FabricData_t * pdtop, Node_t **nnp,
 					bitset_free(&skipPorts);
 					bitset_free(&newlyDownPorts);
 					vs_pool_free(&sm_pool, newPortInfos);
+					vs_pool_free(&sm_pool, newPortInfoExts);
 					goto bail;
 				}
 			}
@@ -2353,9 +3601,9 @@ _setup_node(Topology_t * topop, FabricData_t * pdtop, Node_t **nnp,
 
 	  cleanup_down_ports:
 		/* keep track of live ports */
-		if (portp->state >= IB_PORT_INIT) {
+		if (!(bitset_test(&nodep->activePorts, portp->index)) && portp->state >= IB_PORT_INIT) {
 			bitset_set(&nodep->activePorts, portp->index);
-			INCR_PORT_COUNT(topop, nodep);
+			INCR_PORT_COUNT(topop, nodep, portp);
 
 			if (portp->state == IB_PORT_INIT) {
 				bitset_set(&nodep->initPorts, portp->index);
@@ -2367,7 +3615,7 @@ _setup_node(Topology_t * topop, FabricData_t * pdtop, Node_t **nnp,
 		} else if (nodep->nodeInfo.NodeType == NI_TYPE_SWITCH) {
 			if (sm_dynamic_port_alloc() && !portp->portData->linkPolicyViolation) {
 				/* free port record associated with the DOWN ports of switches */
-				/* except when port is only down administatively */
+				/* except when port is only down administratively */
 				sm_free_port(topop, portp);
 			}
 			if (!topology_changed) {
@@ -2393,6 +3641,12 @@ _setup_node(Topology_t * topop, FabricData_t * pdtop, Node_t **nnp,
 					}
 				}
 			}
+		} else if ((nodep->nodeInfo.NodeType == NI_TYPE_CA) && portp->state == IB_PORT_DOWN) {
+			if (sm_dynamic_port_alloc() && !portp->portData->linkPolicyViolation) {
+				/* free port record associated with the DOWN ports of CAs */
+				/* except when port is only down administratively */
+				sm_free_port(topop, portp);
+			}
 		}
 	}
 
@@ -2400,9 +3654,29 @@ _setup_node(Topology_t * topop, FabricData_t * pdtop, Node_t **nnp,
 	bitset_free(&skipPorts);
 	bitset_free(&newlyDownPorts);
 	vs_pool_free(&sm_pool, newPortInfos);
+	vs_pool_free(&sm_pool, newPortInfoExts);
 
 	if (nodep->nodeInfo.NodeType == NI_TYPE_SWITCH) {
 		start_port = 1;
+	}
+
+	/*
+	 * VPort discovery issues synchronous MAD Gets and therefore runs before the
+	 * final psc unlock below rather than inside the new-node setup block.
+	 */
+	if (new_node) {
+		smSetupNodeVPorts(nodep, psc, fd);
+	} else if (nodep->nodeInfo.NodeType == NI_TYPE_CA) {
+		/*
+		 * An HFI is first reached through one port; its other ports are
+		 * reached later, over their own links, and arrive here as a node
+		 * already known.  The port loop above has just read this arrival
+		 * port's VirtualizationInfo over its own path, so its VPorts can be
+		 * discovered now.  Ports that already hold their VPorts, that have no
+		 * path yet, or that are not virtualized are skipped, so each port is
+		 * probed once per sweep.
+		 */
+		smSetupNodeVPorts(nodep, psc, fd);
 	}
 
 	if (new_node == 1) {
@@ -2428,6 +3702,7 @@ bail:
 	}
 
 	if (nnp && new_node) *nnp = nodep;
+
 	IB_EXIT(__func__, status);
 	return status;
 }
@@ -2478,7 +3753,7 @@ _discover_workitem_free(DiscoveryWorkItem_t *disc_workitem)
 
 // When a node is discovered, the path to discovering it is saved as the DR
 // path to that node. If we allow discovery to run in a fully parallel manner
-// we can end up with non-optimial DR paths. In the worst case this could lead
+// we can end up with non-optimal DR paths. In the worst case this could lead
 // to nodes appearing to be more than 64 hops away when they are not.
 //
 // To prevent this, we use barriers to ensure that all nodes of "N" hops
@@ -2491,7 +3766,7 @@ _discover_workitem_free(DiscoveryWorkItem_t *disc_workitem)
 //
 // This can actually be done neatly by having the barrier worker check to see
 // if new nodes have been added to the work queue since the last barrier was
-// invoked and, if so, enqueueing a new barrer at the current end of the work
+// invoked and, if so, enqueueing a new barrier at the current end of the work
 // queue.
 //
 static void
@@ -2499,7 +3774,7 @@ _barrier_worker(ParallelSweepContext_t* psc, ParallelWorkItem_t* pwi)
 {
 	DiscoveryWorkItem_t *disc_item = PARENT_STRUCT(pwi, DiscoveryWorkItem_t, item);
 	if (disc_item->ctx->new_level_found) {
-		// It would be cool if we could just re-use the old barrier item
+		// It would be cool if we could just reuse the old barrier item
 		// but we can't because it's still in the work queue, acting as a barrier.
 		// So, we have to create a new one.
     	DiscoveryWorkItem_t *barrier = _discover_workitem_alloc(disc_item->ctx,
@@ -2538,12 +3813,44 @@ _discover_worker(ParallelSweepContext_t* psc, ParallelWorkItem_t* pwi)
 			status = sm_topop->routingModule->funcs.post_process_discovery(
 				sm_topop, VSTATUS_NOT_MASTER, disc_item->ctx->routing_context);
 			goto bail;
+		} else if (status == VSTATUS_AGAIN) {
+			if (disc_item->retries++ > sm_config.max_retries) {
+				IB_LOG_WARN_FMT(__func__,
+					" unable to setup port[%d"FMT_PN"] of node %s, nodeGuid "FMT_U64
+					", retries exceeded ignoring port!", disc_item->upstream_portp->index,
+					sm_GetLogPortName(disc_item->upstream_portp), sm_nodeDescString(disc_item->upstream_nodep),
+					disc_item->upstream_nodep->nodeInfo.NodeGUID);
+				sm_mark_link_down(sm_topop, disc_item->upstream_portp);
+				topology_changed = 1;	/* indicates a fabric change has been detected */
+
+#ifndef __VXWORKS__
+				// Self-quarantining not implementing for ESM due to ESM
+				// presumably having multiple ports to the fabric
+				Node_t *sm_nodep = sm_topop->node_head;
+				Port_t *sm_portp = sm_get_port(sm_nodep, sm_config.port);
+				if (disc_item->upstream_nodep == sm_nodep && disc_item->upstream_portp == sm_portp &&
+						sm_portp && sm_portp->portData->neighborQuarantined) {
+					sm_peer_quarantined = 1;
+					IB_LOG_ERROR_FMT(__func__, "SM neighbor is quarantined."
+						" Cannot manage fabric. Transitioning to NOTACTIVE.");
+					sm_transition(SM_STATE_NOTACTIVE);
+					psc_stop(psc);
+				}
+#endif
+				goto bail;
+			} else {
+				// Retry the work item.
+				psc_add_work_item(psc, &disc_item->item);
+				psc_unlock(psc);
+				(void)vs_thread_sleep(VTIMER_1S);
+				return;
+			}
 		} else if (status != VSTATUS_OK) {
 			IB_LOG_WARN_FMT(__func__,
-				" unable to setup port[%d] of node %s, nodeGuid "FMT_U64
-				", ignoring port!", disc_item->upstream_portp->index,
-				sm_nodeDescString(disc_item->upstream_nodep),
-				disc_item->upstream_nodep->nodeInfo.NodeGUID);
+				" unable to setup port[%d"FMT_PN"] of node %s, nodeGuid "FMT_U64
+				", ignoring port: st=%d!", disc_item->upstream_portp->index,
+				sm_GetLogPortName(disc_item->upstream_portp), sm_nodeDescString(disc_item->upstream_nodep),
+				disc_item->upstream_nodep->nodeInfo.NodeGUID, status);
 			sm_mark_link_down(sm_topop, disc_item->upstream_portp);
 			topology_changed = 1;	/* indicates a fabric change has been detected */
 
@@ -2578,7 +3885,10 @@ _discover_worker(ParallelSweepContext_t* psc, ParallelWorkItem_t* pwi)
 	}
 
 	// At this point the node is either the local HSM node or a switch.
-	// If we exploring a switch, we have a lot of egress ports to examine.
+	// The ports associated with the other host nodes will be discovered
+	// when processing the switches.
+	//
+	// If we are exploring a switch, we have a lot of egress ports to examine.
 	if (new_np->nodeInfo.NodeType == NI_TYPE_SWITCH) {
 		start_port = 1;
 		end_port = new_np->nodeInfo.NumPorts;
@@ -2617,7 +3927,7 @@ _discover_worker(ParallelSweepContext_t* psc, ParallelWorkItem_t* pwi)
 		if (!new_pp || new_pp->state < IB_PORT_INIT) {
 			// Link is down.
 			continue;
-		} else if (new_pp->nodeno != -1 && new_pp->nodeno != -1) {
+		} else if (sm_valid_port_neighbor(new_pp)) {
 			// Neighbor has already been set up.
 			continue;
 		}
@@ -2774,6 +4084,7 @@ sweep_discovery(SweepContext_t *sweep_context)
 
 	// compute maximums and invoke routing hooks (after bfs reordering to
 	// prevent routing engines from seeing nondeterministic orders)
+
 	for_all_nodes(sm_topop, nodep) {
 		for_all_physical_ports(nodep, portp) {
 			if (sm_valid_port(portp) && portp->state >= IB_PORT_INIT) {
@@ -2922,9 +4233,9 @@ sweep_discovery(SweepContext_t *sweep_context)
 							if (!portp->portData->cableInfo) {
 								IB_LOG_ERROR_FMT(__func__, "Failed to copy cable "
 									"data from old_topology to current topology"
-									".  Node %s node GUID "FMT_U64" port %d",
+									".  Node %s node GUID "FMT_U64" port %d"FMT_PN,
 									sm_nodeDescString(nodep), nodep->nodeInfo.NodeGUID,
-									portp->index);
+									portp->index, sm_GetLogPortName(portp));
 							}
 						}
 

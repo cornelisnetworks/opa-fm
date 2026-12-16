@@ -1,6 +1,7 @@
 /* BEGIN_ICS_COPYRIGHT5 ****************************************
 
 Copyright (c) 2015-2020, Intel Corporation
+Copyright (c) 2021-2026, Cornelis Networks
 
 Redistribution and use in source and binary forms, with or without
 modification, are permitted provided that the following conditions are met:
@@ -10,7 +11,7 @@ modification, are permitted provided that the following conditions are met:
     * Redistributions in binary form must reproduce the above copyright
       notice, this list of conditions and the following disclaimer in the
       documentation and/or other materials provided with the distribution.
-    * Neither the name of Intel Corporation nor the names of its contributors
+    * Neither the name of Cornelis Networks nor the names of its contributors
       may be used to endorse or promote products derived from this software
       without specific prior written permission.
 
@@ -84,6 +85,10 @@ pm_counter_t pmCounters[pmCountersMax] = {
 	[pmCounterGetErrorPortCounters]		= { "PM TX GET(ErrorPortCounters)", 0, 0, 0 },
 	[pmCounterGetErrorInfo]				= { "PM TX GET(ErrorInfo)", 0, 0, 0 },
 	[pmCounterSetErrorInfo]				= { "PM TX SET(ErrorInfo)", 0, 0, 0 },
+	[pmCounterGetVPortCounters]			= { "PM TX GET(VPortCounters)", 0, 0, 0 },
+	[pmCounterGetAllCounters]			= { "PM TX GET(AllCounters)", 0, 0, 0 },
+	[pmCounterGetFrequentCounters]		= { "PM TX GET(FrequentCounters)", 0, 0, 0 },
+	[pmCounterGetInfrequentCounters]	= { "PM TX GET(InfrequentCounters)", 0, 0, 0 },
 
 	[pmCounterRxGetResp]			= { "PM RX GETRESP(*)", 0, 0, 0 },
 
@@ -117,6 +122,7 @@ pm_counter_t pmCounters[pmCountersMax] = {
 	[pmCounterPaRxGetVFPortCtrs]        = { "PA RX GET(VFPortCtrs)", 0, 0, 0 },
 	[pmCounterPaRxClrVFPortCtrs]        = { "PA RX GET(ClrVFPortCtrs)", 0, 0, 0 },
 	[pmCounterPaRxGetVFFocusPorts]      = { "PA RX GET(VFFocusPorts)", 0, 0, 0 },
+	[pmCounterPaRxGetPortCtrsG2]        = { "PA RX GET(PortCtrsG2)", 0, 0, 0 },
 	[pmCounterPaRxGetFocusPortsMultiSelect]
 	                                   = { "PA RX GET(FocusPortsMultiSelect)", 0, 0, 0 },
 

@@ -1,6 +1,7 @@
 /* BEGIN_ICS_COPYRIGHT7 ****************************************
 
 Copyright (c) 2015-2020, Intel Corporation
+Copyright (c) 2021-2026, Cornelis Networks
 
 Redistribution and use in source and binary forms, with or without
 modification, are permitted provided that the following conditions are met:
@@ -10,7 +11,7 @@ modification, are permitted provided that the following conditions are met:
     * Redistributions in binary form must reproduce the above copyright
       notice, this list of conditions and the following disclaimer in the
       documentation and/or other materials provided with the distribution.
-    * Neither the name of Intel Corporation nor the names of its contributors
+    * Neither the name of Cornelis Networks nor the names of its contributors
       may be used to endorse or promote products derived from this software
       without specific prior written permission.
 
@@ -721,9 +722,9 @@ _propagate_coord_through_port(DorDiscoveryState_t *state,
 
 	if (state->scsAvailable < dorTop->minReqScs) {
 		IB_LOG_ERROR_FMT(__func__,
-				"NodeGUID "FMT_U64" [%s] Port %d has only %d SC(s). "
+				"NodeGUID "FMT_U64" [%s] Port %d"FMT_PN" has only %d SC(s). "
 				"Minimum required SCs for ISLs for given DOR configuration is %d.",
-				nodep->nodeInfo.NodeGUID, sm_nodeDescString(nodep), portp->index,
+				nodep->nodeInfo.NodeGUID, sm_nodeDescString(nodep), portp->index, sm_GetLogPortName(portp),
 				state->scsAvailable, dorTop->minReqScs);
 		return VSTATUS_BAD;
 	}
@@ -744,9 +745,9 @@ _propagate_coord_through_port(DorDiscoveryState_t *state,
 			if (status != VSTATUS_OK) {
 				IB_LOG_ERROR_FMT(__func__,
 				       "Failed to extend dimension %d, direction %d in map between "
-				       "NodeGUID "FMT_U64" [%s] Port %d and NodeGUID "FMT_U64" [%s] Port %d; rc: %d",
+				       "NodeGUID "FMT_U64" [%s] Port %d"FMT_PN" and NodeGUID "FMT_U64" [%s] Port %d; rc: %d",
 				       dimension, direction,
-				       nodep->nodeInfo.NodeGUID, sm_nodeDescString(nodep), portp->index,
+				       nodep->nodeInfo.NodeGUID, sm_nodeDescString(nodep), portp->index, sm_GetLogPortName(portp),
 				       neighborNodep->nodeInfo.NodeGUID, sm_nodeDescString(neighborNodep), portp->portno,
 				       status);
 				return status;
@@ -763,9 +764,9 @@ _propagate_coord_through_port(DorDiscoveryState_t *state,
 						if (status != VSTATUS_OK) {
 							IB_LOG_ERROR_FMT(__func__,
 							       "Failed to extend dimension %d, direction %d in map between "
-							       "NodeGUID "FMT_U64" [%s] Port %d and NodeGUID "FMT_U64" [%s] Port %d; rc: %d",
+							       "NodeGUID "FMT_U64" [%s] Port %d"FMT_PN" and NodeGUID "FMT_U64" [%s] Port %d; rc: %d",
 							       dimension, direction,
-							       nodep->nodeInfo.NodeGUID, sm_nodeDescString(nodep), portp->index,
+							       nodep->nodeInfo.NodeGUID, sm_nodeDescString(nodep), portp->index, sm_GetLogPortName(portp),
 							       neighborNodep->nodeInfo.NodeGUID, sm_nodeDescString(neighborNodep), portp->portno,
 							       status);
 							return status;
@@ -774,10 +775,10 @@ _propagate_coord_through_port(DorDiscoveryState_t *state,
 					} else {
 						IB_LOG_ERROR_FMT(__func__,
 						       "Failed to find created dimension which corresponds to port pair %d %d while traversing link between "
-						       "NodeGUID "FMT_U64" [%s] Port %d and NodeGUID "FMT_U64" [%s] Port %d",
+						       "NodeGUID "FMT_U64" [%s] Port %d"FMT_PN" and NodeGUID "FMT_U64" [%s] Port %d",
 						       portp->index, portp->portno,
-						       nodep->nodeInfo.NodeGUID, sm_nodeDescString(nodep), portp->index,
-					    	   neighborNodep->nodeInfo.NodeGUID, sm_nodeDescString(neighborNodep), portp->portno);
+						       nodep->nodeInfo.NodeGUID, sm_nodeDescString(nodep), portp->index, sm_GetLogPortName(portp),
+						           neighborNodep->nodeInfo.NodeGUID, sm_nodeDescString(neighborNodep), portp->portno);
 						return VSTATUS_BAD;
 					}
 				}
@@ -788,8 +789,8 @@ _propagate_coord_through_port(DorDiscoveryState_t *state,
 			if (status != VSTATUS_OK) {
 				IB_LOG_ERROR_FMT(__func__,
 				       "Failed to create dimension in map between "
-				       "NodeGUID "FMT_U64" [%s] Port %d and NodeGUID "FMT_U64" [%s] Port %d; rc: %d",
-				       nodep->nodeInfo.NodeGUID, sm_nodeDescString(nodep), portp->index,
+				       "NodeGUID "FMT_U64" [%s] Port %d"FMT_PN" and NodeGUID "FMT_U64" [%s] Port %d; rc: %d",
+				       nodep->nodeInfo.NodeGUID, sm_nodeDescString(nodep), portp->index, sm_GetLogPortName(portp),
 				       neighborNodep->nodeInfo.NodeGUID, sm_nodeDescString(neighborNodep), portp->portno,
 				       status);
 				return status;
@@ -800,8 +801,8 @@ _propagate_coord_through_port(DorDiscoveryState_t *state,
 		// egress port was found, but ingress port on the other side is
 		// not what was expected based on a previously discovered mapping
 		IB_LOG_ERROR_FMT(__func__,
-		       "NodeGUID "FMT_U64" [%s] Port %d is not cabled consistently with the rest of the fabric",
-		       nodep->nodeInfo.NodeGUID, sm_nodeDescString(nodep), portp->index);
+		       "NodeGUID "FMT_U64" [%s] Port %d"FMT_PN" is not cabled consistently with the rest of the fabric",
+		       nodep->nodeInfo.NodeGUID, sm_nodeDescString(nodep), portp->index, sm_GetLogPortName(portp));
 		return VSTATUS_BAD;
 		break;
 	}
@@ -861,8 +862,8 @@ _propagate_coord_through_port(DorDiscoveryState_t *state,
 				_coord_to_string(topop, neighborDorNode->coords, b2);
 				IB_LOG_ERROR_FMT(__func__,"Neighbor node assigned illegal"
 					" coordinate when traversing link from NodeGUID "FMT_U64" [%s]"
-					" %s Port %d to NodeGUID "FMT_U64" [%s] %s Port %d.",
-					nodep->nodeInfo.NodeGUID, sm_nodeDescString(nodep), b1, portp->index,
+					" %s Port %d"FMT_PN" to NodeGUID "FMT_U64" [%s] %s Port %d.",
+					nodep->nodeInfo.NodeGUID, sm_nodeDescString(nodep), b1, portp->index, sm_GetLogPortName(portp),
 					neighborNodep->nodeInfo.NodeGUID, sm_nodeDescString(neighborNodep),
 					b2, portp->portno);
 				return VSTATUS_BAD;
@@ -875,10 +876,10 @@ _propagate_coord_through_port(DorDiscoveryState_t *state,
 		if (dim->hyperlink) {
 			if (is_configured_toroidal(portp->index, portp->portno)) {
 				IB_LOG_WARN_FMT(__func__, "Hyperlink configured as toroidal between "
-	 					        "NodeGUID "FMT_U64" [%s] Port %d and NodeGUID "FMT_U64" [%s] Port %d"
+						        "NodeGUID "FMT_U64" [%s] Port %d"FMT_PN" and NodeGUID "FMT_U64" [%s] Port %d"
 								" ignoring config, it cannot be toroidal",
-				 		        nodep->nodeInfo.NodeGUID, sm_nodeDescString(nodep), portp->index,
-	               			    neighborNodep->nodeInfo.NodeGUID, sm_nodeDescString(neighborNodep), portp->portno);
+						        nodep->nodeInfo.NodeGUID, sm_nodeDescString(nodep), portp->index, sm_GetLogPortName(portp),
+						        neighborNodep->nodeInfo.NodeGUID, sm_nodeDescString(neighborNodep), portp->portno);
 			}
 		} else if (dim->direction > 0) {
 			if (dorNode->coords[dim->dimension] == dorTop->coordMaximums[dim->dimension] &&
@@ -887,31 +888,31 @@ _propagate_coord_through_port(DorDiscoveryState_t *state,
 					if (sm_config.smDorRouting.debug) {
 						IB_LOG_VERBOSE_FMT(__func__,
 						       "Found toroidal link for dimension %d in (direction %d, coord bounds [%d, %d]) between "
-						       "NodeGUID "FMT_U64" [%s] Port %d and NodeGUID "FMT_U64" [%s] Port %d",
+						       "NodeGUID "FMT_U64" [%s] Port %d"FMT_PN" and NodeGUID "FMT_U64" [%s] Port %d",
 						       dim->dimension, dim->direction,
 					    	   dorTop->coordMinimums[dim->dimension],
 						       dorTop->coordMaximums[dim->dimension],
-						       nodep->nodeInfo.NodeGUID, sm_nodeDescString(nodep), portp->index,
+						       nodep->nodeInfo.NodeGUID, sm_nodeDescString(nodep), portp->index, sm_GetLogPortName(portp),
 						       neighborNodep->nodeInfo.NodeGUID, sm_nodeDescString(neighborNodep), portp->portno);
 					}
 				} else {
 					if (port_pair_needs_warning(portp->index, portp->portno)) {
 						IB_LOG_WARN_FMT(__func__, "Disabling toroidal link between "
-	 							        "NodeGUID "FMT_U64" [%s] Port %d and NodeGUID "FMT_U64" [%s] Port %d"
+								        "NodeGUID "FMT_U64" [%s] Port %d"FMT_PN" and NodeGUID "FMT_U64" [%s] Port %d"
 										" as the dimension has not been configured as toroidal",
-						 		        nodep->nodeInfo.NodeGUID, sm_nodeDescString(nodep), portp->index,
-	                				    neighborNodep->nodeInfo.NodeGUID, sm_nodeDescString(neighborNodep), portp->portno);
+								        nodep->nodeInfo.NodeGUID, sm_nodeDescString(nodep), portp->index, sm_GetLogPortName(portp),
+								        neighborNodep->nodeInfo.NodeGUID, sm_nodeDescString(neighborNodep), portp->portno);
 					}
 					sm_mark_link_down(topop, portp);
 					topology_changed = 1;
 				}
 			} else if ((neighborDorNode->coords[dim->dimension] - dorNode->coords[dim->dimension]) > 1) {
-				/* This is a wrap around link that is not between the maximum and minimum co-ordinates */
+				/* This is a wrap around link that is not between the maximum and minimum coordinates */
 				IB_LOG_WARN_FMT(__func__, "Disabling wrap around link between "
-	 					        "NodeGUID "FMT_U64" [%s] Port %d and NodeGUID "FMT_U64" [%s] Port %d"
+					        "NodeGUID "FMT_U64" [%s] Port %d"FMT_PN" and NodeGUID "FMT_U64" [%s] Port %d"
 								" as this link is not between the end nodes of this dimension",
-				 		        nodep->nodeInfo.NodeGUID, sm_nodeDescString(nodep), portp->index,
-	               			    neighborNodep->nodeInfo.NodeGUID, sm_nodeDescString(neighborNodep), portp->portno);
+					        nodep->nodeInfo.NodeGUID, sm_nodeDescString(nodep), portp->index, sm_GetLogPortName(portp),
+					        neighborNodep->nodeInfo.NodeGUID, sm_nodeDescString(neighborNodep), portp->portno);
 
 				sm_mark_link_down(topop, portp);
 				topology_changed = 1;
@@ -923,31 +924,31 @@ _propagate_coord_through_port(DorDiscoveryState_t *state,
 					if (sm_config.smDorRouting.debug) {
 						IB_LOG_VERBOSE_FMT(__func__,
 						       "Found toroidal link for dimension %d in (direction %d, coord bounds [%d, %d]) between "
-						       "NodeGUID "FMT_U64" [%s] Port %d and NodeGUID "FMT_U64" [%s] Port %d",
+						       "NodeGUID "FMT_U64" [%s] Port %d"FMT_PN" and NodeGUID "FMT_U64" [%s] Port %d",
 						       dim->dimension, dim->direction,
 					    	   dorTop->coordMinimums[dim->dimension],
 						       dorTop->coordMaximums[dim->dimension],
-						       nodep->nodeInfo.NodeGUID, sm_nodeDescString(nodep), portp->index,
+						       nodep->nodeInfo.NodeGUID, sm_nodeDescString(nodep), portp->index, sm_GetLogPortName(portp),
 						       neighborNodep->nodeInfo.NodeGUID, sm_nodeDescString(neighborNodep), portp->portno);
 					}
 				} else {
 					if (port_pair_needs_warning(portp->index, portp->portno)) {
 						IB_LOG_WARN_FMT(__func__, "Disabling toroidal link between "
-		 						        "NodeGUID "FMT_U64" [%s] Port %d and NodeGUID "FMT_U64" [%s] Port %d"
+									        "NodeGUID "FMT_U64" [%s] Port %d"FMT_PN" and NodeGUID "FMT_U64" [%s] Port %d"
 										" as the dimension has not been configured as toroidal",
-						 		        nodep->nodeInfo.NodeGUID, sm_nodeDescString(nodep), portp->index,
-	            	    			    neighborNodep->nodeInfo.NodeGUID, sm_nodeDescString(neighborNodep), portp->portno);
+								        nodep->nodeInfo.NodeGUID, sm_nodeDescString(nodep), portp->index, sm_GetLogPortName(portp),
+								        neighborNodep->nodeInfo.NodeGUID, sm_nodeDescString(neighborNodep), portp->portno);
 					}
 					sm_mark_link_down(topop, portp);
 					topology_changed = 1;
 				}
 			} else if ((dorNode->coords[dim->dimension] - neighborDorNode->coords[dim->dimension]) > 1) {
-				/* This is a wrap around link that is not between the maximum and minimum co-ordinates */
+				/* This is a wrap around link that is not between the maximum and minimum coordinates */
 				IB_LOG_WARN_FMT(__func__, "Disabling wrap around link between "
-	 					        "NodeGUID "FMT_U64" [%s] Port %d and NodeGUID "FMT_U64" [%s] Port %d"
+					        "NodeGUID "FMT_U64" [%s] Port %d"FMT_PN" and NodeGUID "FMT_U64" [%s] Port %d"
 								" as this link is not between the end nodes of this dimension",
-				 		        nodep->nodeInfo.NodeGUID, sm_nodeDescString(nodep), portp->index,
-	               			    neighborNodep->nodeInfo.NodeGUID, sm_nodeDescString(neighborNodep), portp->portno);
+					        nodep->nodeInfo.NodeGUID, sm_nodeDescString(nodep), portp->index, sm_GetLogPortName(portp),
+					        neighborNodep->nodeInfo.NodeGUID, sm_nodeDescString(neighborNodep), portp->portno);
 				sm_mark_link_down(topop, portp);
 				topology_changed = 1;
 			}
@@ -1335,7 +1336,7 @@ _generate_scsc_map(Topology_t *topop, Node_t *switchp, int getSecondary, int *nu
 			firstSC = sm_SLtoSC[i];
 			secondSC = thirdSC = -1;
 
-			// Intialize to self (for mcast SL where there may be one SC for routing)
+			// Initialize to self (for mcast SL where there may be one SC for routing)
 			scscBadTurn.SCSCMap[firstSC].SC = firstSC;
 
 			for (j=firstSC+1; j<STL_MAX_SCS; j++) {
@@ -1380,7 +1381,7 @@ _generate_scsc_map(Topology_t *topop, Node_t *switchp, int getSecondary, int *nu
 			firstSC = sm_SLtoSC[i];
 			setsComplete = 0;
 
-			// Intialize to self (for mcast SL where there may be one SC for routing)
+			// Initialize to self (for mcast SL where there may be one SC for routing)
 			scsc0.SCSCMap[firstSC].SC = firstSC;
 			scscPlus1.SCSCMap[firstSC].SC = firstSC;
 
@@ -1646,6 +1647,83 @@ done:
 	return VSTATUS_OK;
 }
 
+//===========================================================================//
+// Downstream portenable bitmap for Congestion Exchange
+// If allPorts is set, the same downstream portenable bitmap is valid for
+// ports in portMask.
+//
+static boolean
+_fill_stl_downstream_portmap(Topology_t *topop, Node_t *nodep, uint8_t portIndex,
+				STL_PORTMASK *dsportmap, STL_PORTMASK *portmask, boolean *allPorts)
+{
+	int 	dim, ingressDim, pos, ingressPos;
+	int		downstreamInUse = 0;
+	Port_t	*oportp = NULL;
+	Node_t  *nnodep = NULL;
+
+	if (!sm_config.cong_exchange.downstream_enable) {
+		return sm_routing_func_fill_stl_downstream_portmap(topop, nodep, portIndex, dsportmap, portmask, allPorts);
+	}
+
+	// Set downstream to same or higher dimension ports.
+	memset((void*)dsportmap, 0, sizeof(STL_PORTMASK) * STL_MAX_PORTMASK);
+	memset((void*)portmask, 0, sizeof(STL_PORTMASK) * STL_MAX_PORTMASK);
+
+	ingressDim = get_configured_dimension_for_port(portIndex);
+	ingressPos = get_configured_port_pos_in_dim(ingressDim, portIndex);
+
+	for_all_physical_ports(nodep, oportp) {
+		if (!sm_valid_port(oportp)) continue;
+
+		if (portIndex == oportp->index) {
+			StlAddPortToPortMask(portmask, oportp->index);
+			continue;
+		}
+
+		dim = get_configured_dimension_for_port(oportp->index);
+
+		// Don't include lower dimension, not a typical path.
+		if (dim < ingressDim) continue;
+
+		// Get direction
+		pos = get_configured_port_pos_in_dim(dim, oportp->index);
+
+		// Program ports in same dim/direction identically, but
+		// exclude from downstream (reverse path).
+		if (dim == ingressDim && pos == ingressPos) {
+			StlAddPortToPortMask(portmask, oportp->index);
+			continue;
+		}
+
+		// Verify Neighbor Supports CongExch before adding to Downstream
+		nnodep = sm_find_node(topop, oportp->nodeno);
+		if (nnodep && nnodep->nodeInfo.NodeType == NI_TYPE_SWITCH && 
+			nnodep->switchInfo.CapabilityMask.s.IsCongestionExchangeSupported) {
+			StlAddPortToPortMask(dsportmap, oportp->index);
+			downstreamInUse = 1;
+		}
+	}
+	*allPorts = 1;
+
+	if (sm_config.cong_exchange.debug) {
+		char	ports[80];
+		char	dsports[80];
+		FormatStlPortMask(ports, portmask, nodep->nodeInfo.NumPorts, 80);
+		FormatStlPortMask(dsports, dsportmap, nodep->nodeInfo.NumPorts, 80);
+
+		IB_LOG_INFINI_INFO_FMT(__func__, "Switch %s port %d: allPorts:%d %s downstream %s",
+			sm_nodeDescString(nodep), portIndex, (int)*allPorts, ports, dsports);
+	}
+
+	return downstreamInUse;
+}
+
+static boolean
+_fill_stl_switch_telemetry_exchange(Topology_t *topop, Node_t *nodep, uint8_t portIndex, STL_SWITCH_TELEM_EXG_CONFIG *tec, STL_SWITCH_TELEM_EXG_TX_PORT_BLK *teb, STL_PORTMASK *portmask, boolean *allPorts,
+	STL_PORT_INFO_EXTENSION *pie)
+{
+	return sm_routing_func_fill_stl_switch_telemetry_exchange(topop, nodep, portIndex, tec, teb, portmask, allPorts, pie);
+}
 
 //===========================================================================//
 // XFT CALCULATION AND HELPERS
@@ -1760,7 +1838,7 @@ _setup_pgfdb(struct _Topology *topop, struct _Node * srcSw, struct _Node * dstSw
 		srcSw->arChange |= (rc > 0);
 		srcSw->switchInfo.PortGroupTop = srcSw->pgtLen;
 
-		//PGFT is independent of LFT with LMC, though it's supposed to re-use the LMC data
+		//PGFT is independent of LFT with LMC, though it's supposed to reuse the LMC data
 		PORT * pgft = sm_Node_get_pgft_wr(srcSw);
 		uint32_t pgftLen = sm_Node_get_pgft_size(srcSw);
 
@@ -2003,7 +2081,8 @@ _calculate_lft(Topology_t * topop, Node_t *switchp)
 					// In this case, the target LID(s) are directly
 					// connected to the local switchp port.
 					if (!numPorts) {
-						switchp->lft[currentLid] = toSwitchPortp->index;
+						switchp->lft[currentLid] =
+							sm_routing_get_lft_port_entry(switchp, currentLid, toSwitchPortp->index);
 						continue;
 					}
 
@@ -2013,7 +2092,8 @@ _calculate_lft(Topology_t * topop, Node_t *switchp)
 						continue;
 					}
 
-					switchp->lft[currentLid] = portGroup[(i+j)%numPorts];
+					switchp->lft[currentLid] =
+						sm_routing_get_lft_port_entry(switchp, currentLid, portGroup[(i+j)%numPorts]);
 					j++;
 
 					incr_lids_routed(topop, switchp, switchp->lft[currentLid]);
@@ -2028,7 +2108,8 @@ _calculate_lft(Topology_t * topop, Node_t *switchp)
 		}
 
 		for (j=0; j<routeLastCount; j++) {
-			switchp->lft[routeLast[j]] = portGroup[i%numPorts];
+			switchp->lft[routeLast[j]] =
+				sm_routing_get_lft_port_entry(switchp, routeLast[j], portGroup[i%numPorts]);
 			i++;
 			incr_lids_routed(topop, switchp, switchp->lft[routeLast[j]]);
 		}
@@ -2037,7 +2118,9 @@ _calculate_lft(Topology_t * topop, Node_t *switchp)
 		for_all_end_ports(toSwitchp, toSwitchPortp) {
 			if (!sm_valid_port(toSwitchPortp) || toSwitchPortp->state <= IB_PORT_DOWN) continue;
 			for_all_port_lids(toSwitchPortp, currentLid) {
-				switchp->lft[currentLid] = (numPorts ? portGroup[0] : toSwitchPortp->index);
+				switchp->lft[currentLid] =
+					sm_routing_get_lft_port_entry(switchp, currentLid,
+						(numPorts ? portGroup[0] : toSwitchPortp->index));
 			}
 		}
 
@@ -2311,7 +2394,7 @@ _discover_node(Topology_t *topop, Node_t *nodep, void *context)
 						known_dim = 1;
 					} else if ((detected_dim[i].dim != dim) && (detected_dim[i].neighbor_nodeGuid == neighborNodeGuid)) {
 						//there is a pre-existing ISL to the same switch but that is in a different dimension
-						//we cannot have ISLs between the same two switches to be in differnet dimensions.
+						//we cannot have ISLs between the same two switches to be in different dimensions.
 						invalid = 3;
 						break;
 					}
@@ -2388,10 +2471,10 @@ _discover_node(Topology_t *topop, Node_t *nodep, void *context)
 		} else if (incorrect_ca) {
 			if (incorrect_ca_warnings < sm_config.smDorRouting.warn_threshold) {
 				IB_LOG_WARN_FMT(__func__,
-							"NodeGuid "FMT_U64" [%s] port %d is specified as part of ISL port pair but"
+							"NodeGuid "FMT_U64" [%s] port %d"FMT_PN" is specified as part of ISL port pair but"
 							" is connected to the HFI NodeGuid "FMT_U64" [%s] port %d."
 							" This may result in incorrect number of dimensions.",
-							nodep->nodeInfo.NodeGUID, sm_nodeDescString(nodep), disable_portno,
+							nodep->nodeInfo.NodeGUID, sm_nodeDescString(nodep), disable_portno, sm_GetLogPortName(p),
 							disable_neighborNodeGuid, disable_neighborDescString, disable_neighbor_portno);
 				incorrect_ca_warnings++;
 			}
@@ -2404,35 +2487,35 @@ _discover_node(Topology_t *topop, Node_t *nodep, void *context)
 
 		if (invalid == 1) {
 			IB_LOG_WARN_FMT(__func__,
-				"Ignoring NodeGuid "FMT_U64" [%s] port %d which connects to NodeGuid "FMT_U64" [%s] port %d "
+				"Ignoring NodeGuid "FMT_U64" [%s] port %d"FMT_PN" which connects to NodeGuid "FMT_U64" [%s] port %d "
 				"as this port pair does not match any of the PortPairs in the DOR configuration",
-				nodep->nodeInfo.NodeGUID, sm_nodeDescString(nodep), disable_portno,
-				disable_neighborNodeGuid, disable_neighborDescString, disable_neighbor_portno);
+					nodep->nodeInfo.NodeGUID, sm_nodeDescString(nodep), disable_portno, sm_GetLogPortName(p),
+					disable_neighborNodeGuid, disable_neighborDescString, disable_neighbor_portno);
 		} else if (invalid == 2) {
 			if (detected_dim[i].neighbor_nodep) {
 				IB_LOG_WARN_FMT(__func__,
-					"Ignoring NodeGuid "FMT_U64" [%s] port %d which connects to NodeGuid "FMT_U64" [%s] port %d"
+					"Ignoring NodeGuid "FMT_U64" [%s] port %d"FMT_PN" which connects to NodeGuid "FMT_U64" [%s] port %d"
 					" as it conflicts with the another inter-switch link in the same dimension from port %d but"
 					" to a different switch NodeGuid "FMT_U64" [%s] port %d",
-					nodep->nodeInfo.NodeGUID, sm_nodeDescString(nodep), disable_portno,
+					nodep->nodeInfo.NodeGUID, sm_nodeDescString(nodep), disable_portno, sm_GetLogPortName(p),
 					disable_neighborNodeGuid, disable_neighborDescString, disable_neighbor_portno,
 					detected_dim[i].port, detected_dim[i].neighbor_nodeGuid, sm_nodeDescString(detected_dim[i].neighbor_nodep),
 					detected_dim[i].neighbor_port);
 			} else {
 				IB_LOG_WARN_FMT(__func__,
-					"Ignoring NodeGuid "FMT_U64" [%s] port %d which connects to NodeGuid "FMT_U64" [%s] port %d"
+					"Ignoring NodeGuid "FMT_U64" [%s] port %d"FMT_PN" which connects to NodeGuid "FMT_U64" [%s] port %d"
 					" as it conflicts with the another inter-switch link in the same dimension from port %d but"
 					" to a different switch NodeGuid "FMT_U64" port %d",
-					nodep->nodeInfo.NodeGUID, sm_nodeDescString(nodep), disable_portno,
+					nodep->nodeInfo.NodeGUID, sm_nodeDescString(nodep), disable_portno, sm_GetLogPortName(p),
 					disable_neighborNodeGuid, disable_neighborDescString, disable_neighbor_portno,
 					detected_dim[i].port, detected_dim[i].neighbor_nodeGuid, detected_dim[i].neighbor_port);
 			}
 		} else if (invalid == 3) {
 			IB_LOG_WARN_FMT(__func__,
-					"Ignoring NodeGuid "FMT_U64" [%s] port %d which connects to NodeGuid "FMT_U64" [%s] port %d"
-					" as it conflicts with the the other inter-switch link from port %d to port %d between these switches"
+					"Ignoring NodeGuid "FMT_U64" [%s] port %d"FMT_PN" which connects to NodeGuid "FMT_U64" [%s] port %d"
+					" as it conflicts with the other inter-switch link from port %d to port %d between these switches"
 					" which is configured to be in a different dimension",
-					nodep->nodeInfo.NodeGUID, sm_nodeDescString(nodep), disable_portno,
+					nodep->nodeInfo.NodeGUID, sm_nodeDescString(nodep), disable_portno, sm_GetLogPortName(p),
 					disable_neighborNodeGuid, disable_neighborDescString, disable_neighbor_portno,
 				   	detected_dim[i].port, detected_dim[i].neighbor_port);
 		}
@@ -3512,6 +3595,8 @@ _make_routing_module(RoutingModule_t * rm)
 	rm->funcs.get_port_group = _get_port_group;
 	rm->funcs.setup_xft = _setup_xft;
 	rm->funcs.select_scsc_map = _generate_scsc_map;
+	rm->funcs.fill_stl_downstream_portmap = _fill_stl_downstream_portmap;
+	rm->funcs.fill_stl_switch_telemetry_exchange = _fill_stl_switch_telemetry_exchange;
 	rm->funcs.process_swIdx_change = _process_swIdx_change;
 	rm->funcs.update_bw = sm_routing_func_update_bw;
 	rm->funcs.assign_scs_to_sls = sm_routing_func_assign_scs_to_sls_nonfixedmap;

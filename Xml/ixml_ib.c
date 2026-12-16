@@ -1,6 +1,7 @@
 /* BEGIN_ICS_COPYRIGHT5 ****************************************
 
 Copyright (c) 2015-2020, Intel Corporation
+Copyright (c) 2021-2026, Cornelis Networks
 
 Redistribution and use in source and binary forms, with or without
 modification, are permitted provided that the following conditions are met:
@@ -10,7 +11,7 @@ modification, are permitted provided that the following conditions are met:
     * Redistributions in binary form must reproduce the above copyright
       notice, this list of conditions and the following disclaimer in the
       documentation and/or other materials provided with the distribution.
-    * Neither the name of Intel Corporation nor the names of its contributors
+    * Neither the name of Cornelis Networks nor the names of its contributors
       may be used to endorse or promote products derived from this software
       without specific prior written permission.
 
@@ -282,6 +283,11 @@ void IXmlOutputOptionalPortPhysState(IXmlOutputState_t *state, const char *tag, 
 	IXmlOutputOptionalPortPhysStateValue(state, tag, *(uint8 *)data);
 }
 
+void IXmlOutputPortSubdivisionPortTypeValue(IXmlOutputState_t *state, const char *tag, uint8 value)
+{
+	IXmlOutputStrUint(state, tag, StlPortSubdivisionPortTypeToText(value), value);
+}
+
 /* typically a bitfield, so need to call with value instead of ptr */
 void IXmlOutputPortDownDefaultValue(IXmlOutputState_t *state, const char *tag, uint8 value)
 {
@@ -365,6 +371,14 @@ boolean IXmlParseRateMult_Str(IXmlParserState_t *state, XML_Char *content, uint8
 		*value = IB_STATIC_RATE_80G; // STL_STATIC_RATE_75G
 	} else if (0 == strcasecmp(content, "100g") || 0 == strcasecmp(content, "100")) {
 		*value = IB_STATIC_RATE_100G;
+	} else if (0 == strcasecmp(content, "150g") || 0 == strcasecmp(content, "150")) {
+		*value = IB_STATIC_RATE_168G;
+	} else if (0 == strcasecmp(content, "200g") || 0 == strcasecmp(content, "200")) {
+		*value = IB_STATIC_RATE_200G;
+	} else if (0 == strcasecmp(content, "300g") || 0 == strcasecmp(content, "300")) {
+		*value = IB_STATIC_RATE_300G;
+	} else if (0 == strcasecmp(content, "400g") || 0 == strcasecmp(content, "400")) {
+		*value = IB_STATIC_RATE_400G;
 #if 0
 	// future
 	} else if (0 == strcasecmp(content, "225g") || 0 == strcasecmp(content, "250")) {
@@ -375,7 +389,7 @@ boolean IXmlParseRateMult_Str(IXmlParserState_t *state, XML_Char *content, uint8
 		*value = STL_STATIC_RATE_400G;
 #endif
 	} else {
-		IXmlParserPrintError(state, "Invalid Rate: '%s'  Must be 25g, 50g, 75g, 100g", content);
+		IXmlParserPrintError(state, "Invalid Rate: '%s'  Must be 25g, 50g, 75g, 100g, 150g, 200g, 300g, 400g", content);
 		return FALSE;
 	}
 	return TRUE;
@@ -398,6 +412,14 @@ void IXmlParserEndRate(IXmlParserState_t *state, const IXML_FIELD *field, void *
 		value = IB_STATIC_RATE_80G; // STL_STATIC_RATE_75G
 	} else if (0 == strcasecmp(content, "100g") || 0 == strcasecmp(content, "100")) {
 		value = IB_STATIC_RATE_100G;
+	} else if (0 == strcasecmp(content, "150g") || 0 == strcasecmp(content, "150")) {
+		value = IB_STATIC_RATE_168G;
+	} else if (0 == strcasecmp(content, "200g") || 0 == strcasecmp(content, "200")) {
+		value = IB_STATIC_RATE_200G;
+	} else if (0 == strcasecmp(content, "300g") || 0 == strcasecmp(content, "300")) {
+		value = IB_STATIC_RATE_300G;
+	} else if (0 == strcasecmp(content, "400g") || 0 == strcasecmp(content, "400")) {
+		value = IB_STATIC_RATE_400G;
 #if 0
 	// future
 	} else if (0 == strcasecmp(content, "200g") || 0 == strcasecmp(content, "200")) {
@@ -410,7 +432,7 @@ void IXmlParserEndRate(IXmlParserState_t *state, const IXML_FIELD *field, void *
 		value = STL_STATIC_RATE_400G;
 #endif
 	} else {
-		IXmlParserPrintError(state, "Invalid Rate: '%s'  Must be 12.5g, 25g, 37.5g, 50g, 75g, 100g", content);
+		IXmlParserPrintError(state, "Invalid Rate: '%s'  Must be 12.5g, 25g, 37.5g, 50g, 75g, 100g, 150g, 200g, 300g, 400g", content);
 		goto fail;
 	}
 	ASSERT(field->size == 1);
@@ -427,11 +449,15 @@ void IXmlParserEndRate_Int(IXmlParserState_t *state, const IXML_FIELD *field, vo
 	if (IXmlParseUint8(state, content, len, &value)) {
 		if (value != IB_STATIC_RATE_14G && value != IB_STATIC_RATE_25G
 			&& value != IB_STATIC_RATE_40G && value != IB_STATIC_RATE_80G
-			&& value != IB_STATIC_RATE_56G && value != IB_STATIC_RATE_100G ) {
-			IXmlParserPrintError(state, "Invalid Rate: %u  Must be (12.5g, 25g, 37.5g, 50g, 75g, 100g): %u, %u, %u, %u, %u, %u", value,
+			&& value != IB_STATIC_RATE_56G && value != IB_STATIC_RATE_100G
+			&& value != IB_STATIC_RATE_168G && value != IB_STATIC_RATE_200G 
+			&& value != IB_STATIC_RATE_300G &&value != IB_STATIC_RATE_400G ) {
+			IXmlParserPrintError(state, "Invalid Rate: %u  Must be (12.5g, 25g, 37.5g, 50g, 75g, 100g, 150g, 200g, 300g, 400g): %u, %u, %u, %u, %u, %u, %u, %u, %u, %u", value,
 					IB_STATIC_RATE_14G, IB_STATIC_RATE_25G, 
 					IB_STATIC_RATE_40G, IB_STATIC_RATE_56G,
-					IB_STATIC_RATE_80G, IB_STATIC_RATE_100G ); 
+					IB_STATIC_RATE_80G, IB_STATIC_RATE_100G, 
+					IB_STATIC_RATE_168G, IB_STATIC_RATE_200G,
+					IB_STATIC_RATE_300G, IB_STATIC_RATE_400G );
 		} else {
 			ASSERT(field->size == 1);
 			*(uint8 *)IXmlParserGetField(field, object) = value;
@@ -1031,6 +1057,10 @@ IXML_FIELD SwitchInfoFields[] = {
 	{ tag:"PortGroupCap", format:'U', IXML_FIELD_INFO(STL_SWITCHINFO_RECORD, SwitchInfoData.PortGroupCap) },
 	{ tag:"PortGroupTop", format:'U', IXML_FIELD_INFO(STL_SWITCHINFO_RECORD, SwitchInfoData.PortGroupTop) },
 	{ tag:"AdaptiveRouting", format:'x', IXML_FIELD_INFO(STL_SWITCHINFO_RECORD, SwitchInfoData.AdaptiveRouting.AsReg16) },
+	{ tag:"HierarchicalOverrideCap", format:'u', IXML_FIELD_INFO(STL_SWITCHINFO_RECORD, SwitchInfoData.HierarchicalOverrideCap) },
+	{ tag:"HierarchicalSelectCap", format:'u', IXML_FIELD_INFO(STL_SWITCHINFO_RECORD, SwitchInfoData.HierarchicalSelectCap) },
+	{ tag:"HierarchicalRouteTableCap", format:'u', IXML_FIELD_INFO(STL_SWITCHINFO_RECORD, SwitchInfoData.HierarchicalRouteTableCap) },
+	{ tag:"HierarchicalFDBCap", format:'u', IXML_FIELD_INFO(STL_SWITCHINFO_RECORD, SwitchInfoData.HierarchicalFDBCap) },
 	{ NULL }
 };
 

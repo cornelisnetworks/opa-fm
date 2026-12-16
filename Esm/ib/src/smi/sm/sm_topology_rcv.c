@@ -1,6 +1,7 @@
 /* BEGIN_ICS_COPYRIGHT7 ****************************************
 
 Copyright (c) 2015-2020, Intel Corporation
+Copyright (c) 2021-2026, Cornelis Networks
 
 Redistribution and use in source and binary forms, with or without
 modification, are permitted provided that the following conditions are met:
@@ -10,7 +11,7 @@ modification, are permitted provided that the following conditions are met:
     * Redistributions in binary form must reproduce the above copyright
       notice, this list of conditions and the following disclaimer in the
       documentation and/or other materials provided with the distribution.
-    * Neither the name of Intel Corporation nor the names of its contributors
+    * Neither the name of Cornelis Networks nor the names of its contributors
       may be used to endorse or promote products derived from this software
       without specific prior written permission.
 
@@ -143,7 +144,7 @@ topology_rcv(uint32_t argc, uint8_t ** argv) {
     //
     // initialize the SM async send receive response queue
     // +1 for depth to be safe
-	// round to to 32 to keep MinQueueSize happy and for some headroom
+	// round to 32 to keep MinQueueSize happy and for some headroom
     if ((sm_async_rcv_resp_queue = cs_queue_CreateQueue( &sm_pool, MAX(32, sm_config.max_parallel_reqs)+1 )) == NULL) {
 		IB_LOG_ERROR0("sm_async: failed to initialize the SM async receive response queue, terminating");
 		(void)vs_thread_exit(&sm_threads[SM_THREAD_TOP_RCV].handle);
@@ -189,9 +190,22 @@ topology_rcv(uint32_t argc, uint8_t ** argv) {
 
 	createFilter(STL_MCLASS_ATTRIB_ID_LINEAR_FWD_TABLE, "top_rcv_lft", "top_rcv_lft_err");
 	createFilter(STL_MCLASS_ATTRIB_ID_MCAST_FWD_TABLE, "top_rcv_mft", "top_rcv_mft_err");
+	createFilter(STL_MCLASS_ATTRIB_ID_HIERARCHICAL_FWD_TABLE, "top_rcv_hft", "top_rcv_hft_err");
+	createFilter(STL_MCLASS_ATTRIB_ID_HIER_CONTROL, "top_rcv_hft_control", "top_rcv_hft_control_err");
+	createFilter(STL_MCLASS_ATTRIB_ID_HIER_TBL_SELECT, "top_rcv_hft_tbl_sel", "top_rcv_hft_tbl_sel_err");
+	createFilter(STL_MCLASS_ATTRIB_ID_HIER_TBL_CONTROL, "top_rcv_hft_tbl_cont", "top_rcv_hft_tbl_cont_err");
+	createFilter(STL_MCLASS_ATTRIB_ID_HIER_OVERRIDE, "top_rcv_hft_override", "top_rcv_hft_override_err");
 	createFilter(STL_MCLASS_ATTRIB_ID_PART_TABLE, "top_rcv_pkey", "top_rcv_pkey_err");
 	createFilter(STL_MCLASS_ATTRIB_ID_PORT_INFO, "top_rcv_pi", "top_rcv_pi_err");
 	createFilter(STL_MCLASS_ATTRIB_ID_PORT_STATE_INFO, "top_rcv_psi", "top_rcv_psi_err");
+	/* IBTA A18.3.7 Client Reregister: SM_Set_VPortInfo_Dispatch() (sm_attribute.c) sends
+	 * VPortInfo Set requests asynchronously via fd_atopology. Without this filter, the
+	 * GetResp/error is never matched by mai_mad_process() and is silently dropped by
+	 * mai_getqp() (see "not handled" log for AID=0x43), so the async context is only
+	 * ever released by the ~13s cs_cntxt_age() timeout path instead of the normal
+	 * dispatch callback (_set_all_vport_reregisters_callback() in sm_activate.c).
+	 */
+	createFilter(STL_MCLASS_ATTRIB_ID_VPORT_INFO, "top_rcv_vpi", "top_rcv_vpi_err");
 
     //
     //	Set the filter for catching LID routed get GUIDINFO responses on fd_atopology.

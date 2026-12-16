@@ -1,6 +1,7 @@
 /* BEGIN_ICS_COPYRIGHT5 ****************************************
 
 Copyright (c) 2015-2020, Intel Corporation
+Copyright (c) 2021-2026, Cornelis Networks
 
 Redistribution and use in source and binary forms, with or without
 modification, are permitted provided that the following conditions are met:
@@ -10,7 +11,7 @@ modification, are permitted provided that the following conditions are met:
     * Redistributions in binary form must reproduce the above copyright
       notice, this list of conditions and the following disclaimer in the
       documentation and/or other materials provided with the distribution.
-    * Neither the name of Intel Corporation nor the names of its contributors
+    * Neither the name of Cornelis Networks nor the names of its contributors
       may be used to endorse or promote products derived from this software
       without specific prior written permission.
 
@@ -110,10 +111,10 @@ unsigned mai_get_max_filters(void)
  *
  * NOTES
  *   1.  When a system contains multiple channel adapters, they are
- *       numbered consecuatively starting at 0.  One way to determine
+ *       numbered consecutively starting at 0.  One way to determine
  *       the number of FIs on this host is to attempt to open them and
  *       look for VSTATUS_NODEV.
- *   2.  When a FI supports multiple ports, they are numbered consecuatively
+ *   2.  When a FI supports multiple ports, they are numbered consecutively
  *       starting at 0.  One way to determine the number of ports on a FI
  *       is to attempt to open them and look for VSTATUS_NOPORT
  *
@@ -312,7 +313,7 @@ mai_close(IBhandle_t fd)
 
     
     /*
-     * Release the lock so that we can aquire locks in proper order 
+     * Release the lock so that we can acquire locks in proper order 
      */
     MAI_HANDLE_UNLOCK(chanp);
 
@@ -395,7 +396,7 @@ mai_close(IBhandle_t fd)
  * INPUTS
  *      ha      Array of handles returned from mai_open
  *      count   Number of handles in array.
- *      timout  How long to wait. 0 means return immediately
+ *      timeout  How long to wait. 0 means return immediately
  *      pfirst  Where to post the index handle with message on in 
  *      maip    Where to post the MAD received on the handle
  *
@@ -719,7 +720,7 @@ mai_recv(IBhandle_t fd, Mai_t * buf, uint64_t timeout)
  *      ib_send_sma() return codes
  *
  * NOTES
- *      This code currently holds the managment API global lock for the
+ *      This code currently holds the management API global lock for the
  *      duration of the ib_send() call.  This means that the hardware channel
  *      can not be modified by do_smi/do_gsi error recovery while a send
  *      is outstanding.  If this turns out to be unacceptable, we can 
@@ -821,7 +822,7 @@ mai_send_timeout(IBhandle_t fd, Mai_t * inbuf, uint64_t timeout)
 
     /*
      * If the user does not have an active dev,port,qp set, then we use the on
-     * asociated with the handle.
+     * associated with the handle.
      */
 
     if (!(buf->active & MAI_ACT_QP))
@@ -1065,7 +1066,7 @@ mai_send_timeout(IBhandle_t fd, Mai_t * inbuf, uint64_t timeout)
  *      ib_send_sma() return codes
  *
  * NOTES
- *      This code currently holds the managment API global lock for the
+ *      This code currently holds the management API global lock for the
  *      duration of the ib_send() call.  This means that the hardware channel
  *      can not be modified by do_smi/do_gsi error recovery while a send
  *      is outstanding.  If this turns out to be unacceptable, we can 
@@ -1158,7 +1159,7 @@ mai_send_stl_timeout(IBhandle_t fd, Mai_t *inbuf, uint32_t *datalen, uint64_t ti
    
    /*
     * If the user does not have an active dev,port,qp set, then we use the on
-    * asociated with the handle.
+    * associated with the handle.
     */
    
    if (!(buf->active & MAI_ACT_QP)) {

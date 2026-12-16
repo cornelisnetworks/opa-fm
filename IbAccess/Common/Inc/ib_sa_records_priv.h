@@ -1,6 +1,7 @@
 /* BEGIN_ICS_COPYRIGHT3 ****************************************
 
 Copyright (c) 2015-2017, Intel Corporation
+Copyright (c) 2021-2026, Cornelis Networks
 
 Redistribution and use in source and binary forms, with or without
 modification, are permitted provided that the following conditions are met:
@@ -10,7 +11,7 @@ modification, are permitted provided that the following conditions are met:
     * Redistributions in binary form must reproduce the above copyright
       notice, this list of conditions and the following disclaimer in the
       documentation and/or other materials provided with the distribution.
-    * Neither the name of Intel Corporation nor the names of its contributors
+    * Neither the name of Cornelis Networks nor the names of its contributors
       may be used to endorse or promote products derived from this software
       without specific prior written permission.
 
@@ -556,7 +557,7 @@ ComputeAckTimeout(IN uint8 pktLifeTime, IN uint8 caAckDelay)
 	/* tests also handle if remote endpoint didn't set REP.TargetAckDelay */
 	if (pktLifeTime+1 >= caAckDelay)
 	{
- 		/* since its a log2 value, +1 doubles the timeout */
+ 		/* since it's a log2 value, +1 doubles the timeout */
  		/* Additional +1 is to account for remote CA Ack delay */
 		ackTimeout = pktLifeTime+2;
 	} else {
@@ -602,7 +603,7 @@ GetAVFromPath2( IN uint64 PortGuid,	/* only needed for UD AVs */
 		*PathMTU = pPathRecord->Mtu;
 }
 
-/* This function is depricated, will be dropped in 3.1 release,
+/* This function is deprecated, will be dropped in 3.1 release,
  * use GetAVFromPath2 above
  */
 static __inline void

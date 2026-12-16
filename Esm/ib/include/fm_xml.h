@@ -1,6 +1,7 @@
 /* BEGIN_ICS_COPYRIGHT2 ****************************************
 
 Copyright (c) 2015-2020, Intel Corporation
+Copyright (c) 2021-2026, Cornelis Networks
 
 Redistribution and use in source and binary forms, with or without
 modification, are permitted provided that the following conditions are met:
@@ -10,7 +11,7 @@ modification, are permitted provided that the following conditions are met:
     * Redistributions in binary form must reproduce the above copyright
       notice, this list of conditions and the following disclaimer in the
       documentation and/or other materials provided with the distribution.
-    * Neither the name of Intel Corporation nor the names of its contributors
+    * Neither the name of Cornelis Networks nor the names of its contributors
       may be used to endorse or promote products derived from this software
       without specific prior written permission.
 
@@ -45,6 +46,7 @@ OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 #include <signal.h>
 #include <ixml.h>
 #include "cs_log.h"
+#include "stl_types.h"
 
 
 #ifdef __VXWORKS__
@@ -160,7 +162,7 @@ OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 // Below constants are for suppressing trap logging information to reduce
 // too much noise in the log
 
-// If two traps are received from the same port with in
+// If two traps are received from the same port within
 // SM_TRAP_LOG_SUPPRESS_TRIGGER_INTERVAL, logging of trap information from
 // that port will be suppressed
 
@@ -199,7 +201,7 @@ OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 #define SM_DEFAULT_MULTICAST_MASK 4
 #define SM_DEFAULT_COLLECTIVE_MASK 1
 
-// Constants related to our multicast lid collescing scheme
+// Constants related to our multicast LID coalescing scheme
 #define MAX_SUPPORTED_MCAST_GRP_CLASSES 32
 #define DEFAULT_SW_MLID_TABLE_CAP 1024
 
@@ -211,9 +213,17 @@ OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 // this define will turn on memory debugging for XML and VF parsing
 //#define XML_MEMORY
 
-// Max number on FM instances - ESM only requires one instance and will be
-// adjusted for in the parser
-#define MAX_INSTANCES 						8
+// Maximum number of FM instances - ESM only requires one instance and will be
+// adjusted for in the parser.  This supports 32 HFI devices (WFR, JKR, or CYR), 
+//
+// NOTE: Esm/ib/src/linux/startup/opafmd.c defines FM_MAX_INSTANCES as an alias
+// of this macro (FM_MAX_INSTANCES == MAX_INSTANCES) and sizes several static
+// arrays (smPID, fePID, instanceRestarts, config.instance, etc.) off of it, as
+// well as the overflow check against xml_config->num_instances in loadConfig().
+// Do NOT bump this value without also confirming opafmd.c's FM_MAX_INSTANCES
+// alias still tracks it - decoupling the two ceilings again would silently
+// reintroduce the historical 4-vs-8 (now 32) mismatch and out-of-bounds risk.
+#define MAX_INSTANCES 						32
 
 // VF definitions - note that the number of devices is unlimited and has been
 // tested to 20,000
@@ -221,8 +231,8 @@ OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 #define MAX_CONFIGURED_VFABRICS             64
 #define MAX_ENABLED_VFABRICS                32
 #else /* __VXWORKS__ */
-#define MAX_CONFIGURED_VFABRICS           1000
-#define MAX_ENABLED_VFABRICS              1000
+#define MAX_CONFIGURED_VFABRICS           1024
+#define MAX_ENABLED_VFABRICS              1024
 #endif /* __VXWORKS__ */
 
 #define MAX_VFABRIC_APPS				64
@@ -289,10 +299,10 @@ OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 #define SM_SKIP_WRITE_SMINFO		0x00000002	// Includes Sm Info
 #define SM_SKIP_WRITE_GUID			0x00000004	// Includes GUID Info
 #define SM_SKIP_WRITE_SWITCHINFO	0x00000008	// Includes Switch Info
-#define SM_SKIP_WRITE_VLARB			0x00000020	// Includes VLArb Tables (High / Low / Preempt Matrix)
+#define SM_SKIP_WRITE_VLARB			0x00000020	// Includes VLArb Tables (High / Low / Preempt Matrix) and BWArb Tables (Low/Medium/High/Preempt Matrix)
 #define SM_SKIP_WRITE_MAPS			0x00000040	// Includes SL::SC, SC::SL, SC::VL
 
-#define SM_SKIP_WRITE_LFT			0x00000080	// Includes LFT and  MFT
+#define SM_SKIP_WRITE_LFT			0x00000080	// Includes LFT, HFT, MFT
 
 #define SM_SKIP_WRITE_AR			0x00000100	// Includes port group table, portgroup FDB
 #define SM_SKIP_WRITE_PKEY			0x00000200
@@ -300,7 +310,38 @@ OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 #define SM_SKIP_WRITE_BFRCTRL		0x00000800
 #define SM_SKIP_WRITE_NOTICE		0x00001000
 #define SM_SKIP_WRITE_PORTSTATEINFO 0x00002000  // Includes PortStateInfo sets for cascade activation
+#define SM_SKIP_WRITE_CONG_EXCHNG	0x00004000	// Includes Switch congestion exchange
+#define SM_SKIP_WRITE_TELEM_EXCHNG	0x00010000	// Includes switch telemetry exchange
 
+
+#define MAX_SUPPORTED_TELEM_COORD_XML                     4	
+#define MAX_SUPPORTED_TELEM_THRESHOLD_PER_COORD_XML       14
+#define STL_CONG_TELEM_THRESHOLD_LOW_XML		0  /* The congestion or telemetry        */ 
+											/* threshold values in opafm.xml are  */
+
+												   /* expected to be in this range       */
+											       /* according to telemetry design note.*/ 
+												   /* The FM will internally convert the */
+												   /* range accordingly.                 */
+#define STL_CONG_TELEM_THRESHOLD_HIGH_XML		0x000003e8
+#define MAX_SUPPORTED_LCT_THRESHOLDS_XML         14
+#define STL_LCT_THRESHOLD_LOW_XML		        0  /* The congestion or telemetry        */ 
+											/* threshold values in opafm.xml are  */
+
+												   /* expected to be in this range       */
+											       /* according to telemetry design note.*/ 
+												   /* The FM will internally convert the */
+												   /* range accordingly.                 */
+#define STL_LCT_THRESHOLD_HIGH_XML		        0x3E8
+#define MAX_SUPPORTED_RCT_THRESHOLDS_XML         14
+#define STL_RCT_THRESHOLD_LOW_XML		        0  /* The congestion or telemetry        */ 
+											/* threshold values in opafm.xml are  */
+
+												   /* expected to be in this range       */
+											       /* according to telemetry design note.*/ 
+												   /* The FM will internally convert the */
+												   /* range accordingly.                 */
+#define STL_RCT_THRESHOLD_HIGH_XML		        0x3E8
 
 // This can be used for values such as LogMask's where it is necessary
 // to know if a value was supplied.
@@ -377,7 +418,7 @@ typedef struct  _DGConfig {
 	cl_qmap_t       port_guid;
 	uint32_t        number_of_node_descriptions;
 	XmlNode_t      *node_description;
-	RegExp_t       *reg_expr; // setup by SM
+	RegExp_t       *reg_expr; // set up by SM
 	uint32_t        number_of_included_groups;
 	XmlIncGroup_t  *included_group;
 
@@ -443,12 +484,14 @@ typedef struct 	_QosConfig {
 	uint8_t			requires_resp_sl;
 	uint8_t			mcast_sl;
 	uint8_t			mcast_sl_specified;
+	uint8_t			mcast_high_priority;
 	uint8_t			contains_mcast;
 	uint8_t			flowControlDisable;
 	uint8_t			percent_bandwidth;
 	uint8_t			priority;
 	uint8_t			pkt_lifetime_mult; /* Converted to power of 2 */
     uint32_t		hoqlife_qos;
+	uint32_t        hoqlife_vl_qos[STL_MAX_VLS/*MAX_QOS_GROUPS*/];
     uint8_t			preempt_rank;
 	uint32_t		num_implicit_vfs;
 	uint32_t		num_vfs;
@@ -489,6 +532,7 @@ typedef struct 	_VFConfig {
 	uint8_t			base_sl;
 	uint8_t			resp_sl;
 	uint8_t			mcast_sl;
+	uint8_t			mcast_high_priority;
 	uint8_t			flowControlDisable;
 	uint8_t			percent_bandwidth;
 	uint8_t			priority;
@@ -529,7 +573,7 @@ typedef struct 	_VFXmlConfig {
 typedef struct VFAppSid_t {
 	uint64_t        	service_id;					// service_id or first service_id in range
 													// if 0xfffffffffffffff then all apps
-	uint64_t        	service_id_last;			// if 0 then then no range
+	uint64_t        	service_id_last;			// if 0, then no range
 	uint64_t        	service_id_mask;			// if 0xfffffffffffffff then no mask
 } VFAppSid_t;
 
@@ -611,7 +655,7 @@ typedef struct _VFDg {
 	struct _VFDg		*next_default_group;		// pointer to next group
 } VFDg_t;
 
-// Internal rendering of Virtual Fabric configuration - if no Vitual Fabrics
+// Internal rendering of Virtual Fabric configuration - if no Virtual Fabrics
 // are configured or all Virtual Fabrics are Disabled, a default single
 // Virtual Fabric will be created. Disabled Virtual Fabrics will not show
 // up as a defined VirtualFabric within this structure.
@@ -647,8 +691,8 @@ typedef struct _VFabric {
 typedef struct _SMVirtualFabricsInternal {
 	uint32_t		number_of_vfs_all;
 	uint32_t		number_of_qos_all;
-	uint8_t			securityEnabled;				// setup by SM
-	uint8_t			qosEnabled;						// setup by SM
+	uint8_t			securityEnabled;				// set up by SM
+	uint8_t			qosEnabled;						// set up by SM
 	VF_t			v_fabric_all[MAX_ENABLED_VFABRICS];
 	QosConfig_t		qos_all[MAX_QOS_GROUPS];
 	DGXmlConfig_t	dg_config;
@@ -732,6 +776,7 @@ typedef struct _SMLinkPolicyXmlConfig {
     uint16_t				link_max_downgrade;
     SMPolicyConfig_t		width_policy;
     SMPolicyConfig_t		speed_policy;
+    SMPolicyConfig_t		port_subdivision_policy;
 } SMLinkPolicyXmlConfig_t;
 
 typedef struct _SMFlappingXmlConfig{
@@ -772,6 +817,12 @@ typedef struct _SmCaCongestionXmlConfig {
 	uint8_t  min;
 	uint16_t  limit;
 	uint32_t desired_max_delay;
+	uint8 send_delay_enabled;
+	uint16 send_becn_down_count;
+	uint16 send_delay_down_count_initial;
+	uint16 send_delay_down_count_reload_initial;
+	uint16 send_delay_down_count_reload_inc;
+	uint16 send_delay_down_count_reload_dec;
 } SmCaCongestionXmlConfig_t;
 
 // uniform congestion control settings
@@ -782,18 +833,64 @@ typedef struct _SmCongestionXmlConfig {
 	SmCaCongestionXmlConfig_t ca;
 } SmCongestionXmlConfig_t;
 
+// uniform congestion exchange settings
+typedef struct _SmCongExchangeXmlConfig {
+	uint8_t		enable;
+	uint8_t		debug;
+	uint8_t		local_weight;
+	uint8_t		local_shift_bias;
+	uint8_t 	local_cong_thr_method;
+	uint8_t		remote_weight;
+	uint8_t		remote_shift_bias;
+	uint8_t		remote_cong_thr_method;
+	uint8_t		downstream_enable;
+	uint8_t		downstream_weight;
+	uint8_t		downstream_shift_bias;
+	uint8_t		use_max_bias;
+	uint8_t		use_max_tbuf;
+	uint32_t    lct_offset;
+	uint32_t    lct_threshold[MAX_SUPPORTED_LCT_THRESHOLDS_XML];
+	uint32_t    rct_offset;
+	uint32_t    rct_threshold[MAX_SUPPORTED_RCT_THRESHOLDS_XML];
+	float		lct_logarithm_base;
+	float		rct_logarithm_base;
+} SmCongExchangeXmlConfig_t;
+
+typedef struct _SmTelemExchangeXmlConfig {
+	uint8_t		enable;
+	uint8_t		debug;
+	uint8_t 	downstream_enable;
+	uint8_t 	scaling_algorithm;
+	float		logarithm_base;
+	uint8_t 	enable_drop_age;
+	uint8_t 	enable_inc_age;
+	uint8_t 	max_age;
+	uint8_t 	telem_src_sel;
+	uint32_t    c1_scaling_threshold_offset;
+	uint32_t    c2_scaling_threshold_offset;
+	uint32_t    c3_scaling_threshold_offset;
+	uint16_t    c1_scaling_period;
+	uint16_t    c2_scaling_period;
+	uint16_t    c3_scaling_period;
+	// Zeroth index is for coord-0, not parseable from opafm.xml
+	uint32_t    scaling_threshold[MAX_SUPPORTED_TELEM_COORD_XML][MAX_SUPPORTED_TELEM_THRESHOLD_PER_COORD_XML];
+} SmTelemExchangeXmlConfig_t;
 
 // Adaptive Routing control settings
 typedef struct _SmAdaptiveRoutingXmlConfig {
 	uint8_t enable;
 	uint8_t debug;
+	uint8_t fineGrained;
 	uint8_t lostRouteOnly;
 	uint8_t algorithm;
 	uint8_t	arFrequency;
 	uint8_t threshold;
 } SmAdaptiveRoutingXmlConfig_t;
 
-#define MAX_TIER	10
+#define FT_MAX_TIER		10
+#define FT_MAX_GROUP			48
+#define FT_MAX_GROUP_CLASS	2
+
 typedef struct _SmFtreeRouting_t {
 	uint8_t 	debug;
 	uint8_t 	passthru;
@@ -804,7 +901,60 @@ typedef struct _SmFtreeRouting_t {
 	XMLMember_t	routeLast;				// device group indicating HFIs that should be routed last.
 } SmFtreeRouting_t;
 
+#define SM_ROUTE_DISCOVERY_DEBUG_LEVEL_HIGH		1
+#define SM_ROUTE_DISCOVERY_DEBUG_LEVEL_MEDIUM	2
+#define SM_ROUTE_DISCOVERY_DEBUG_LEVEL_LOW		3
 
+typedef struct _SmRouteDiscoveryConfig_t {
+	uint8_t 	debug;
+	struct {
+		uint8_t 	converge;			// For 3-tier, converge routes at core to get optimal
+										//    balance when down routing.
+		uint8_t		tierCount;			// Height of the fat tree. edges are rank 0.
+		uint8_t		fis_on_same_tier;	// Indicates that all end nodes are at the bottom of the tree.
+	} Fattree;
+} SmRouteDiscoveryConfig_t;
+
+
+#define SM_HIERARCHICAL_FATTREE_DEBUG_LEVEL_HIGH		1
+#define SM_HIERARCHICAL_FATTREE_DEBUG_LEVEL_MEDIUM	    2
+#define SM_HIERARCHICAL_FATTREE_DEBUG_LEVEL_LOW		    3
+
+#define MAX_HIERARCHICAL_FATTREE_TIER	3
+typedef struct _SmHierarchicalFtreeRouting_t {
+	uint8_t  debug;
+	uint8_t	 tierCount;	
+	uint32_t coreGroups;
+	uint32_t aggSwitchPerCoreGroups;
+	uint32_t edgeSwitchPerCoreGroups;
+	uint32_t edgeGroups;
+	uint32_t aggSwitchPerEdgeGroups;
+	uint32_t edgeSwitchPerEdgeGroups;
+	uint32_t nodesPerEdgeSwitch;
+} SmHierarchicalFtreeRouting_t;
+
+typedef struct _SmDfRouting_t {
+	uint8_t 	debug;
+	uint8_t 	groups;
+	uint8_t		switchesPerGroup;
+	uint8_t		nodesPerSwitch;
+	uint8_t		globalLinks;
+	uint8_t		linkAggregation;
+} SmDfRouting_t;
+
+typedef struct _SmMfRouting_t {
+	uint8_t 	debug;
+	uint8_t 	groups;
+	uint8_t		switchesPerGroup;
+	uint8_t		nodesPerSwitch;
+	uint8_t		linkAggregation;
+	uint8_t 	ioGroups;
+	uint8_t		ioSwitchesPerGroup;
+	uint8_t		ioNodesPerSwitch;
+	uint8_t		ioPartitions;
+	uint8_t		useLocalMin;
+	uint8_t		routeTableFactor;
+} SmMfRouting_t;
 
 /*
  * Structure for Device Group Min Hop routing.
@@ -924,6 +1074,7 @@ extern const char* SmPreDefFieldEnfToText(FieldEnforcementLevel_t fieldEnfLevel)
 
 typedef enum {
 	LID_STRATEGY_SERIAL,
+	LID_STRATEGY_HIERARCHICAL,
 	LID_STRATEGY_TOPOLOGY
 } LidStrategy_t;
 
@@ -945,12 +1096,16 @@ typedef struct _SMXmlConfig {
     uint32_t    max_retries;
     uint32_t    rcv_wait_msec;
     uint32_t    min_rcv_wait_msec;
+    uint32_t    disable_enable_wait_sec;
     uint32_t    master_ping_interval;
     uint32_t    master_ping_max_fail;
     uint32_t    topo_errors_threshold;
     uint32_t    topo_abandon_threshold;
     uint32_t    switch_lifetime_n2;
+    uint32_t	switch_multicast_lifetime_n2;
+    uint32_t	switch_multicast_vl_mask;
     uint32_t    hoqlife_n2;
+    uint32_t	hoqlife_vl_n2[STL_MAX_VLS];
     uint32_t    vl15FlowControlDisable;
 	uint32_t	vl15_credit_rate;
     uint32_t    sa_resp_time_n2;
@@ -967,6 +1122,13 @@ typedef struct _SMXmlConfig {
     uint32_t    shortestPathBalanced;
     uint32_t    lmc;
     uint32_t    lmc_e0;
+	uint32_t	sriov_enabled;
+	// SR-IOV LID block reservation (CN5000 only, requires SrIov and LidStrategy serial).
+	// HFI ports in this DeviceGroup get an aligned block of sriov_lid_block_size LIDs:
+	// PF LID at the block base, VPort n at base+n.  Empty member = feature off.
+	XMLMember_t	sriovDeviceGroup;		// SrIovDeviceGroup
+	uint32_t	sriov_lid_block_size;		// SrIovLidBlockSize, power of 2 in [2,128]
+	uint32_t	sriov_reassign_lids;		// SrIovReassignLids, move a misplaced PF LID into a block
 	char		routing_algorithm[STRING_SIZE];
 	uint32_t	path_selection;
 	uint32_t	queryValidation;
@@ -978,7 +1140,7 @@ typedef struct _SMXmlConfig {
 	uint32_t	min_supported_vls;
 	uint64_t	cumulative_timeout_limit;
 	uint32_t	max_fixed_vls;
-	uint32_t	allow_mixed_vls;	// Don't quarantine nodes that can't support all VLs.
+	uint32_t	allow_mixed_vls;	// Do not quarantine nodes that cannot support all VLs.
 	uint64_t	non_resp_tsec;
 	uint32_t	non_resp_max_count;
 
@@ -996,6 +1158,8 @@ typedef struct _SMXmlConfig {
 
 	SmCongestionXmlConfig_t congestion;
 
+	SmCongExchangeXmlConfig_t cong_exchange;
+	SmTelemExchangeXmlConfig_t telem_exchange;
 
 	SmDorRouting_t smDorRouting;
 
@@ -1004,7 +1168,7 @@ typedef struct _SMXmlConfig {
 	uint32_t	sma_spoofing_check;	// used to enable/disable usage of SMA security checking
 	uint32_t	NoReplyIfBusy;				// Normally when an SA query cannot be processed because
 											// a context is temporarily not available or an error is
-											// detected which may be resolved when an im progress sweep
+											// detected which may be resolved when an in-progress sweep
 											// finishes, a busy status will be returned to the requester.
 											//
 											// If the new configuration option NoReplyIfBusy is set to 1,
@@ -1013,7 +1177,7 @@ typedef struct _SMXmlConfig {
 											// were lost.
 											//
 											// If NoReplyIfBusy is set to 0 or is not in the configuration
-											// file, the behavior of SM will be the same as if this change
+											// file, the SM's behavior will be the same as if this change
 											// had not been made.
 
 	/* STL EXTENSIONS */
@@ -1027,14 +1191,14 @@ typedef struct _SMXmlConfig {
 	uint32_t	minSharedVLMem;				// A specification (percentage) for minimum VL shared memory.
 	uint32_t	dedicatedVLMemMulti;		// A multiplier increasing the dedicated memory per VL
 	int32_t		wireDepthOverride;			// Value (bytes) to override the wire depth,
-											//     -1 means use from Portinfo, 0 means no wire depth
-	int32_t		replayDepthOverride;		// Value (bytes) to override the replay buffer depth, -1 means use from Portinfo
-											//     -1 means use from Portinfo, 0 means no replay depth
+											//     -1 means to use the PortInfo value; 0 means no wire depth
+	int32_t		replayDepthOverride;		// Value (bytes) to override the replay buffer depth,
+											//     -1 means to use the PortInfo value; 0 means no replay depth
 
 	uint8_t		cableInfoPolicy;			// 0 means no CI cache, 1 means assume CI is identical for both ends of a cable,
-											// 2 means do not assume CI is identical for both ends.
+											// 2 means that CI is not assumed to be identical for both ends.
 	uint32_t 	forceAttributeRewrite; 		// Used to force the SM to rewrite all attributes upon resweep
-											// 0 is disabled (default), 1 is enabled
+											// 0 is disabled (default); 1 is enabled
     uint32_t    timerScalingEnable;         // 0 is disabled (default), when enabled - HOQ and SLL are potentially modified.
 	uint32_t 	defaultPortErrorAction; 	// Bitfield representing default PortInfo PortErrorAction(s) to set for each port
 	uint32_t 	skipAttributeWrite; 		// Bitfield indicating attributes to be skipped for updating (debug)
@@ -1059,6 +1223,9 @@ typedef struct _SMXmlConfig {
 	uint32_t	disruptive_checksum;		// checksum of parameters that are disruptive to change
 
 	SmFtreeRouting_t ftreeRouting;
+	SmHierarchicalFtreeRouting_t hierarchicalFTreeRouting;
+	SmMfRouting_t mfRouting;
+	SmDfRouting_t dfRouting;
 	SmDGRouting_t dgRouting;
 	SmHypercubeRouting_t hypercubeRouting;
 
@@ -1073,9 +1240,63 @@ typedef struct _SMXmlConfig {
 	uint32_t	dynamic_port_alloc;
 
 	uint32_t	sm_debug_perf;
+	/*
+	 * sa_debug_perf: SA-side diagnostic logging verbosity level.
+	 *
+	 * NOTE: this comment is DOCUMENTATION ONLY, describing the level
+	 * ladder as implemented by the consumers listed below AT THE TIME
+	 * IT WAS WRITTEN. There is no compile-time linkage between this
+	 * comment and the actual gate expressions in sm_topology.c,
+	 * sa_McMemberRecord.c, and sm_utility.c -- it is not enforced by
+	 * the parser and can silently drift if any of those gates change
+	 * without this comment being updated in the same patch. Treat the
+	 * level numbers below as a best-effort guide, and always check the
+	 * actual "sa_debug_perf"/"debug_level" comparisons at each call site
+	 * (grep for sa_debug_perf) to confirm current behavior.
+	 *
+	 * Parsing/default/range (fm_xml.c): sa_debug_perf is bound to the
+	 * "SaPerfDebug" XML tag as a plain uint32_t (IXML_FIELD_INFO), with
+	 * no upper-bound/range clamp -- any value accepted by the XML parser
+	 * is accepted here. DEFAULT_AND_CKSUM_INT(smp->sa_debug_perf, 0, ...)
+	 * defaults it to 0 (diagnostics off) when unset. This exactly matches
+	 * the parsing/default pattern of its sibling fields (sm_debug_perf,
+	 * sm_debug_vf, sm_debug_routing above/below) -- i.e. it does not
+	 * diverge from the established convention for this class of debug
+	 * knob, but like its siblings it also has no documented/enforced
+	 * upper bound, so any level higher than those described below simply
+	 * falls through to the highest-numbered behavior at each call site.
+	 *
+	 *   0        : all of the diagnostics below are disabled.
+	 *   1        : sm_log_mc_groups() (sm_utility.c) logs group-level
+	 *              summary/counts only (MGID, member/not-joined counts);
+	 *              no per-member detail. The SA NodeInfo reachability
+	 *              probe below is NOT run at this level. sm_log_path_to_port()
+	 *              (sm_utility.c) is unreachable at this level since it is
+	 *              only invoked as a side effect of the probe below.
+	 *   2 (>=2)  : adds the SA NodeInfo reachability probe in
+	 *              sa_McMemberRecord_Set() (sa_McMemberRecord.c, gated on
+	 *              "sa_debug_perf >= 2"), which verifies the return path to
+	 *              a newly-joined port. sm_log_mc_groups() additionally logs
+	 *              full per-member GID/LID/membership-type detail (gated on
+	 *              "debug_level > 1"). sm_log_path_to_port(), now reachable
+	 *              via the probe's failure path, still logs only the
+	 *              path/route summary section (no Buffer Control Table detail).
+	 *   3 (>=3)  : sm_log_path_to_port() additionally logs the Buffer Control
+	 *              Table (BCT) section for every link in the path (gated on
+	 *              "debug_level <= 2" returning early, i.e. requires >2).
+	 *
+	 * Consuming call sites (verify against current source before relying
+	 * on this comment):
+	 *   - sm_topology.c: "if (sm_config.sa_debug_perf) sm_log_mc_groups(...)"
+	 *   - sa_McMemberRecord.c: probe gate "sa_debug_perf >= 2"; also passes
+	 *     sa_debug_perf through to sm_log_path_to_port() as its debug_level.
+	 *   - sm_utility.c: sm_log_mc_groups() level-0 and level>1 gates;
+	 *     sm_log_path_to_port() level-0 and level<=2 (BCT) gates.
+	 */
 	uint32_t	sa_debug_perf;
 	uint32_t	sm_debug_vf;
 	uint32_t	sm_debug_routing;
+	uint32_t	sm_debug_hft;
  	uint32_t	sm_debug_lid_assign;
 	uint32_t	trap_log_suppress_trigger_interval;
 	uint32_t	debug_jm;
@@ -1103,6 +1324,8 @@ typedef struct _SMXmlConfig {
 	uint32_t	sm_dsap_enabled;
 	uint32_t	P_Key_8B;
 	uint32_t	P_Key_10B;
+	uint32_t	operationalVLs;
+	uint32_t 	port_subdivision_enabled; 
 } SMXmlConfig_t;
 
 typedef struct _XMLMonitor {
@@ -1325,7 +1548,7 @@ typedef struct _FMXmlConfig {
 	uint32_t	syslog_mode;
 	char		syslog_facility[STRING_SIZE];
     FmParamU32_t log_masks[VIEO_LAST_MOD_ID+1];
-	// FM config doesn't have checksums because all the data is contained in SM, PM, or FE configs
+	// FM config has no checksums because all data is contained in SM, PM, or FE configs
 } FMXmlConfig_t;
 
 
@@ -1370,7 +1593,7 @@ typedef struct _FMXmlCompositeConfig {
 // parseFmConfig:
 // fm - instance to parse
 // full - Parse all the instances in the config file (ignore the fm parameter)
-// preverify - run renderVirtualFabics on config to verify VFs
+// preverify - run renderVirtualFabrics on config to verify VFs
 //             (not necessary if renderVirtualFabrics will be called)
 extern FMXmlCompositeConfig_t* parseFmConfig(char *filename, uint32_t flags, uint32_t fm, uint32_t full, uint32_t preverify, uint32_t embedded);
 extern void releaseXmlConfig(FMXmlCompositeConfig_t *config, uint32_t full);

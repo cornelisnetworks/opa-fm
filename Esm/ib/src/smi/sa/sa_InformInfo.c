@@ -1,6 +1,7 @@
 /* BEGIN_ICS_COPYRIGHT5 ****************************************
 
 Copyright (c) 2015-2017, Intel Corporation
+Copyright (c) 2021-2026, Cornelis Networks
 
 Redistribution and use in source and binary forms, with or without
 modification, are permitted provided that the following conditions are met:
@@ -10,7 +11,7 @@ modification, are permitted provided that the following conditions are met:
     * Redistributions in binary form must reproduce the above copyright
       notice, this list of conditions and the following disclaimer in the
       documentation and/or other materials provided with the distribution.
-    * Neither the name of Intel Corporation nor the names of its contributors
+    * Neither the name of Cornelis Networks nor the names of its contributors
       may be used to endorse or promote products derived from this software
       without specific prior written permission.
 
@@ -267,7 +268,7 @@ sa_InformInfo(Mai_t * maip, sa_cntxt_t * sa_cntxt)
 	//  Split the processing based on the subscription type.
 	//
 	if (informInfo.Subscribe == 1) {
-		/* IBTA 1.2 C15-0.2.2 - subscriptions for securty type must be
+		/* IBTA 1.2 C15-0.2.2 - subscriptions for security type must be
 		   from trusted source */
 		if (informInfo.Type == NOTICE_TYPE_SECURITY && sm_smInfo.SM_Key
 			&& samad.header.smKey != sm_smInfo.SM_Key) {
@@ -342,6 +343,7 @@ Status_t
 sa_InformInfo_Subscribe(Mai_t * maip, STL_INFORM_INFO * iip, uint8_t ibMode)
 {
 	int validateLidRange = 1;
+	uint8_t lidCap;
 	STL_LID lid;
 	STL_LID topLid;
 	STL_LID LIDRangeEnd;
@@ -349,6 +351,10 @@ sa_InformInfo_Subscribe(Mai_t * maip, STL_INFORM_INFO * iip, uint8_t ibMode)
 	Node_t *nodep;
 	Port_t *portp;
 	Port_t *subscriberPortp, subsPort;
+	VPort_t *subVp = NULL;
+	VPort_t *targetVp = NULL;
+	IB_GID subscriberGid;
+	STL_LID subscriberLid;
 	uint32_t logseverity;
 	uint16_t tmp;
 	Status_t status;
@@ -375,7 +381,7 @@ sa_InformInfo_Subscribe(Mai_t * maip, STL_INFORM_INFO * iip, uint8_t ibMode)
 	(void) vs_wrlock(&old_topology_lock);
 
 	if ((subscriberPortp =
-		 sm_find_active_port_lid(&old_topology, lid)) == NULL) {
+		 sm_find_port_lid_ex(&old_topology, lid, 1, &subVp)) == NULL) {
 		maip->base.status =
 			activateInProgress ? MAD_STATUS_BUSY : MAD_STATUS_SA_REQ_INVALID;
 		if (activateInProgress)
@@ -404,6 +410,15 @@ sa_InformInfo_Subscribe(Mai_t * maip, STL_INFORM_INFO * iip, uint8_t ibMode)
 		 sm_find_port_node(&old_topology, subscriberPortp)) != NULL)
 		nodeName = sm_nodeDescString(nodep);
 	memcpy(&subsPort, subscriberPortp, sizeof(Port_t));
+	if (subVp) {
+		subscriberLid = subVp->lid;
+		sm_endpoint_gid(subscriberPortp, subVp, &subscriberGid);
+	} else
+	{
+		subscriberLid = subscriberPortp->portData->lid;
+		memcpy(subscriberGid.Raw, subscriberPortp->portData->gid,
+			sizeof(subscriberGid));
+	}
 	/* 
 	 * If the GID was filled in, then we need to check that there is a path
 	 * between the requester and the source of the Trap.
@@ -420,7 +435,7 @@ sa_InformInfo_Subscribe(Mai_t * maip, STL_INFORM_INFO * iip, uint8_t ibMode)
 			return (VSTATUS_BAD);
 		} else {
 			if ((portp =
-				 sm_find_active_port_guid(&old_topology, guid)) == NULL) {
+				 sm_find_port_guid_ex(&old_topology, guid, 1, &targetVp)) == NULL) {
 				maip->base.status =
 					activateInProgress ? MAD_STATUS_BUSY :
 					MAD_STATUS_SA_REQ_INVALID;
@@ -448,7 +463,7 @@ sa_InformInfo_Subscribe(Mai_t * maip, STL_INFORM_INFO * iip, uint8_t ibMode)
 				return (VSTATUS_BAD);
 			}
 		}
-		LIDRangeBegin = portp->portData->lid;
+		LIDRangeBegin = targetVp ? targetVp->lid : portp->portData->lid;
 		LIDRangeEnd = LIDRangeBegin;
 	} else {
 		if (iip->LIDRangeBegin == STL_LID_PERMISSIVE) {
@@ -473,15 +488,66 @@ sa_InformInfo_Subscribe(Mai_t * maip, STL_INFORM_INFO * iip, uint8_t ibMode)
 	if (validateLidRange)
 		for_all_ca_nodes(&old_topology, nodep) {
 		for_all_end_ports(nodep, portp) {
+			int ci;
+			int nCand;
+
 			if (!sm_valid_port(portp) || portp->state <= IB_PORT_DOWN) {
 				continue;
 			}
 
+			lidCap = 1 << sm_get_lid_path_bits(&old_topology, portp->portData->lmc);
 			topLid =
-				portp->portData->lid + (1 << portp->portData->lmc) - 1;
-			if ((LIDRangeBegin <= topLid)
-				&& (portp->portData->lid <= LIDRangeEnd)) {
-				status =
+				portp->portData->lid + lidCap - 1;
+
+			/*
+			 * Candidate 0 is the physical endpoint.  A subscription by LID
+			 * range (GID zero) can also cover an independently assigned VPort
+			 * LID (IBTA A18.5.2), which no physical LID/LMC range contains, so
+			 * every VPort of this port is a further candidate.  When the target
+			 * was named by GID it is already resolved (targetVp), so only the
+			 * physical anchor is considered.
+			 */
+			nCand = 1;
+			if (!targetVp && portp->portData->virtualizationEnabled &&
+				portp->portData->vports)
+				nCand += portp->portData->numVPorts;
+
+			for (ci = 0; ci < nCand; ci++) {
+				VPort_t *candVp = NULL;
+				int matched;
+
+				if (ci == 0) {
+					candVp = targetVp;
+					if (targetVp)
+						matched = (portp == targetVp->physPortp);
+					else
+						matched = (LIDRangeBegin <= topLid) &&
+							(portp->portData->lid <= LIDRangeEnd);
+				} else {
+					/*
+					 * VPort0 mirrors the physical LID and is covered by
+					 * candidate 0.  Other VPorts have LMC 0, so the VPort LID
+					 * is the whole range member; skip VPorts that have no
+					 * identity or no assigned LID.
+					 */
+					VPort_t *vp = &portp->portData->vports[ci - 1];
+
+					matched = 0;
+					if (vp->vportIndex != 0 && vp->guidValid &&
+						vp->lid != STL_LID_RESERVED &&
+						LIDRangeBegin <= vp->lid && vp->lid <= LIDRangeEnd) {
+						candVp = vp;
+						matched = 1;
+					}
+				}
+
+				if (!matched)
+					continue;
+
+				/* Authenticate VPort endpoints through their physical routing anchors. */
+				status = subVp ?
+					sa_Authenticate_Path(subscriberPortp->portData->lid,
+										 portp->portData->lid) :
 					sa_Authenticate_Path(maip->addrInfo.slid,
 										 portp->portData->lid);
 				if (status != VSTATUS_OK) {
@@ -510,7 +576,9 @@ sa_InformInfo_Subscribe(Mai_t * maip, STL_INFORM_INFO * iip, uint8_t ibMode)
 					return (VSTATUS_BAD);
 				}
 
-				status = sa_Authenticate_Access(SA_INFORMINFO,
+				status = (subVp || candVp) ?
+					sa_Compare_Endpoint_PKeys(subscriberPortp, subVp, portp, candVp) :
+					sa_Authenticate_Access(SA_INFORMINFO,
 												(STL_LID) 0,
 												maip->addrInfo.slid,
 												portp->portData->lid);
@@ -568,8 +636,8 @@ sa_InformInfo_Subscribe(Mai_t * maip, STL_INFORM_INFO * iip, uint8_t ibMode)
 	subsKeyp->startLid = LIDRangeBegin;
 	subsKeyp->endLid = LIDRangeEnd;
 	subsKeyp->ibMode = ibMode;
-	memcpy(subsKeyp->subscriberGid, subsPort.portData->gid, sizeof(IB_GID));
-	/* make copy of key for sync to stanbys */
+	memcpy(subsKeyp->subscriberGid, subscriberGid.Raw, sizeof(IB_GID));
+	/* make copy of key for sync to standbys */
 	memcpy((void *) &syncKey, (void *) subsKeyp, sizeof(SubscriberKey_t));
 	/* lock out subscribers table */
 	if (vs_lock(&saSubscribers.subsLock) != VSTATUS_OK) {
@@ -598,8 +666,8 @@ sa_InformInfo_Subscribe(Mai_t * maip, STL_INFORM_INFO * iip, uint8_t ibMode)
 		tmp = saInformCount++;	/* get next sequence number */
 		iRecordp->RID.Enum = tmp;
 		iRecordp->InformInfoData = *iip;
-		iRecordp->RID.SubscriberLID = subsPort.portData->lid;
-		/* make copy of record for sync to stanbys */
+		iRecordp->RID.SubscriberLID = subscriberLid;
+		/* make copy of record for sync to standbys */
 		memcpy((void *) &syncRecord, (void *) iRecordp,
 			   sizeof(STL_INFORM_INFO_RECORD));
 		if (!cs_hashtable_insert
@@ -644,7 +712,7 @@ sa_InformInfo_Subscribe(Mai_t * maip, STL_INFORM_INFO * iip, uint8_t ibMode)
 		if (memcmp(&iRecordp->InformInfoData, iip, sizeof(STL_INFORM_INFO))
 			!= 0) {
 			iRecordp->InformInfoData = *iip;
-			/* make copy of record for sync to stanbys */
+			/* make copy of record for sync to standbys */
 			memcpy((void *) &syncRecord, (void *) iRecordp,
 				   sizeof(STL_INFORM_INFO_RECORD));
 		} else {
@@ -672,7 +740,9 @@ sa_InformInfo_Unsubscribe(Mai_t * maip, STL_INFORM_INFO * iip)
 	STL_INFORM_INFO_RECORD *iRecordp;
 	SubscriberKey_t subsKey;
 	Status_t status = VSTATUS_OK;
-	Port_t *subscriberPortp, subsPort;
+	Port_t *subscriberPortp;
+	VPort_t *subVp = NULL;
+	IB_GID subscriberGid;
 	uint64_t gid[2];
 
 	IB_ENTER("InformInfo_Unsubscribe", maip, iip, 0, 0);
@@ -683,7 +753,7 @@ sa_InformInfo_Unsubscribe(Mai_t * maip, STL_INFORM_INFO * iip)
 	(void) vs_wrlock(&old_topology_lock);
 	/* find the subscriber in the old topology */
 	if ((subscriberPortp =
-		 sm_find_active_port_lid(&old_topology, maip->addrInfo.slid)) == NULL) {
+		 sm_find_port_lid_ex(&old_topology, maip->addrInfo.slid, 1, &subVp)) == NULL) {
 		maip->base.status = MAD_STATUS_SA_REQ_INVALID;
 		IB_LOG_INFINI_INFO_FMT("sa_InformInfo_Unsubscribe",
 							   "Cannot find source lid of 0x%.8X in topology "
@@ -705,12 +775,16 @@ sa_InformInfo_Unsubscribe(Mai_t * maip, STL_INFORM_INFO * iip)
 				VSTATUS_BAD);
 		return (VSTATUS_BAD);
 	} else {
-		memcpy(&subsPort, subscriberPortp, sizeof(Port_t));
+		if (subVp)
+			sm_endpoint_gid(subscriberPortp, subVp, &subscriberGid);
+		else
+			memcpy(subscriberGid.Raw, subscriberPortp->portData->gid,
+				sizeof(subscriberGid));
 	}
 	(void) vs_rwunlock(&old_topology_lock);
 
 	/* fill in subscriber key for searching hash table */
-	memcpy(subsKey.subscriberGid, subsPort.portData->gid, sizeof(IB_GID));
+	memcpy(subsKey.subscriberGid, subscriberGid.Raw, sizeof(IB_GID));
 	subsKey.lid = maip->addrInfo.slid;
 	subsKey.trapnum = iip->u.Generic.TrapNumber;
 	subsKey.qpn = iip->u.Generic.u1.s.QPNumber;

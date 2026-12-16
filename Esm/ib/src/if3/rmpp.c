@@ -1,6 +1,7 @@
 /* BEGIN_ICS_COPYRIGHT2 ****************************************
 
 Copyright (c) 2015-2020, Intel Corporation
+Copyright (c) 2021-2026, Cornelis Networks
 
 Redistribution and use in source and binary forms, with or without
 modification, are permitted provided that the following conditions are met:
@@ -10,7 +11,7 @@ modification, are permitted provided that the following conditions are met:
     * Redistributions in binary form must reproduce the above copyright
       notice, this list of conditions and the following disclaimer in the
       documentation and/or other materials provided with the distribution.
-    * Neither the name of Intel Corporation nor the names of its contributors
+    * Neither the name of Cornelis Networks nor the names of its contributors
       may be used to endorse or promote products derived from this software
       without specific prior written permission.
 
@@ -751,7 +752,7 @@ rmpp_send_multi_sa(Mai_t *maip, rmpp_cntxt_t *rmpp_cntxt)
         if (rmpp_cntxt->mad.base.aid == SA_MULTIPATH_RECORD) {
             rmpp_cntxt->mad.base.aid = SA_PATH_RECORD;
         }
-        /* 8-bit cheksum of the rmpp response */
+        /* 8-bit checksum of the rmpp response */
         rmpp_cntxt->chkSum = 0; 
         if (rmppCheckSum && rmpp_cntxt->data) {
             for (i = 0; i < rmpp_cntxt->len; i++) {
@@ -925,7 +926,7 @@ rmpp_send_multi_sa(Mai_t *maip, rmpp_cntxt_t *rmpp_cntxt)
                                    rmpp_cntxt->chkSum, rmpp_cntxt->lid, rmpp_cntxt->tid, 
                                    (int)(delta / 1000000), (int)((delta - delta / 1000000 * 1000000)) / 1000, delta);
         }
-        /* validate that the 8-bit cheksum of the rmpp response is still the same as when we started */
+        /* validate that the 8-bit checksum of the rmpp response is still the same as when we started */
         if (rmppCheckSum && rmpp_cntxt->data) {
             chkSum = 0; 
             for (i = 0; i < rmpp_cntxt->len; i++) {
@@ -948,8 +949,8 @@ rmpp_send_multi_sa(Mai_t *maip, rmpp_cntxt_t *rmpp_cntxt)
     maip = &rmpp_cntxt->mad; 
     /* 
       * send segments up till Window Last (WL) and wait for ACK 
-      * Due to possible concurrency issue if reader is pre-empted while 
-      * sending segement 1 and writer runs to process ACK of seg 1, use 
+      * Due to possible concurrency issue if reader is preempted while 
+      * sending segment 1 and writer runs to process ACK of seg 1, use 
       * a local var for WL.
       * In the future we need to add individual context locking if we intend 
       * to go with a pool of SA threads.
@@ -1325,7 +1326,7 @@ rmpp_cntxt_age(rmpp_user_info_t *info)
                // Touch the entry
                tout_cntxt->tstamp = rmpp_timeLastAged; 
                // Call timeout
-               tout_cntxt->sendFd = info->rmpp_fd_w;       // use writer mai handle for restransmits
+               tout_cntxt->sendFd = info->rmpp_fd_w;       // use writer mai handle for retransmits
                                                            // resend the reply
                rmpp_send_reply(NULL, tout_cntxt); 
                if (tout_cntxt->retries > rmppMaxRetries) {
@@ -1456,7 +1457,7 @@ rmpp_process_inflight_rmpp_request(Mai_t *maip, rmpp_cntxt_t *rmpp_cntxt)
    
    //
    //	Process only inflight rmpp requests 
-   //  ACKs of inprogress GETMULTI requests also come here
+   //  ACKs of in-progress GETMULTI requests also come here
    //
    if (rmpp_cntxt->hashed  && !rmpp_cntxt->reqInProg) {
       rmpp_send_reply(maip, rmpp_cntxt);
@@ -1893,7 +1894,7 @@ rmpp_create_filters(rmpp_user_info_t *info, IBhandle_t *fd, IBhandle_t *fh_req_g
       return VSTATUS_BAD;
    }
    
-   // create the filters that would allow us to recieve RMPP related requests on the handle
+   // create the filters that would allow us to receive RMPP related requests on the handle
    if (*fd <= 0)
        IB_LOG_ERROR_FMT(__func__, "invalid handle %"PRIdN, *fd );
    else {
@@ -2110,14 +2111,14 @@ rmpp_close_cnx(int usrId, uint8_t complete)
         uint8_t retry; 
         
         if (!complete) {
-            // paritial close of a connection 
+            // partial close of a connection 
             (void)rmpp_delete_filters(info); 
             info->partial_close = 1; 
             return;
         }
         
         if (strlen(info->wt_thrd_name) == 0) {
-            // elminate all resources used the RMPP connection
+            // eliminate all resources used the RMPP connection
             (void)rmpp_remove_cnx(info);
         } else {
             // submit request to terminate RMPP writer thread
@@ -2128,7 +2129,7 @@ rmpp_close_cnx(int usrId, uint8_t complete)
 
                 // clean up user related resources
                 if (info->wt_thrd_exit > 1) {
-                    // elminate all resources used the RMPP connection
+                    // eliminate all resources used the RMPP connection
                     (void)rmpp_remove_cnx(info);
                     break;
                 }
@@ -2721,7 +2722,7 @@ rmpp_receive_getmulti_response(Mai_t *maip, rmpp_cntxt_t *rmpp_cntxt)
                 /* check to make sure that RMPPFlags.First is set */
                 if (!(samad.header.u.tf.rmppFlags & RMPP_FLAGS_FIRST)) {
                     IB_LOG_WARN_FMT(__func__, 
-                                    "ABORTING - invalid muli pkt first flag[%d] with segnum 1 from LID[0x%x] for TID["FMT_U64"]", 
+                                    "ABORTING - invalid multi pkt first flag[%d] with segnum 1 from LID[0x%x] for TID["FMT_U64"]", 
                                     samad.header.u.tf.rmppFlags, (int)maip->addrInfo.slid, maip->base.tid); 
                     //INCREMENT_COUNTER(smCounterRmppStatusAbortInconsistentFirstSegnum);
                     rc = RMPP_STATUS_ABORT_INCONSISTENT_FIRST_SEGNUM; 
@@ -3387,7 +3388,7 @@ rmpp_send_single_vendor(Mai_t *maip, rmpp_cntxt_t *rmpp_cntxt)
  * SA header per segment, the vendor OUI is added.
  * This function handles RMPP_FORMAT_VENDOR RMPP packets.
  *
- * Most of the functionality is similiar to
+ * Most of the functionality is similar to
  * rmpp_send_multi_sa because there didn't
  * seem to be a good way of adapting the previous
  * function to handle RMPP sequences for both the
@@ -3485,7 +3486,7 @@ rmpp_send_multi_vendor(Mai_t *maip, rmpp_cntxt_t *rmpp_cntxt)
             rmpp_cntxt->isDS = 0;
         }
 
-        /* 8-bit cheksum of the rmpp response */
+        /* 8-bit checksum of the rmpp response */
         rmpp_cntxt->chkSum = 0;
         if (rmppCheckSum && rmpp_cntxt->data) {
             for (i = 0; i < rmpp_cntxt->len; i++) {
@@ -3652,7 +3653,7 @@ rmpp_send_multi_vendor(Mai_t *maip, rmpp_cntxt_t *rmpp_cntxt)
                                    rmpp_cntxt->chkSum, rmpp_cntxt->lid, rmpp_cntxt->tid,
                                    (int)(delta / 1000000), (int)((delta - delta / 1000000 * 1000000)) / 1000, delta);
         }
-        /* validate that the 8-bit cheksum of the rmpp response is still the same as when we started */
+        /* validate that the 8-bit checksum of the rmpp response is still the same as when we started */
         if (rmppCheckSum && rmpp_cntxt->data) {
             chkSum = 0;
             for (i = 0; i < rmpp_cntxt->len; i++) {
@@ -3675,8 +3676,8 @@ rmpp_send_multi_vendor(Mai_t *maip, rmpp_cntxt_t *rmpp_cntxt)
     maip = &rmpp_cntxt->mad;
     /*
       * send segments up till Window Last (WL) and wait for ACK
-      * Due to possible concurrency issue if reader is pre-empted while
-      * sending segement 1 and writer runs to process ACK of seg 1, use
+      * Due to possible concurrency issue if reader is preempted while
+      * sending segment 1 and writer runs to process ACK of seg 1, use
       * a local var for WL.
       * In the future we need to add individual context locking if we intend
       * to go with a pool threads.
@@ -4264,7 +4265,7 @@ rmpp_process_non_rmpp_req(Mai_t *maip, rmpp_cntxt_t *rmpp_cntxt)
 }
 
 /**
- * @brief  Intialize rmpp_cntxt fields before receiving packet.
+ * @brief  Initialize rmpp_cntxt fields before receiving packet.
  *
  * @param[in]  maip       ptr to packet and its important fields.
  * @param[in]  rmpp_cntxt ptr to the rmpp context to which the packet belongs
@@ -4664,7 +4665,7 @@ rmpp_process_mid_last_segment(Mai_t *maip, rmpp_cntxt_t *rmpp_cntxt,
  * associated rmpp_cntxt fields for context entry.
  *
  * Check that the expected segment value in the context tallies with the segment
- * number in the recieved packet RMPP header and process it by calling the
+ * number in the received packet RMPP header and process it by calling the
  * appropriate processing function for the segments. Acknowledge the receipt of
  * the packet to the peer.
  *

@@ -1,6 +1,7 @@
 /* BEGIN_ICS_COPYRIGHT7 ****************************************
 
 Copyright (c) 2015-2017, Intel Corporation
+Copyright (c) 2021-2026, Cornelis Networks
 
 Redistribution and use in source and binary forms, with or without
 modification, are permitted provided that the following conditions are met:
@@ -10,7 +11,7 @@ modification, are permitted provided that the following conditions are met:
     * Redistributions in binary form must reproduce the above copyright
       notice, this list of conditions and the following disclaimer in the
       documentation and/or other materials provided with the distribution.
-    * Neither the name of Intel Corporation nor the names of its contributors
+    * Neither the name of Cornelis Networks nor the names of its contributors
       may be used to endorse or promote products derived from this software
       without specific prior written permission.
 
@@ -1441,7 +1442,7 @@ sm_idb_find_next_port(uint64_t *guid, uint32_t *port, Port_t *pPort) {
 STL_SERVICE_RECORD*
 sm_idb_find_service_record(uint64_t *serviceId, IB_GID *serviceGid, uint16_t *servicep_key, STL_SERVICE_RECORD *pSrp){
 
-    /* with dbsync, we can display the service records in stanby */
+    /* with dbsync, we can display the service records in standby */
 	if(sm_util_get_state() < SM_STATE_STANDBY){
 		return NULL;
 	}
@@ -1452,7 +1453,7 @@ sm_idb_find_service_record(uint64_t *serviceId, IB_GID *serviceGid, uint16_t *se
 STL_SERVICE_RECORD*
 sm_idb_find_next_service_record(uint64_t *serviceId, IB_GID *serviceGid, uint16_t *servicep_key, STL_SERVICE_RECORD *pSrp){
 
-    /* with dbsync, we can display the service records in stanby */
+    /* with dbsync, we can display the service records in standby */
 	if(sm_util_get_state() < SM_STATE_STANDBY){
 		return NULL;
 	}
@@ -1464,7 +1465,7 @@ sm_idb_find_next_service_record(uint64_t *serviceId, IB_GID *serviceGid, uint16_
 McGroup_t*	
 sm_idb_find_broadCast_group(IB_GID * pGid, McGroup_t *pGroup){
 
-    /* with dbsync, we can display the group records in stanby */
+    /* with dbsync, we can display the group records in standby */
 	if(sm_util_get_state() < SM_STATE_STANDBY){
 		return NULL;
 	}
@@ -1475,7 +1476,7 @@ sm_idb_find_broadCast_group(IB_GID * pGid, McGroup_t *pGroup){
 McGroup_t*	
 sm_idb_find_next_broadCast_group(IB_GID * pGid, McGroup_t *pGroup){
 
-    /* with dbsync, we can display the group records in stanby */
+    /* with dbsync, we can display the group records in standby */
 	if(sm_util_get_state() < SM_STATE_STANDBY){
 		return NULL;
 	}
@@ -1486,7 +1487,7 @@ sm_idb_find_next_broadCast_group(IB_GID * pGid, McGroup_t *pGroup){
 McMember_t*	
 sm_idb_find_broadCast_group_member(IB_GID * pGid, uint32_t *index, McMember_t *pMember){
 
-    /* with dbsync, we can display the group records in stanby */
+    /* with dbsync, we can display the group records in standby */
 	if(sm_util_get_state() < SM_STATE_STANDBY){
 		return NULL;
 	}
@@ -1497,7 +1498,7 @@ sm_idb_find_broadCast_group_member(IB_GID * pGid, uint32_t *index, McMember_t *p
 McMember_t*	
 sm_idb_find_next_broadCast_group_member(IB_GID * pGid, uint32_t *index, McMember_t *pMember){
 
-    /* with dbsync, we can display the group records in stanby */
+    /* with dbsync, we can display the group records in standby */
 	if(sm_util_get_state() < SM_STATE_STANDBY){
 		return NULL;
 	}

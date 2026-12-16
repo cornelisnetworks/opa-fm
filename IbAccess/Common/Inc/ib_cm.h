@@ -1,6 +1,7 @@
 /* BEGIN_ICS_COPYRIGHT3 ****************************************
 
 Copyright (c) 2015-2017, Intel Corporation
+Copyright (c) 2021-2026, Cornelis Networks
 
 Redistribution and use in source and binary forms, with or without
 modification, are permitted provided that the following conditions are met:
@@ -10,7 +11,7 @@ modification, are permitted provided that the following conditions are met:
     * Redistributions in binary form must reproduce the above copyright
       notice, this list of conditions and the following disclaimer in the
       documentation and/or other materials provided with the distribution.
-    * Neither the name of Intel Corporation nor the names of its contributors
+    * Neither the name of Cornelis Networks nor the names of its contributors
       may be used to endorse or promote products derived from this software
       without specific prior written permission.
 
@@ -44,7 +45,7 @@ OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
  * CM overview
  *
  * The CM is designed such that applications can control the QP directly
- * This permits the use of alternate verbs APIs, QP re-use, and other
+ * This permits the use of alternate verbs APIs, QP reuse, and other
  * optimizations.
  *
  * New Applications should use the following flags (set via iba_cm_modify_cep):
@@ -321,7 +322,7 @@ OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
  * server fails to respond
  * 										FCM_ALTPATH_TIMEOUT
  * -----------------------------------------------------------------------------
- * The iba_cm_migrated call must be made by the ULP in reponse to
+ * The iba_cm_migrated call must be made by the ULP in response to
  * a AsyncEventPathMigrated.  However in the future this requirement may be
  * removed for the server side, at which time the iba_cm_migrated call will
  * become a noop for server CEPs.
@@ -437,7 +438,7 @@ OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
  * above. This way any final transfers on the connection will be guaranteed
  * to have completed.
  *
- * Generally its desirable to move the QP through the error state on its way
+ * Generally it's desirable to move the QP through the error state on its way
  * to Reset or being destroyed.  This will cause all posted WQEs to be returned
  * via completion callbacks with a WRStatusWRFlushed completion code.
  * Most applications will actually delay the final QP destroy until the last
@@ -470,7 +471,7 @@ OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
  * 		move QP to Init state using QpAttrInit from iba_cm_process_request
  * 	move QP to RTR state using QpAttrRtr from iba_cm_process_request
  * 	create/get an application structure for use as context (if any)
- * 	post recieve buffers
+ * 	post receive buffers
  * 	if all the above is successful
  * 		// async accept ignores 3rd argument of iba_cm_accept
  * 		iba_cm_accept(cep, Reply, NULL, callback, context, &newcep)
@@ -516,7 +517,7 @@ OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
  * 	verify Info.Reply is valid/acceptable to the Client/Peer
  *	verify Info.Reply.Arb* meets the RDMA Read needs of the Client/Peer
  *	iba_cm_process_reply
- * 	post recieve buffers
+ * 	post receive buffers
  * 	compose a Rtu (can be all zeros)
  * 	move QP to RTR and RTS state using data from iba_cm_process_reply
  * 		(Note: AckTimeout used for QP RTS is computed as:
@@ -606,7 +607,7 @@ OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
  * This will occur on a client, or a active Peer to Peer CEP
  * 
  * Algorithm:
- * 	if server previously reponded to APM or ULP requires/expects APM
+ * 	if server previously responded to APM or ULP requires/expects APM
  * 		it is best to iba_cm_disconnect
  * 	alternately could proceed and assume server does not support APM
  * -----------------------------------------------------------------------------
@@ -665,7 +666,7 @@ OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
  *  iba_cm_destroy_cep
  *  free context structure
  * -----------------------------------------------------------------------------
- * FCM_CONNECT_CANCEL	- iba_cm_cancel has completed cancelation of
+ * FCM_CONNECT_CANCEL	- iba_cm_cancel has completed cancellation of
  *						  connect/listen no additional info->Info supplied
  * For a listener CEP:
  * 	iba_cm_destroy_cep
@@ -688,7 +689,7 @@ OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
  * optional FSIDR_REQUEST callback
  * iba_cm_sidr_response w/ response data
  * 										FSIDR_RESPONSE callback
- * 										may destroy or re-use CEP
+ * 										may destroy or reuse CEP
  *
  * For a UD QP, IBTA does not require any specific state transitions.
  * Depending on the application, the UD QP could be created once at the
@@ -723,7 +724,7 @@ OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
  *
  * Algorithm:
  * 	application specific handling of SidrResponse
- * 	CEP may now be freed or re-used for another
+ * 	CEP may now be freed or reused for another
  *		iba_cm_sidr_query/iba_cm_connect/ib_cm_listen, etc
  * -----------------------------------------------------------------------------
  * FSIDR_RESPONSE_ERR	- a SIDR_RESP was received info->Info.SidrResponse
@@ -732,7 +733,7 @@ OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
  *
  * Algorithm:
  * 	application specific handling of SidrResponse
- * 	CEP may now be freed or re-used for another
+ * 	CEP may now be freed or reused for another
  *		iba_cm_sidr_query/iba_cm_connect/ib_cm_listen, etc
  * -----------------------------------------------------------------------------
  * FSIDR_REQUEST_TIMEOUT- timeout waiting for SIDR_RESP no additional
@@ -741,7 +742,7 @@ OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
  *
  * Algorithm:
  * 	application specific handling of SidrResponse
- * 	CEP may now be freed or re-used for another
+ * 	CEP may now be freed or reused for another
  *		iba_cm_sidr_query/iba_cm_connect/ib_cm_listen, etc
  */
 
@@ -867,7 +868,7 @@ typedef struct _EVENT* EVENT_HANDLE;
  * 						  private data will be all 0s
  * FCM_DISCONNECT_REPLY	- a DREP was received info->Info.DisconnectReply
  * 						  supplied
- * FCM_CONNECT_CANCEL	- iba_cm_cancel has completed cancelation of
+ * FCM_CONNECT_CANCEL	- iba_cm_cancel has completed cancellation of
  *						  connect/listen no additional info->Info supplied
  * FCM_DISCONNECTED		- disconnect sequence has completed (possibly with
  * 						  a timeout waiting for DREP), no additional
@@ -914,7 +915,7 @@ typedef enum {
  * CM_FLAG_XXX - options which can be set for a CEP via iba_cm_modify_cep
  * Some of these are bit flags, but the primary use of this
  * value is as an argument to iba_cm_modify_cep, in which case they need not
- * be truely bit flags.
+ * be truly bit flags.
  */
 	/*	Private data is not part of bound address (the default) */
 #define CM_FLAG_LISTEN_NODISCRIM		0x01
@@ -937,7 +938,7 @@ typedef enum {
 	 * In which case a separate FCM_CONNECT_ESTABLISHED callback is
 	 * given when RTU is received.
 	 * It is recommended this option be enabled
-	 * Value of this option is inheritted from a listener to the new CEPs
+	 * Value of this option is inherited from a listener to the new CEPs
 	 * at the time a REQ is accepted.
 	 * value is a uint32 flag with value of 0 or 1 (1-> enable)
 	 */
@@ -950,7 +951,7 @@ typedef enum {
 	 * For a client it is used to influence the timeouts specified
 	 * in the connect request.
 	 * For a listener this controls when an MRA is issued.
-	 * Value of this option is inheritted from a listener to the new CEPs
+	 * Value of this option is inherited from a listener to the new CEPs
 	 * at the time a REQ is accepted.
 	 * value is a uint32 in microseconds
 	 */
@@ -959,7 +960,7 @@ typedef enum {
 	/* Does user want a FCM_DISCONNECTED callback only after the timewait
 	 * period has expired?
 	 * It is recommended this option be enabled
-	 * Value of this option is inheritted from a listener to the new CEPs
+	 * Value of this option is inherited from a listener to the new CEPs
 	 * at the time a REQ is accepted.
 	 * value is a uint32 flag with value of 0 or 1 (1-> enable)
 	 * If set a QP/CEP can be safely reused after any of the following:
@@ -985,7 +986,7 @@ typedef enum {
 	 * flag is not allowed for clients, client's use of iba_cm_altpath_request
 	 * and/or setting of an alternate path in iba_cm_connect will indicate
 	 * if client supports APM
-	 * Value of this option is inheritted from a listener to the new CEPs
+	 * Value of this option is inherited from a listener to the new CEPs
 	 * at the time a REQ is accepted.
 	 * if server rejects an AltPathRequest with a APStatus of
 	 * APS_UNSUPPORTED_REQ, this option is disabled.
@@ -1138,11 +1139,11 @@ typedef struct _CM_CEP_INFO {
 typedef struct _CM_CEP_ADDR {
 	/* For ListenAddr, SID is used */
 	/* For RemoteAddr, ignored */
-	/* QPN, EECN fields are ignored, depricated */
+	/* QPN, EECN fields are ignored, deprecated */
 	struct {
-		uint32		QPN:24;			/* ignored, depricated */
+		uint32		QPN:24;			/* ignored, deprecated */
 		uint32		Reserved1:8;	/* Padding */
-		uint32		EECN:24;		/* ignored, depricated */
+		uint32		EECN:24;		/* ignored, deprecated */
 		uint32		Reserved2:8;
 		uint64		SID;			/* only used in ListenAddr */
 	} EndPt;
@@ -1178,12 +1179,12 @@ typedef struct _CM_LISTEN_INFO {
 typedef struct _CM_REQUEST_INFO {
 
 	uint64					SID;
-	CM_CEP_INFO				CEPInfo;			/* Additonal local endpoint information */
+	CM_CEP_INFO				CEPInfo;			/* Additional local endpoint information */
 	CM_CEP_PATHINFO			PathInfo;			/* Path info */
 	CM_CEP_PATHINFO			AlternatePathInfo;	/* Alternate path info */
 
 	/* Additional user data that is sent across to the remote endpoint for */
-	/* interpretion by the remote end user i.e. not interpreted by CM */
+	/* interpretation by the remote end user i.e. not interpreted by CM */
 	uint8					PrivateData[CM_REQUEST_INFO_USER_LEN];	/* 92 bytes of private data */
 
 } CM_REQUEST_INFO;
@@ -2453,7 +2454,7 @@ IBA_API CM_SET_WAIT_OBJ CmSetWaitObj;	/* for backward compatibility */
  *
  *	hCEP				- Handle to the CEP object. This is the handle returned from iba_cm_create_cep().
  *
- *	pSIDRRegisterInfo	- Registeration info.
+* 	pSIDRRegisterInfo	- Registration info.
  *					      data pointed to only used during duration of call
  *
  *	pfnQueryCallback	- Query callback function. The CM notify the caller via this callback

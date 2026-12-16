@@ -1,6 +1,7 @@
 # BEGIN_ICS_COPYRIGHT8 ****************************************
 #
 # Copyright (c) 2015-2020, Intel Corporation
+# Copyright (c) 2021-2026, Cornelis Networks
 #
 # Redistribution and use in source and binary forms, with or without
 # modification, are permitted provided that the following conditions are met:
@@ -10,7 +11,7 @@
 #     * Redistributions in binary form must reproduce the above copyright
 #       notice, this list of conditions and the following disclaimer in the
 #       documentation and/or other materials provided with the distribution.
-#     * Neither the name of Intel Corporation nor the names of its contributors
+#     * Neither the name of Cornelis Networks nor the names of its contributors
 #       may be used to endorse or promote products derived from this software
 #       without specific prior written permission.
 #
@@ -44,7 +45,7 @@
 ##  this target should be the first target in the makefile
 ##	stream and will be if this makerules file is included before the rules
 ##	section of any project makerules file or local makefile.
-## STAGE:: The purpose of this extensible target 
+## STAGE:: The purpose of this extensible target
 ##	is to stage all of the application target objects including
 ##	executable(s) and readme file(s).
 ##	This target is strictly for internal use within a makefile
@@ -64,14 +65,14 @@
 ##	for a project or may be invoked by runmake for products which iterate
 ##  on clobbering and rebuilding for a variety of configurations.
 ##
-## all: The purpose of 
+## all: The purpose of
 ##	the all target is to optionally build the depend.mk makefile
 ##	(which includes	dependencies) and all of the application target objects
 ##	including executable(s) and readme file(s) (ALL).
 ##	This target is strictly for use as an argument to make.
 ##	Individual makefiles should not define this target.
 ##
-## ALL:: The purpose of this extensible target 
+## ALL:: The purpose of this extensible target
 ##	is to build all of the application target objects including
 ##	executable(s) and readme file(s).
 ##	This target is strictly for internal use within a makefile
@@ -381,7 +382,7 @@ $(DEPEND_MK_FILE): $(MAKEFILE) $(DEPEND_FILES) $(BUILDDIR)
 
 $(BUILDDIR):
 	@mkdir -p $@
-	
+
 
 .SUFFIXES: .dep
 %.cpp.dep: %.cpp
@@ -552,7 +553,7 @@ endif # DO_DSP_SUBPROJECTS
 ifneq "$(DS_PROJECT)" ""
 # paths given to BUILDDSW go into a dsw file, hence they must be windows paths
 # but we can get away with forward slashes
-dsw_file: 
+dsw_file:
 	$(MAKE) DO_DSP_SUBPROJECTS=yes DSW_FILE
 DSW_FILE: $(DSP_SUBPROJECTS) $(DSW_FILE)
 $(DSW_FILE): $(MAKEFILE)
@@ -691,7 +692,7 @@ endif # BUILD_TARGET_OS is WIN32
 #-----------------------------------------------------------------------------#
 # Check the environment for the BUILD_TARGET variable for validity
 
-SUPPORTED_TARGETS = ATOM MIPS I386 IA32 IA64 MIPS_BSP CYGWIN WIN32 X86_64 PPC PPC64 EM64T
+SUPPORTED_TARGETS = ATOM MIPS I386 IA32 IA64 MIPS_BSP CYGWIN WIN32 X86_64 PPC PPC64 EM64T ARM64
 badtarget:
 	@echo "Invalid BUILD_TARGET value was specified: $(BUILD_TARGET)"
 	@echo "Must be one of: $(SUPPORTED_TARGETS)"

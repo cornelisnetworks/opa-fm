@@ -1,6 +1,7 @@
 /* BEGIN_ICS_COPYRIGHT5 ****************************************
 
 Copyright (c) 2015-2020, Intel Corporation
+Copyright (c) 2021-2026, Cornelis Networks
 
 Redistribution and use in source and binary forms, with or without
 modification, are permitted provided that the following conditions are met:
@@ -10,7 +11,7 @@ modification, are permitted provided that the following conditions are met:
     * Redistributions in binary form must reproduce the above copyright
       notice, this list of conditions and the following disclaimer in the
       documentation and/or other materials provided with the distribution.
-    * Neither the name of Intel Corporation nor the names of its contributors
+    * Neither the name of Cornelis Networks nor the names of its contributors
       may be used to endorse or promote products derived from this software
       without specific prior written permission.
 
@@ -69,6 +70,8 @@ static Status_t sa_TraceRecord_Set(uint8_t ** cpp, STL_SA_MAD * samad, Port_t * 
 								   STL_LID slid, Port_t * dst_portp, STL_LID dlid,
 								   PKey_t pkey, uint32_t * records, uint32_t bytes);
 static Status_t sa_TraceRecord_PostProcess(Mai_t *, uint32_t *);
+static int sa_TraceRecord_PKey2Way(uint16_t pkey, Port_t *p1, VPort_t *v1, Port_t *p2, VPort_t *v2);
+static uint16_t sa_TraceRecord_CommonPKey(Port_t *p1, VPort_t *v1, Port_t *p2, VPort_t *v2);
 
 Status_t sa_PathRecord_Selector_Check(IB_PATH_RECORD *, uint64_t);
 uint32_t saDebugTrace = 0;
@@ -76,6 +79,67 @@ uint32_t saDebugTrace = 0;
 /************ support for dynamic update of switch config parms *************/
 extern uint8_t sa_dynamicPlt[];
 
+
+/*
+ * VPort-aware counterparts of smValidatePortPKey2Way()/smGetCommonPKey().
+ * They read each endpoint's own P_Key table (CA18-17) and fail closed when a
+ * VPort's table has not been obtained.
+ */
+static int
+sa_TraceRecord_PKey2Way(uint16_t pkey, Port_t *p1, VPort_t *v1, Port_t *p2, VPort_t *v2)
+{
+	int i, j;
+	STL_PKEY_ELEMENT *t1, *t2;
+
+	if (sm_same_endpoint(p1, v1, p2, v2))
+		return 1;
+	if (!smCheckEndpointPKey(pkey, p1, v1) || !smCheckEndpointPKey(pkey, p2, v2))
+		return 0;
+	t1 = sm_endpoint_pkeys(p1, v1);
+	t2 = sm_endpoint_pkeys(p2, v2);
+	if (!t1 || !t2)
+		return 0;
+	for (i = 0; i < SM_PKEYS; ++i) {
+		if (PKEY_VALUE(t1[i].AsReg16) != PKEY_VALUE(pkey))
+			continue;
+		for (j = 0; j < SM_PKEYS; ++j) {
+			if (PKEY_VALUE(t2[j].AsReg16) == PKEY_VALUE(pkey))
+				return (PKEY_TYPE(t1[i].AsReg16) == PKEY_TYPE_FULL ||
+						PKEY_TYPE(t2[j].AsReg16) == PKEY_TYPE_FULL);
+		}
+		return 0;
+	}
+	return 0;
+}
+
+static uint16_t
+sa_TraceRecord_CommonPKey(Port_t *p1, VPort_t *v1, Port_t *p2, VPort_t *v2)
+{
+	int i;
+	int defEntry = -1;
+	uint16_t pkey;
+	STL_PKEY_ELEMENT *t1 = sm_endpoint_pkeys(p1, v1);
+
+	if (!t1)
+		return INVALID_PKEY;
+	for (i = 0; i < SM_PKEYS; ++i) {
+		pkey = t1[i].AsReg16;
+		if (PKEY_VALUE(pkey) == INVALID_PKEY)
+			break;
+		if (PKEY_VALUE(pkey) == PKEY_VALUE(STL_DEFAULT_FM_PKEY)) {
+			if (defEntry < 0 || PKEY_TYPE(pkey) == PKEY_TYPE_FULL)
+				defEntry = i;
+			continue;
+		}
+		if (smValidateEndpointPKey(pkey, p2, v2) &&
+			(v1 == NULL || smCheckEndpointPKey(pkey, p1, v1)))
+			return PKEY_VALUE(pkey);
+	}
+	// use default if defined
+	if (defEntry >= 0 && smValidateEndpointPKey(t1[defEntry].AsReg16, p2, v2))
+		return PKEY_VALUE(t1[defEntry].AsReg16);
+	return INVALID_PKEY;
+}
 
 Status_t
 sa_TraceRecord(Mai_t * maip, sa_cntxt_t * sa_cntxt)
@@ -93,7 +157,13 @@ sa_TraceRecord(Mai_t * maip, sa_cntxt_t * sa_cntxt)
 	IB_PATH_RECORD *prp;
 	IB_PATH_RECORD pathRecord;
 	PKey_t pkey = INVALID_PKEY;
-	STL_LID slid, dlid;
+	STL_LID slid = 0, dlid = 0;
+	/* IBTA A18.5.2: requester/source/destination may name a VPort. */
+	VPort_t *reqVp = NULL;
+	VPort_t *srcVp = NULL;
+	VPort_t *dstVp = NULL;
+	/* Component mask used to pick the LID or GID lookup for each endpoint. */
+	uint64_t srcMask, dstMask;
 
 	IB_ENTER("sa_TraceRecord", maip, 0, 0, 0);
 
@@ -168,54 +238,91 @@ sa_TraceRecord(Mai_t * maip, sa_cntxt_t * sa_cntxt)
 	 *  Note that LID (if present) is attempted before GID for fabrics
 	 *    where LMC > 0.
 	 */
-	if ((samad.header.mask & IB_PATH_RECORD_COMP_SLID) != 0) {
-		if ((src_portp = sm_find_active_port_lid(&old_topology, prp->SLID)) == NULL) {
+	srcMask = samad.header.mask & (IB_PATH_RECORD_COMP_SLID | IB_PATH_RECORD_COMP_SGID);
+	src_portp = NULL;
+	if ((srcMask & IB_PATH_RECORD_COMP_SLID) != 0) {
+		src_portp = sm_find_port_lid_ex(&old_topology, prp->SLID, 1, &srcVp);
+		if (src_portp != NULL) {
+			slid = prp->SLID;
+		} else if ((srcMask & IB_PATH_RECORD_COMP_SGID) != 0) {
+			/* The SGID also names the source, so retry with it below. */
+			IB_LOG_WARN_FMT("sa_TraceRecord",
+				"source LID 0x%x not found/active in current topology, using SGID " FMT_GID,
+				prp->SLID, prp->SGID.Type.Global.SubnetPrefix,
+				prp->SGID.Type.Global.InterfaceID);
+		} else {
 			IB_LOG_INFINI_INFO
 				("sa_TraceRecord: requested source Lid not found/active in current topology:",
 				 prp->SLID);
 			maip->base.status = activateInProgress ? MAD_STATUS_BUSY : MAD_STATUS_SA_REQ_INVALID;
 			goto reply_TraceRecord;
 		}
-		slid = prp->SLID;
-	} else if ((samad.header.mask & IB_PATH_RECORD_COMP_SGID) != 0) {
-		prefix = prp->SGID.Type.Global.SubnetPrefix;
-		guid = prp->SGID.Type.Global.InterfaceID;
-		if (saDebugTrace)
-			IB_LOG_INFINI_INFO_FMT("sa_TraceRecord", "Source port GID " FMT_GID, prefix, guid);
+	}
+	if (src_portp == NULL) {
+		if ((srcMask & IB_PATH_RECORD_COMP_SGID) != 0) {
+			prefix = prp->SGID.Type.Global.SubnetPrefix;
+			guid = prp->SGID.Type.Global.InterfaceID;
+			if (saDebugTrace)
+				IB_LOG_INFINI_INFO_FMT("sa_TraceRecord", "Source port GID " FMT_GID, prefix, guid);
 
-		if ((src_portp = sm_find_active_port_guid(&old_topology, guid)) == NULL) {
-			if (saDebugTrace) {
-				IB_LOG_INFINI_INFOLX
-					("sa_TraceRecord: requested source GUID not found/active in current topology:",
-					 guid);
+			if ((src_portp = sm_find_port_guid_ex(&old_topology, guid, 1, &srcVp)) == NULL) {
+				if (saDebugTrace) {
+					IB_LOG_INFINI_INFOLX
+						("sa_TraceRecord: requested source GUID not found/active in current topology:",
+						 guid);
+				}
+				maip->base.status = activateInProgress ? MAD_STATUS_BUSY : MAD_STATUS_SA_REQ_INVALID_GID;
+				goto reply_TraceRecord;
 			}
-			maip->base.status = activateInProgress ? MAD_STATUS_BUSY : MAD_STATUS_SA_REQ_INVALID_GID;
+			if (srcVp) {
+				if (src_portp->portData->gidPrefix != prefix ||
+					srcVp->vnodeInfo.PortGUID != guid) {
+					IB_LOG_WARN_FMT("sa_TraceRecord",
+									"Source VPort Gid " FMT_GID
+									" in request from Lid 0x%x does not match found VPort GUID " FMT_U64,
+									prefix, guid, maip->addrInfo.slid, srcVp->vnodeInfo.PortGUID);
+					maip->base.status = MAD_STATUS_SA_REQ_INVALID_GID;
+					goto reply_TraceRecord;
+				}
+			} else
+			if (src_portp->portData->gidPrefix != prefix || src_portp->portData->guid != guid) {
+				pf2 = ntoh64(*(uint64_t *) & src_portp->portData->gid[0]);
+				sguid = ntoh64(*(uint64_t *) & src_portp->portData->gid[8]);
+				IB_LOG_WARN_FMT("sa_TraceRecord",
+								"Source Gid " FMT_GID
+								" in request from Lid 0x%x does not match found GID's " FMT_GID " "
+								"port guid of " FMT_U64, prefix, guid, maip->addrInfo.slid, pf2, sguid,
+								src_portp->portData->guid);
+				maip->base.status = MAD_STATUS_SA_REQ_INVALID_GID;
+				goto reply_TraceRecord;
+			}
+			// use base LID for GID queries (a VPort GID implies its own VPort LID)
+			slid = src_portp->portData->lid;
+			if (srcVp)
+				slid = srcVp->lid;
+		} else {
+			IB_LOG_INFINI_INFO0("sa_TraceRecord: neither SGID nor SLID were specified");
+			maip->base.status = MAD_STATUS_SA_REQ_INSUFFICIENT_COMPONENTS;
 			goto reply_TraceRecord;
 		}
-		if (src_portp->portData->gidPrefix != prefix || src_portp->portData->guid != guid) {
-			pf2 = ntoh64(*(uint64_t *) & src_portp->portData->gid[0]);
-			sguid = ntoh64(*(uint64_t *) & src_portp->portData->gid[8]);
-			IB_LOG_WARN_FMT("sa_TraceRecord",
-							"Source Gid " FMT_GID
-							" in request from Lid 0x%x does not match found GID's " FMT_GID " "
-							"port guid of " FMT_U64, prefix, guid, maip->addrInfo.slid, pf2, sguid,
-							src_portp->portData->guid);
-			maip->base.status = MAD_STATUS_SA_REQ_INVALID_GID;
-			goto reply_TraceRecord;
-		}
-		// use base LID for GID queries
-		slid = src_portp->portData->lid;
-	} else {
-		IB_LOG_INFINI_INFO0("sa_TraceRecord: neither SGID nor SLID were specified");
-		maip->base.status = MAD_STATUS_SA_REQ_INSUFFICIENT_COMPONENTS;
-		goto reply_TraceRecord;
 	}
 
 	/* 
 	 *  Find the destination port.
 	 */
-	if ((samad.header.mask & IB_PATH_RECORD_COMP_DLID) != 0) {
-		if ((dst_portp = sm_find_active_port_lid(&old_topology, prp->DLID)) == NULL) {
+	dstMask = samad.header.mask & (IB_PATH_RECORD_COMP_DLID | IB_PATH_RECORD_COMP_DGID);
+	dst_portp = NULL;
+	if ((dstMask & IB_PATH_RECORD_COMP_DLID) != 0) {
+		dst_portp = sm_find_port_lid_ex(&old_topology, prp->DLID, 1, &dstVp);
+		if (dst_portp != NULL) {
+			dlid = prp->DLID;
+		} else if ((dstMask & IB_PATH_RECORD_COMP_DGID) != 0) {
+			/* The DGID also names the destination, so retry with it below. */
+			IB_LOG_WARN_FMT("sa_TraceRecord",
+				"destination LID 0x%x not found/active in current topology, using DGID " FMT_GID,
+				prp->DLID, prp->DGID.Type.Global.SubnetPrefix,
+				prp->DGID.Type.Global.InterfaceID);
+		} else {
 			if (saDebugTrace)
 				IB_LOG_INFINI_INFO
 					("sa_TraceRecord: requested destination Lid not found/active:",
@@ -223,33 +330,51 @@ sa_TraceRecord(Mai_t * maip, sa_cntxt_t * sa_cntxt)
 			maip->base.status = MAD_STATUS_SA_NO_RECORDS;
 			goto reply_TraceRecord;
 		}
-		dlid = prp->DLID;
-	} else if ((samad.header.mask & IB_PATH_RECORD_COMP_DGID) != 0) {
-		prefix = prp->DGID.Type.Global.SubnetPrefix;
-		guid = prp->DGID.Type.Global.InterfaceID;
-		if (saDebugTrace)
-			IB_LOG_INFINI_INFO_FMT("sa_TraceRecord",
-								   "Destination port GID " FMT_GID, prefix, guid);
-		if ((dst_portp = sm_find_port_guid(&old_topology, guid)) == NULL) {
-			maip->base.status = MAD_STATUS_SA_NO_RECORDS;
-			if (saDebugTrace || !guid)
-				IB_LOG_INFINI_INFOLX
-					("sa_TraceRecord: requested destination GUID not an active port:", guid);
-			goto reply_TraceRecord;
-		} else if (dst_portp->state < IB_PORT_ACTIVE) {
+	}
+	if (dst_portp == NULL) {
+		if ((dstMask & IB_PATH_RECORD_COMP_DGID) != 0) {
+			prefix = prp->DGID.Type.Global.SubnetPrefix;
+			guid = prp->DGID.Type.Global.InterfaceID;
 			if (saDebugTrace)
-				IB_LOG_INFINI_INFOLX
-					("sa_TraceRecord: requested destination GUID not active in current topology:",
-					 guid);
-			maip->base.status = MAD_STATUS_SA_NO_RECORDS;
+				IB_LOG_INFINI_INFO_FMT("sa_TraceRecord",
+									   "Destination port GID " FMT_GID, prefix, guid);
+			if ((dst_portp = sm_find_port_guid_ex(&old_topology, guid, 0, &dstVp)) == NULL) {
+				maip->base.status = MAD_STATUS_SA_NO_RECORDS;
+				if (saDebugTrace || !guid)
+					IB_LOG_INFINI_INFOLX
+						("sa_TraceRecord: requested destination GUID not an active port:", guid);
+				goto reply_TraceRecord;
+			} else if (dst_portp->state < IB_PORT_ACTIVE) {
+				if (saDebugTrace)
+					IB_LOG_INFINI_INFOLX
+						("sa_TraceRecord: requested destination GUID not active in current topology:",
+						 guid);
+				maip->base.status = MAD_STATUS_SA_NO_RECORDS;
+				goto reply_TraceRecord;
+			}
+			/*
+			 * activeOnly == 0 above, so a VPort DGID is returned whatever its
+			 * own state; the physical port state says nothing about the VPort
+			 * (IBTA A18.3.4).  Require the VPort itself to be active, matching
+			 * the physical-port test just above.
+			 */
+			else if (dstVp && !sm_vport_state_at_least(dstVp, IB_PORT_ACTIVE)) {
+				if (saDebugTrace)
+					IB_LOG_INFINI_INFOLX
+						("sa_TraceRecord: requested destination VPort GUID not active:",
+						 guid);
+				maip->base.status = MAD_STATUS_SA_NO_RECORDS;
+				goto reply_TraceRecord;
+			}
+			// use base LID for GID queries (a VPort GID implies its own VPort LID)
+			dlid = dst_portp->portData->lid;
+			if (dstVp)
+				dlid = dstVp->lid;
+		} else {
+			IB_LOG_INFINI_INFO0("sa_TraceRecord: neither DGID nor DLID were specified");
+			maip->base.status = MAD_STATUS_SA_REQ_INSUFFICIENT_COMPONENTS;
 			goto reply_TraceRecord;
 		}
-		// use base LID for GID queries
-		dlid = dst_portp->portData->lid;
-	} else {
-		IB_LOG_INFINI_INFO0("sa_TraceRecord: neither DGID nor DLID were specified");
-		maip->base.status = MAD_STATUS_SA_REQ_INSUFFICIENT_COMPONENTS;
-		goto reply_TraceRecord;
 	}
 
 	/* 
@@ -257,20 +382,37 @@ sa_TraceRecord(Mai_t * maip, sa_cntxt_t * sa_cntxt)
 	 */
 	if (src_portp != NULL && dst_portp != NULL) {
 		/* IBTA 1.2 C15-0.1.21 - pairwise pkey checks. */
-		req_portp = sm_find_node_and_port_lid(&old_topology, maip->addrInfo.slid, &req_nodep);
+		req_portp = sm_find_node_and_port_lid_ex(&old_topology, maip->addrInfo.slid, &req_nodep, &reqVp);
+		/* IBTA A18.5.2/CA18-17: VPort endpoints use their own P_Key table
+		 * and never take the same-node bypass. */
 		if (!sm_valid_port(req_portp) ||
 			req_portp->state <= IB_PORT_DOWN ||
-			(sa_Compare_Node_Port_PKeys(req_nodep, src_portp) != VSTATUS_OK) ||
-			(sa_Compare_Node_Port_PKeys(req_nodep, dst_portp) != VSTATUS_OK)) {
+			((reqVp || srcVp) ?
+				(sa_Compare_Endpoint_PKeys(req_portp, reqVp, src_portp, srcVp) != VSTATUS_OK) :
+				(sa_Compare_Node_Port_PKeys(req_nodep, src_portp) != VSTATUS_OK)) ||
+			((reqVp || dstVp) ?
+				(sa_Compare_Endpoint_PKeys(req_portp, reqVp, dst_portp, dstVp) != VSTATUS_OK) :
+				(sa_Compare_Node_Port_PKeys(req_nodep, dst_portp) != VSTATUS_OK))) {
 			IB_LOG_ERROR_FMT("sa_TraceRecord",
 							 "Failed pairwise PKey check for request (src= " FMT_U64 ", dst= "
 							 FMT_U64 "", src_portp->portData->guid, dst_portp->portData->guid);
+			/* Always-on detail so a failing VPort trace can be diagnosed. */
+			IB_LOG_WARN_FMT("sa_TraceRecord",
+							"pairwise PKey detail: requester LID 0x%x port %s%s, "
+							"src VPort %s (pkeyValid %d), dst VPort %s (pkeyValid %d)",
+							maip->addrInfo.slid,
+							sm_valid_port(req_portp) ? "valid" : "invalid",
+							(sm_valid_port(req_portp) && req_portp->state <= IB_PORT_DOWN) ? " (down)" : "",
+							srcVp ? "yes" : "no", srcVp ? srcVp->pkeyValid : -1,
+							dstVp ? "yes" : "no", dstVp ? dstVp->pkeyValid : -1);
 			maip->base.status = MAD_STATUS_SA_REQ_INVALID;
 			goto reply_TraceRecord;
 		}
 
 		if (samad.header.mask & IB_PATH_RECORD_COMP_PKEY) {
-			if (!smValidatePortPKey2Way(pkey, src_portp, dst_portp)) {
+			if ((srcVp || dstVp) ?
+				!sa_TraceRecord_PKey2Way(pkey, src_portp, srcVp, dst_portp, dstVp) :
+				!smValidatePortPKey2Way(pkey, src_portp, dst_portp)) {
 				IB_LOG_ERROR_FMT("sa_TraceRecord",
 								 "Failed PKey check for source " FMT_U64 " and destination "
 								 FMT_U64 " for PKey 0x%x", src_portp->portData->guid,
@@ -279,9 +421,36 @@ sa_TraceRecord(Mai_t * maip, sa_cntxt_t * sa_cntxt)
 				goto reply_TraceRecord;
 			}
 
-		} else if ((pkey = smGetCommonPKey(src_portp, dst_portp)) == INVALID_PKEY) {
-			IB_LOG_WARN0("sa_TraceRecord: Failed common PKey validation for src/dst");
-			maip->base.status = MAD_STATUS_SA_REQ_INVALID;
+		} else if ((pkey = ((srcVp || dstVp) ?
+						sa_TraceRecord_CommonPKey(src_portp, srcVp, dst_portp, dstVp) :
+						smGetCommonPKey(src_portp, dst_portp))) == INVALID_PKEY) {
+			/*
+			 * sa_TraceRecord_Set() does not use the P_Key; it is only an
+			 * authorization check.  A VPort endpoint is authorized the same way
+			 * sa_PathRecord() does it: any key the two endpoints share with at
+			 * least one full member.  Do not reject a VPort trace just because
+			 * the single-key search above found no preferred key.
+			 */
+			if ((srcVp || dstVp) &&
+				sa_Compare_Endpoint_PKeys(src_portp, srcVp, dst_portp, dstVp) == VSTATUS_OK) {
+				IB_LOG_WARN0("sa_TraceRecord: no single common PKey for VPort src/dst; "
+							 "authorized by shared partition membership");
+			} else
+			{
+				IB_LOG_WARN0("sa_TraceRecord: Failed common PKey validation for src/dst");
+				maip->base.status = MAD_STATUS_SA_REQ_INVALID;
+				goto reply_TraceRecord;
+			}
+		}
+
+		/* IBTA A18.5.2: VPort LIDs are only routable when patched into the
+		 * LFTs, which sm_routing_patch_vport_lfts() limits to maxLid. */
+		if ((srcVp && srcVp->lid > old_topology.maxLid) ||
+			(dstVp && dstVp->lid > old_topology.maxLid)) {
+			IB_LOG_WARN_FMT("sa_TraceRecord",
+							"Cannot route VPort trace: source LID 0x%x destination LID 0x%x exceeds topology maxLid 0x%x",
+							slid, dlid, old_topology.maxLid);
+			maip->base.status = MAD_STATUS_SA_NO_RECORDS;
 			goto reply_TraceRecord;
 		}
 
@@ -368,7 +537,7 @@ sa_TraceRecord_ValidatePathRecord(STL_SA_MAD * samad, IB_PATH_RECORD * prp)
 	// in that it only requires the minimum attributes required to identify
 	// a unique path through the fabric and respond
 
-	if (sm_config.lmc == 0) {
+	if (sm_get_lid_path_bits(sm_topop, sm_config.lmc) == 0) {
 		// fabric LMC is zero; allow either LID or GID queries
 		if ((samad->header.mask & (IB_PATH_RECORD_COMP_SLID | IB_PATH_RECORD_COMP_SGID)) == 0) {
 			IB_LOG_WARNX

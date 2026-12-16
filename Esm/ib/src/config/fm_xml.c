@@ -1,6 +1,7 @@
 /* BEGIN_ICS_COPYRIGHT5 ****************************************
 
 Copyright (c) 2015-2020, Intel Corporation
+Copyright (c) 2021-2026, Cornelis Networks
 
 Redistribution and use in source and binary forms, with or without
 modification, are permitted provided that the following conditions are met:
@@ -10,7 +11,7 @@ modification, are permitted provided that the following conditions are met:
     * Redistributions in binary form must reproduce the above copyright
       notice, this list of conditions and the following disclaimer in the
       documentation and/or other materials provided with the distribution.
-    * Neither the name of Intel Corporation nor the names of its contributors
+    * Neither the name of Cornelis Networks nor the names of its contributors
       may be used to endorse or promote products derived from this software
       without specific prior written permission.
 
@@ -294,7 +295,7 @@ int putXMLConfigData(uint8_t *buffer, uint32_t filelen)
 		IB_LOG_ERROR("Error compressing ESM config file! rc:",0x0020);
 		return -1;
 	}
-	// will be cleared by copyCompressXMLConfigFile() but clear here anyway for symetry
+	// will be cleared by copyCompressXMLConfigFile() but clear here anyway for symmetry
 	scpInProcess = 0;
 #endif
 
@@ -974,9 +975,11 @@ static void LidStrategyXmlParserEnd(IXmlParserState_t *state,
 		*p = LID_STRATEGY_SERIAL;
 	else if (!strcasecmp(content, "topology"))
 		*p = LID_STRATEGY_TOPOLOGY;
+	else if (!strcasecmp(content, "hierarchical"))
+		*p = LID_STRATEGY_HIERARCHICAL;
 	else {
 		IXmlParserPrintError(state, "LidStrategy must be one of (serial,topology%s%s)",
-			"",
+			",hierarchical",
 			""
 		);
 		return;
@@ -1192,7 +1195,7 @@ boolean startPmChecksum(PMXmlConfig_t *pmp)
 #endif
 
 	DEFAULT_INT(pmp->start, 1); // PM defaults to enabled
-	if (!pmp->start) { // if Pm is diabled, set the checksums to 0 and return
+	if (!pmp->start) { // if Pm is disabled, set the checksums to 0 and return
 		pmp->overall_checksum = 0;
 		pmp->disruptive_checksum = 0;
 		pmp->consistency_checksum = 0;
@@ -1676,6 +1679,8 @@ void smClearConfig(SMXmlConfig_t *smp)
 	memset(smp->preDefTopo.topologyFilename, 0, sizeof(smp->preDefTopo.topologyFilename));
 	memset(&smp->ftreeRouting.coreSwitches, 0, sizeof(smp->ftreeRouting.coreSwitches));
 	memset(&smp->ftreeRouting.routeLast, 0, sizeof(smp->ftreeRouting.routeLast));
+	memset(&smp->sriovDeviceGroup, 0, sizeof(smp->sriovDeviceGroup));
+	smp->sriovDeviceGroup.dg_index = -1;
 
 	smp->dgRouting.dgCount = 0;
 	for (i = 0; i < MAX_DGROUTING_ORDER; i++) {
@@ -1692,7 +1697,7 @@ boolean startSmChecksum(SMXmlConfig_t *smp)
 		return 0;
 
 	DEFAULT_INT(smp->start, 1); // Sm defaults to enabled
-	if (!smp->start) { // if Sm is diabled, set the checksums to 0 and return
+	if (!smp->start) { // if Sm is disabled, set the checksums to 0 and return
 		smp->overall_checksum = 0;
 		smp->disruptive_checksum = 0;
 		smp->consistency_checksum = 0;
@@ -1724,6 +1729,7 @@ static
 boolean smInitConfig(SMXmlConfig_t *smp)
 {
 	uint32_t i;
+	uint8_t vl;
 	SmSPRoutingCtrl_t *SPRoutingCtrl;
 
 	if (!smp)
@@ -1757,12 +1763,19 @@ boolean smInitConfig(SMXmlConfig_t *smp)
 	DEFAULT_AND_CKSUM_INT(smp->max_retries, MAD_RETRIES, CKSUM_OVERALL_DISRUPT_CONSIST);
 	DEFAULT_AND_CKSUM_INT(smp->rcv_wait_msec, MAD_RCV_WAIT_MSEC, CKSUM_OVERALL_DISRUPT_CONSIST);
 	DEFAULT_AND_CKSUM_INT(smp->min_rcv_wait_msec, MAD_MIN_RCV_WAIT_MSEC, CKSUM_OVERALL_DISRUPT_CONSIST);
+	DEFAULT_AND_CKSUM_INT(smp->disable_enable_wait_sec, 1, CKSUM_OVERALL_DISRUPT_CONSIST);
 	DEFAULT_AND_CKSUM_INT(smp->master_ping_interval, SM_CHECK_MASTER_INTERVAL, CKSUM_OVERALL_DISRUPT_CONSIST);
 	DEFAULT_AND_CKSUM_INT(smp->master_ping_max_fail, SM_CHECK_MASTER_MAX_COUNT, CKSUM_OVERALL_DISRUPT_CONSIST);
 	DEFAULT_AND_CKSUM_INT(smp->topo_errors_threshold, 8, CKSUM_OVERALL_DISRUPT_CONSIST);
 	DEFAULT_AND_CKSUM_INT(smp->topo_abandon_threshold, 2, CKSUM_OVERALL_DISRUPT_CONSIST);
 	DEFAULT_AND_CKSUM_INT(smp->switch_lifetime_n2, 13, CKSUM_OVERALL_DISRUPT_CONSIST);
+	DEFAULT_AND_CKSUM_INT(smp->switch_multicast_lifetime_n2, 2, CKSUM_OVERALL_DISRUPT_CONSIST);
+	DEFAULT_INT(smp->switch_multicast_vl_mask, 0x0);
 	DEFAULT_AND_CKSUM_INT(smp->hoqlife_n2, 8, CKSUM_OVERALL_DISRUPT_CONSIST);
+	for (vl = 0; vl < STL_MAX_VLS; vl++) {
+		DEFAULT_AND_CKSUM_INT(smp->hoqlife_vl_n2[vl], 8, CKSUM_OVERALL_DISRUPT_CONSIST);
+	}
+
 	DEFAULT_AND_CKSUM_INT(smp->vl15FlowControlDisable, 1, CKSUM_OVERALL_DISRUPT_CONSIST); // by default, VL15 flow ctrl disabled
 	DEFAULT_AND_CKSUM_INT(smp->vl15_credit_rate, 18, CKSUM_OVERALL_DISRUPT_CONSIST);
 	DEFAULT_AND_CKSUM_INT(smp->sa_resp_time_n2, 19, CKSUM_OVERALL_DISRUPT_CONSIST);
@@ -1794,6 +1807,21 @@ boolean smInitConfig(SMXmlConfig_t *smp)
     }
 	CKSUM_DATA(smp->lmc, CKSUM_OVERALL_DISRUPT_CONSIST);
 	CKSUM_DATA(smp->lmc_e0, CKSUM_OVERALL_DISRUPT_CONSIST);
+
+	DEFAULT_INT(smp->sriov_enabled, 0x0);
+
+	if (smp->sriov_enabled) {
+		if (smp->lmc != 0) {
+			IB_LOG_WARN_FMT(__func__, "'SrIov' enabled, 'Lmc' option cannot be used; defaulting to 0");
+			smp->lmc = 0;
+		}
+		if (smp->lmc_e0) {
+			IB_LOG_WARN_FMT(__func__, "'SrIov' enabled, 'LmcE0' option cannot be used; defaulting to 0");
+			smp->lmc_e0 = 0;
+		}
+    }
+
+	CKSUM_DATA(smp->sriov_enabled, CKSUM_OVERALL_DISRUPT_CONSIST);
 
 	DEFAULT_INT(smp->subnet_size, DEFAULT_SUBNET_SIZE);
 	if (smp->subnet_size > MAX_SUBNET_SIZE) {
@@ -1860,6 +1888,7 @@ boolean smInitConfig(SMXmlConfig_t *smp)
 	DEFAULT_AND_CKSUM_INT(smp->sm_debug_vf, 0, CKSUM_OVERALL_DISRUPT);
 	DEFAULT_AND_CKSUM_INT(smp->sm_debug_routing, 0, CKSUM_OVERALL_DISRUPT);
 	DEFAULT_AND_CKSUM_INT(smp->sm_dsap_enabled, 0, CKSUM_OVERALL_DISRUPT_CONSIST);
+	DEFAULT_AND_CKSUM_INT(smp->sm_debug_hft, 0, CKSUM_OVERALL_DISRUPT);
 	DEFAULT_AND_CKSUM_INT(smp->sm_debug_lid_assign, 0, CKSUM_OVERALL_DISRUPT);
 	DEFAULT_AND_CKSUM_INT(smp->debug_jm, 0, CKSUM_OVERALL_DISRUPT);
 	DEFAULT_AND_CKSUM_INT(smp->sa_rmpp_checksum, 0, CKSUM_OVERALL_DISRUPT);
@@ -1879,11 +1908,15 @@ boolean smInitConfig(SMXmlConfig_t *smp)
 	DEFAULT_AND_CKSUM_INT(smp->hfi_link_policy.width_policy.policy, 0, CKSUM_OVERALL_DISRUPT_CONSIST);
 	DEFAULT_AND_CKSUM_INT(smp->hfi_link_policy.speed_policy.enabled, 0, CKSUM_OVERALL_DISRUPT_CONSIST);
 	DEFAULT_AND_CKSUM_INT(smp->hfi_link_policy.speed_policy.policy, 0, CKSUM_OVERALL_DISRUPT_CONSIST);
+	DEFAULT_AND_CKSUM_INT(smp->hfi_link_policy.port_subdivision_policy.enabled, 0, CKSUM_OVERALL_DISRUPT_CONSIST);
+	DEFAULT_AND_CKSUM_INT(smp->hfi_link_policy.port_subdivision_policy.policy, 0x02, CKSUM_OVERALL_DISRUPT_CONSIST);
 	DEFAULT_AND_CKSUM_INT(smp->isl_link_policy.link_max_downgrade, 1, CKSUM_OVERALL_DISRUPT_CONSIST);
 	DEFAULT_AND_CKSUM_INT(smp->isl_link_policy.width_policy.enabled, 1, CKSUM_OVERALL_DISRUPT_CONSIST);
 	DEFAULT_AND_CKSUM_INT(smp->isl_link_policy.width_policy.policy, 0, CKSUM_OVERALL_DISRUPT_CONSIST);
 	DEFAULT_AND_CKSUM_INT(smp->isl_link_policy.speed_policy.enabled, 0, CKSUM_OVERALL_DISRUPT_CONSIST);
 	DEFAULT_AND_CKSUM_INT(smp->isl_link_policy.speed_policy.policy, 0, CKSUM_OVERALL_DISRUPT_CONSIST);
+	DEFAULT_AND_CKSUM_INT(smp->isl_link_policy.port_subdivision_policy.enabled, 0, CKSUM_OVERALL_DISRUPT_CONSIST);
+	DEFAULT_AND_CKSUM_INT(smp->isl_link_policy.port_subdivision_policy.policy, 0x02, CKSUM_OVERALL_DISRUPT_CONSIST);
 	DEFAULT_AND_CKSUM_INT(smp->port_quarantine.enabled, 1, CKSUM_OVERALL_DISRUPT_CONSIST);
 	DEFAULT_AND_CKSUM_INT(smp->port_quarantine.flapping.window_size, 15, CKSUM_OVERALL_DISRUPT_CONSIST);
 	DEFAULT_AND_CKSUM_INT(smp->port_quarantine.flapping.high_thresh, 25, CKSUM_OVERALL_DISRUPT_CONSIST);
@@ -1940,12 +1973,67 @@ boolean smInitConfig(SMXmlConfig_t *smp)
 
 		CKSUM_DATA(smp->congestion.ca.limit, CKSUM_OVERALL_DISRUPT_CONSIST);
 		DEFAULT_AND_CKSUM_INT(smp->congestion.ca.desired_max_delay, 8000, CKSUM_OVERALL_DISRUPT_CONSIST);
+		DEFAULT_AND_CKSUM_INT(smp->congestion.ca.send_delay_enabled, 0, CKSUM_OVERALL_DISRUPT_CONSIST);
+		DEFAULT_AND_CKSUM_INT(smp->congestion.ca.send_becn_down_count, 100, CKSUM_OVERALL_DISRUPT_CONSIST);
+		DEFAULT_AND_CKSUM_INT(smp->congestion.ca.send_delay_down_count_initial, 100, CKSUM_OVERALL_DISRUPT_CONSIST);
+		DEFAULT_AND_CKSUM_INT(smp->congestion.ca.send_delay_down_count_reload_initial, 100, CKSUM_OVERALL_DISRUPT_CONSIST);
+		DEFAULT_AND_CKSUM_INT(smp->congestion.ca.send_delay_down_count_reload_inc, 100, CKSUM_OVERALL_DISRUPT_CONSIST);
+		DEFAULT_AND_CKSUM_INT(smp->congestion.ca.send_delay_down_count_reload_dec, 100, CKSUM_OVERALL_DISRUPT_CONSIST);
+	}
+
+	if (smp->cong_exchange.enable) { // used for Fine Grain Adaptive Routing
+		DEFAULT_AND_CKSUM_INT(smp->cong_exchange.debug, 0, CKSUM_OVERALL_DISRUPT);
+		DEFAULT_AND_CKSUM_INT(smp->cong_exchange.local_weight, 1, CKSUM_OVERALL_DISRUPT_CONSIST);
+		DEFAULT_AND_CKSUM_INT(smp->cong_exchange.local_shift_bias, 0, CKSUM_OVERALL_DISRUPT_CONSIST);
+		DEFAULT_AND_CKSUM_INT(smp->cong_exchange.local_cong_thr_method, 1, CKSUM_OVERALL_DISRUPT_CONSIST);
+		DEFAULT_AND_CKSUM_INT(smp->cong_exchange.remote_weight, 1, CKSUM_OVERALL_DISRUPT_CONSIST);
+		DEFAULT_AND_CKSUM_INT(smp->cong_exchange.remote_shift_bias, 0, CKSUM_OVERALL_DISRUPT_CONSIST);
+		DEFAULT_AND_CKSUM_INT(smp->cong_exchange.remote_cong_thr_method, 1, CKSUM_OVERALL_DISRUPT_CONSIST);
+		DEFAULT_AND_CKSUM_INT(smp->cong_exchange.downstream_enable, 0, CKSUM_OVERALL_DISRUPT_CONSIST);
+		DEFAULT_AND_CKSUM_INT(smp->cong_exchange.downstream_weight, 1, CKSUM_OVERALL_DISRUPT_CONSIST);
+		DEFAULT_AND_CKSUM_INT(smp->cong_exchange.downstream_shift_bias, 0, CKSUM_OVERALL_DISRUPT_CONSIST);
+		DEFAULT_AND_CKSUM_INT(smp->cong_exchange.use_max_bias, 0, CKSUM_OVERALL_DISRUPT_CONSIST);
+		DEFAULT_AND_CKSUM_INT(smp->cong_exchange.use_max_tbuf, 0, CKSUM_OVERALL_DISRUPT_CONSIST);
+		//MYR specific configurations for telemetry 
+		DEFAULT_AND_CKSUM_INT(smp->cong_exchange.lct_offset, 0, CKSUM_OVERALL_DISRUPT_CONSIST);
+		DEFAULT_AND_CKSUM_INT(smp->cong_exchange.rct_offset, 0, CKSUM_OVERALL_DISRUPT_CONSIST);
+		DEFAULT_AND_CKSUM_INT(smp->cong_exchange.lct_logarithm_base, 0, CKSUM_OVERALL_DISRUPT_CONSIST);
+		DEFAULT_AND_CKSUM_INT(smp->cong_exchange.rct_logarithm_base, 0, CKSUM_OVERALL_DISRUPT_CONSIST);
+
+	}
+
+	if (smp->telem_exchange.enable) {
+		DEFAULT_AND_CKSUM_INT(smp->telem_exchange.debug, 0, CKSUM_OVERALL_DISRUPT);
+		DEFAULT_AND_CKSUM_INT(smp->telem_exchange.downstream_enable, 0, CKSUM_OVERALL_DISRUPT_CONSIST);
+		DEFAULT_AND_CKSUM_INT(smp->telem_exchange.scaling_algorithm, 1, CKSUM_OVERALL_DISRUPT_CONSIST);
+		DEFAULT_AND_CKSUM_INT(smp->telem_exchange.enable_drop_age, 1, CKSUM_OVERALL_DISRUPT_CONSIST);
+		DEFAULT_AND_CKSUM_INT(smp->telem_exchange.enable_inc_age, 1, CKSUM_OVERALL_DISRUPT_CONSIST);
+		DEFAULT_AND_CKSUM_INT(smp->telem_exchange.max_age, 7, CKSUM_OVERALL_DISRUPT_CONSIST);
+		DEFAULT_AND_CKSUM_INT(smp->telem_exchange.telem_src_sel, 1, CKSUM_OVERALL_DISRUPT_CONSIST);
+		//MYR specific configurations for telemetry
+		DEFAULT_AND_CKSUM_INT(smp->telem_exchange.c1_scaling_threshold_offset, 0, CKSUM_OVERALL_DISRUPT_CONSIST);
+		DEFAULT_AND_CKSUM_INT(smp->telem_exchange.c2_scaling_threshold_offset, 0, CKSUM_OVERALL_DISRUPT_CONSIST);
+		DEFAULT_AND_CKSUM_INT(smp->telem_exchange.c3_scaling_threshold_offset, 0, CKSUM_OVERALL_DISRUPT_CONSIST);
+		DEFAULT_AND_CKSUM_INT(smp->telem_exchange.c1_scaling_period, 0, CKSUM_OVERALL_DISRUPT_CONSIST);
+		DEFAULT_AND_CKSUM_INT(smp->telem_exchange.c2_scaling_period, 0, CKSUM_OVERALL_DISRUPT_CONSIST);
+		DEFAULT_AND_CKSUM_INT(smp->telem_exchange.c3_scaling_period, 0, CKSUM_OVERALL_DISRUPT_CONSIST);
+		DEFAULT_AND_CKSUM_INT(smp->telem_exchange.logarithm_base, 0, CKSUM_OVERALL_DISRUPT_CONSIST);
 	}
 
 	DEFAULT_AND_CKSUM_INT(smp->adaptiveRouting.enable, 0, CKSUM_OVERALL_DISRUPT_CONSIST);
+
 	if (smp->adaptiveRouting.enable) {
 		DEFAULT_AND_CKSUM_INT(smp->adaptiveRouting.debug, 0, CKSUM_OVERALL_DISRUPT);
 		DEFAULT_AND_CKSUM_INT(smp->adaptiveRouting.lostRouteOnly, 0, CKSUM_OVERALL_DISRUPT_CONSIST);
+
+		DEFAULT_AND_CKSUM_INT(smp->adaptiveRouting.fineGrained, 0, CKSUM_OVERALL_DISRUPT_CONSIST);
+
+		if (smp->adaptiveRouting.fineGrained && smp->sriov_enabled) {
+        	IB_LOG_ERROR_FMT(__func__,
+				"Terminating FM: 'LFT Mode 2' currently not supported with 'SrIov' option enabled.");
+			return 0;
+		}
+
 		DEFAULT_AND_CKSUM_INT(smp->adaptiveRouting.algorithm, 2, CKSUM_OVERALL_DISRUPT_CONSIST);
 		DEFAULT_AND_CKSUM_INT(smp->adaptiveRouting.arFrequency, 4, CKSUM_OVERALL_DISRUPT_CONSIST);
 		DEFAULT_AND_CKSUM_INT(smp->adaptiveRouting.threshold, 3, CKSUM_OVERALL_DISRUPT_CONSIST);
@@ -1962,6 +2050,27 @@ boolean smInitConfig(SMXmlConfig_t *smp)
                 CKSUM_STR(smp->ftreeRouting.routeLast.member, CKSUM_OVERALL_DISRUPT_CONSIST);
 	}
 
+	if (!strcasecmp(smp->routing_algorithm, "dragonfly")) {
+		DEFAULT_AND_CKSUM_INT(smp->dfRouting.debug, 0, CKSUM_OVERALL_DISRUPT);
+		DEFAULT_AND_CKSUM_INT(smp->dfRouting.groups, 0, CKSUM_OVERALL_DISRUPT_CONSIST);
+		DEFAULT_AND_CKSUM_INT(smp->dfRouting.switchesPerGroup, 0, CKSUM_OVERALL_DISRUPT_CONSIST);
+		DEFAULT_AND_CKSUM_INT(smp->dfRouting.nodesPerSwitch, 0, CKSUM_OVERALL_DISRUPT_CONSIST);
+		DEFAULT_AND_CKSUM_INT(smp->dfRouting.globalLinks, 0, CKSUM_OVERALL_DISRUPT_CONSIST);
+		DEFAULT_AND_CKSUM_INT(smp->dfRouting.linkAggregation, 1, CKSUM_OVERALL_DISRUPT_CONSIST);
+	}
+	if (!strcasecmp(smp->routing_algorithm, "megafly")) {
+		DEFAULT_AND_CKSUM_INT(smp->mfRouting.debug, 0, CKSUM_OVERALL_DISRUPT);
+		DEFAULT_AND_CKSUM_INT(smp->mfRouting.groups, 0, CKSUM_OVERALL_DISRUPT_CONSIST);
+		DEFAULT_AND_CKSUM_INT(smp->mfRouting.switchesPerGroup, 0, CKSUM_OVERALL_DISRUPT_CONSIST);
+		DEFAULT_AND_CKSUM_INT(smp->mfRouting.nodesPerSwitch, 0, CKSUM_OVERALL_DISRUPT_CONSIST);
+		DEFAULT_AND_CKSUM_INT(smp->mfRouting.linkAggregation, 1, CKSUM_OVERALL_DISRUPT_CONSIST);
+		DEFAULT_AND_CKSUM_INT(smp->mfRouting.ioGroups, 0, CKSUM_OVERALL_DISRUPT_CONSIST);
+		DEFAULT_AND_CKSUM_INT(smp->mfRouting.ioSwitchesPerGroup, 0, CKSUM_OVERALL_DISRUPT_CONSIST);
+		DEFAULT_AND_CKSUM_INT(smp->mfRouting.ioNodesPerSwitch, 0, CKSUM_OVERALL_DISRUPT_CONSIST);
+		DEFAULT_AND_CKSUM_INT(smp->mfRouting.ioPartitions, 0, CKSUM_OVERALL_DISRUPT_CONSIST);
+		DEFAULT_AND_CKSUM_INT(smp->mfRouting.useLocalMin, 0, CKSUM_OVERALL_DISRUPT_CONSIST);
+		DEFAULT_AND_CKSUM_INT(smp->mfRouting.routeTableFactor, 4, CKSUM_OVERALL_DISRUPT_CONSIST);
+	}
 
 	if (!strcasecmp(smp->routing_algorithm, "dgshortestpath")) {
 		for (i = 0; i < smp->dgRouting.dgCount; i++) {
@@ -2077,6 +2186,38 @@ boolean smInitConfig(SMXmlConfig_t *smp)
 		return 0;
 }
 
+	/*
+	 * SR-IOV LID block reservation.  Checksummed only when the feature is
+	 * configured, so a config that leaves SrIovDeviceGroup unset keeps the same
+	 * checksums as an FM without this feature (mixed-version HA pairs).
+	 */
+	DEFAULT_INT(smp->sriov_lid_block_size, 8);
+	DEFAULT_INT(smp->sriov_reassign_lids, 1);
+	if (smp->sriovDeviceGroup.member[0] != '\0') {
+		uint32_t bs = smp->sriov_lid_block_size;
+
+		if (!smp->sriov_enabled) {
+			/* The shipped template sets the group, so ignore it quietly */
+			memset(&smp->sriovDeviceGroup, 0, sizeof(smp->sriovDeviceGroup));
+			smp->sriovDeviceGroup.dg_index = -1;
+		} else if (smp->lid_strategy != LID_STRATEGY_SERIAL) {
+			IB_LOG_WARN_FMT(__func__, "'SrIovDeviceGroup' %s ignored: requires 'LidStrategy' serial",
+				smp->sriovDeviceGroup.member);
+			memset(&smp->sriovDeviceGroup, 0, sizeof(smp->sriovDeviceGroup));
+			smp->sriovDeviceGroup.dg_index = -1;
+		} else {
+			if (bs < 2 || bs > 128 || (bs & (bs - 1)) || bs < (1U << smp->lmc)) {
+				IB_LOG_WARN_FMT(__func__, "'SrIovLidBlockSize' of %u is not valid (power of 2 in 2-128"
+					" and >= 2^Lmc); defaulting to 8", bs);
+				smp->sriov_lid_block_size = 8;
+			}
+			smp->sriov_reassign_lids = !!smp->sriov_reassign_lids;
+			CKSUM_STR(smp->sriovDeviceGroup.member, CKSUM_OVERALL_DISRUPT_CONSIST);
+			CKSUM_DATA(smp->sriov_lid_block_size, CKSUM_OVERALL_DISRUPT_CONSIST);
+			CKSUM_DATA(smp->sriov_reassign_lids, CKSUM_OVERALL_DISRUPT_CONSIST);
+		}
+	}
+
 	DEFAULT_AND_CKSUM_INT(smp->minSharedVLMem, 0, CKSUM_OVERALL_DISRUPT_CONSIST);
 	DEFAULT_AND_CKSUM_INT(smp->dedicatedVLMemMulti, 1, CKSUM_OVERALL_DISRUPT_CONSIST);
 	DEFAULT_AND_CKSUM_INT(smp->cableInfoPolicy, CIP_LINK, CKSUM_OVERALL_DISRUPT_CONSIST);
@@ -2094,7 +2235,19 @@ boolean smInitConfig(SMXmlConfig_t *smp)
 	if ((smp->lft_multi_block == UNDEFINED_XML32) || (smp->lft_multi_block > (STL_MAX_PAYLOAD_SMP_DR/MAX_LFT_ELEMENTS_BLOCK)))
 		smp->lft_multi_block = STL_MAX_PAYLOAD_SMP_DR/MAX_LFT_ELEMENTS_BLOCK;
 	CKSUM_DATA(smp->lft_multi_block, CKSUM_OVERALL_DISRUPT_CONSIST);
+
+#if 1
+    /*
+     * WORKAROUND: Integrate capability mask to <UseAggregateMADs> tag in opafm.xml
+     *
+     * This is a temporary workaround to default the UseAggregateMADs feature to disabled, 
+     * until existing complex non-aggregate communication issues have been resolved.
+     */
+	DEFAULT_AND_CKSUM_INT(smp->use_aggregates, 0, CKSUM_OVERALL_DISRUPT_CONSIST);
+#else
 	DEFAULT_AND_CKSUM_INT(smp->use_aggregates, 1, CKSUM_OVERALL_DISRUPT_CONSIST);
+#endif /* WORKAROUND */
+
 	DEFAULT_AND_CKSUM_INT(smp->optimized_buffer_control, 1, CKSUM_OVERALL_DISRUPT_CONSIST);
 
 	DEFAULT_AND_CKSUM_INT(smp->forceAttributeRewrite, 0, CKSUM_OVERALL_DISRUPT_CONSIST);
@@ -2199,7 +2352,6 @@ boolean smCopyConfig(SMXmlConfig_t *dst, SMXmlConfig_t *src)
 
 		SPRoutingCtrl = SPRoutingCtrl->next;
 	}
-
 	return 1;
 }
 
@@ -2225,12 +2377,20 @@ void smShowConfig(SMXmlConfig_t *smp, SMDPLXmlConfig_t *dplp, SMMcastConfig_t *m
 	printf("XML - max_retries %u\n", (unsigned int)smp->max_retries);
 	printf("XML - rcv_wait_msec %u\n", (unsigned int)smp->rcv_wait_msec);
 	printf("XML - min_rcv_wait_msec %u\n", (unsigned int)smp->min_rcv_wait_msec);
+	printf("XML - disable_enable_wait_sec %u\n", (unsigned int)smp->disable_enable_wait_sec);
 	printf("XML - master_ping_interval %u\n", (unsigned int)smp->master_ping_interval);
 	printf("XML - master_ping_max_fail %u\n", (unsigned int)smp->master_ping_max_fail);
 	printf("XML - topo_errors_threshold %u\n", (unsigned int)smp->topo_errors_threshold);
 	printf("XML - topo_abandon_threshold %u\n", (unsigned int)smp->topo_abandon_threshold);
 	printf("XML - switch_lifetime_n2 %u\n", (unsigned int)smp->switch_lifetime_n2);
+	printf("XML - switch_multicast_lifetime_n2 %u\n", (unsigned int)smp->switch_multicast_lifetime_n2);
 	printf("XML - hoqlife_n2 %u\n", (unsigned int)smp->hoqlife_n2);
+
+	uint8_t vl;
+	for (vl = 0; vl < STL_MAX_VLS; vl++) {
+		printf("XML - hoqlife_vl_n2[%u] %u\n", vl, (unsigned int)smp->hoqlife_vl_n2[vl]);
+	}
+
 	printf("XML - sa_resp_time_n2 %u\n", (unsigned int)smp->sa_resp_time_n2);
 	printf("XML - sa_packet_lifetime_n2 %u\n", (unsigned int)smp->sa_packet_lifetime_n2);
 	printf("XML - vlstall %u\n", (unsigned int)smp->vlstall);
@@ -2283,6 +2443,7 @@ void smShowConfig(SMXmlConfig_t *smp, SMDPLXmlConfig_t *dplp, SMMcastConfig_t *m
 	printf("XML - sm_debug_vf %u\n", (unsigned int)smp->sm_debug_vf);
 	printf("XML - sm_debug_routing %u\n", (unsigned int)smp->sm_debug_routing);
 	printf("XML - sm_dsap_enabled %u\n", (unsigned int)smp->sm_dsap_enabled);
+	printf("XML - sm_debug_hft %u\n", (unsigned int)smp->sm_debug_hft);
 	printf("XML - sm_debug_lid_assign %u\n", (unsigned int)smp->sm_debug_lid_assign);
 	printf("XML - debug_jm %u\n", (unsigned int)smp->debug_jm);
 	printf("XML - sa_rmpp_checksum %u\n", (unsigned int)smp->sa_rmpp_checksum);
@@ -2295,6 +2456,7 @@ void smShowConfig(SMXmlConfig_t *smp, SMDPLXmlConfig_t *dplp, SMMcastConfig_t *m
 	printf("XML - non_resp_max_count %u\n", (unsigned int)smp->non_resp_max_count);
 	printf("XML - monitor_standby_enable %u\n", (unsigned int)smp->monitor_standby_enable);
 	printf("XML - dynamic_port_alloc %u\n", (unsigned int)smp->dynamic_port_alloc);
+	printf("XML - max_supported_lid %u\n", (unsigned int)smp->max_supported_lid);
 	printf("XML - loopback_mode %u\n", (unsigned int)smp->loopback_mode);
 	printf("XML - force_rebalance %u\n", (unsigned int)smp->force_rebalance);
 	printf("XML - use_cached_node_data %u\n", (unsigned int)smp->use_cached_node_data);
@@ -2316,11 +2478,15 @@ void smShowConfig(SMXmlConfig_t *smp, SMDPLXmlConfig_t *dplp, SMMcastConfig_t *m
 	printf("XML - hfi_link_policy.link_width.policy 0x%x\n", (unsigned int)smp->hfi_link_policy.width_policy.policy);
 	printf("XML - hfi_link_policy.link_speed.enabled 0x%x\n", (unsigned int)smp->hfi_link_policy.speed_policy.enabled);
 	printf("XML - hfi_link_policy.link_speed.policy 0x%x\n", (unsigned int)smp->hfi_link_policy.speed_policy.policy);
+	printf("XML - hfi_link_policy.port_sub_division.enabled 0x%x\n", (unsigned int)smp->hfi_link_policy.port_subdivision_policy.enabled);
+	printf("XML - hfi_link_policy.port_sub_division.policy 0x%x\n", (unsigned int)smp->hfi_link_policy.port_subdivision_policy.policy);
 	printf("XML - isl_link_policy.link_max_downgrade 0x%x\n", (unsigned int)smp->isl_link_policy.link_max_downgrade);
 	printf("XML - isl_link_policy.link_width.enabled 0x%x\n", (unsigned int)smp->isl_link_policy.width_policy.enabled);
 	printf("XML - isl_link_policy.link_width.policy 0x%x\n", (unsigned int)smp->isl_link_policy.width_policy.policy);
 	printf("XML - isl_link_policy.link_speed.enabled 0x%x\n", (unsigned int)smp->isl_link_policy.speed_policy.enabled);
 	printf("XML - isl_link_policy.link_speed.policy 0x%x\n", (unsigned int)smp->isl_link_policy.speed_policy.policy);
+	printf("XML - isl_link_policy.port_sub_division.enabled 0x%x\n", (unsigned int)smp->isl_link_policy.port_subdivision_policy.enabled);
+	printf("XML - isl_link_policy.port_sub_division.policy 0x%x\n", (unsigned int)smp->isl_link_policy.port_subdivision_policy.policy);
 	printf("XML - port_quarantine.enabled 0x%x\n", (unsigned int)smp->port_quarantine.enabled);
 	printf("XML - preemption.small_packet 0x%x\n", (unsigned int) smp->preemption.small_packet);
 	printf("XML - preemption.large_packet 0x%x\n", (unsigned int) smp->preemption.large_packet);
@@ -2339,10 +2505,17 @@ void smShowConfig(SMXmlConfig_t *smp, SMDPLXmlConfig_t *dplp, SMMcastConfig_t *m
 	printf("XML - congestion.ca.min %u\n", (unsigned int)smp->congestion.ca.min);
 	printf("XML - congestion.ca.limit %u\n", (unsigned int)smp->congestion.ca.limit);
 	printf("XML - congestion.ca.desired_max_delay %u\n", smp->congestion.ca.desired_max_delay);
+	printf("XML - congestion.ca.send_delay_enabled %u\n", smp->congestion.ca.send_delay_enabled);
+	printf("XML - congestion.ca.send_becn_down_count %u\n", smp->congestion.ca.send_becn_down_count);
+	printf("XML - congestion.ca.send_delay_down_count_initial %u\n", smp->congestion.ca.send_delay_down_count_initial);
+	printf("XML - congestion.ca.send_delay_down_count_reload_initial %u\n", smp->congestion.ca.send_delay_down_count_reload_initial);
+	printf("XML - congestion.ca.send_delay_down_count_reload_inc %u\n", smp->congestion.ca.send_delay_down_count_reload_inc);
+	printf("XML - congestion.ca.send_delay_down_count_reload_dec %u\n", smp->congestion.ca.send_delay_down_count_reload_dec);
 
 	printf("XML - adaptiveRouting.enable %u\n", (unsigned int)smp->adaptiveRouting.enable);
 	printf("XML - adaptiveRouting.debug %u\n", (unsigned int)smp->adaptiveRouting.debug);
 	printf("XML - adaptiveRouting.lostRouteOnly %u\n", (unsigned int)smp->adaptiveRouting.lostRouteOnly);
+	printf("XML - adaptiveRouting.fineGrained %u\n", (unsigned int)smp->adaptiveRouting.fineGrained);
 	printf("XML - adaptiveRouting.algorithm %u\n", (unsigned int)smp->adaptiveRouting.algorithm);
 	printf("XML - adaptiveRouting.arFrequency %u\n", (unsigned int)smp->adaptiveRouting.arFrequency);
 	printf("XML - adaptiveRouting.threshold %u\n", (unsigned int)smp->adaptiveRouting.threshold);
@@ -2367,6 +2540,23 @@ void smShowConfig(SMXmlConfig_t *smp, SMDPLXmlConfig_t *dplp, SMMcastConfig_t *m
 		SPRoutingCtrl = SPRoutingCtrl->next;
 	}
 
+	printf("XML - dfRouting.debug %u\n", (unsigned int)smp->dfRouting.debug);
+	printf("XML - dfRouting.groups %u\n", (unsigned int)smp->dfRouting.groups);
+	printf("XML - dfRouting.switchesPerGroup %u\n", (unsigned int)smp->dfRouting.switchesPerGroup);
+	printf("XML - dfRouting.nodesPerSwitch %u\n", (unsigned int)smp->dfRouting.nodesPerSwitch);
+	printf("XML - dfRouting.globalLinks %u\n", (unsigned int)smp->dfRouting.globalLinks);
+	printf("XML - dfRouting.linkAggregation %u\n", (unsigned int)smp->dfRouting.linkAggregation);
+	printf("XML - mfRouting.debug %u\n", (unsigned int)smp->mfRouting.debug);
+	printf("XML - mfRouting.groups %u\n", (unsigned int)smp->mfRouting.groups);
+	printf("XML - mfRouting.switchesPerGroup %u\n", (unsigned int)smp->mfRouting.switchesPerGroup);
+	printf("XML - mfRouting.nodesPerSwitch %u\n", (unsigned int)smp->mfRouting.nodesPerSwitch);
+	printf("XML - mfRouting.linkAggregation %u\n", (unsigned int)smp->mfRouting.linkAggregation);
+	printf("XML - mfRouting.ioGroups %u\n", (unsigned int)smp->mfRouting.ioGroups);
+	printf("XML - mfRouting.ioSwitchesPerGroup %u\n", (unsigned int)smp->mfRouting.ioSwitchesPerGroup);
+	printf("XML - mfRouting.ioNodesPerSwitch %u\n", (unsigned int)smp->mfRouting.ioNodesPerSwitch);
+	printf("XML - mfRouting.ioPartitions %u\n", (unsigned int)smp->mfRouting.ioPartitions);
+	printf("XML - mfRouting.useLocalMin %u\n", (unsigned int)smp->mfRouting.useLocalMin);
+	printf("XML - mfRouting.routeTableFactor %u\n", (unsigned int)smp->mfRouting.routeTableFactor);
 
 	printf("XML - cableInfoPolicy %u\n", (unsigned int)smp->cableInfoPolicy);
 	printf("XML - terminateAfter %u\n", (unsigned int)smp->terminateAfter);
@@ -2639,6 +2829,7 @@ void vfShowConfig(VFXmlConfig_t *vf)
 		printf("XML - vf[%d].base_sl %u\n", i, (unsigned int)vf->vf[i]->base_sl);
 		printf("XML - vf[%d].resp_sl %u\n", i, (unsigned int)vf->vf[i]->resp_sl);
 		printf("XML - vf[%d].mcast_sl %u\n", i, (unsigned int)vf->vf[i]->mcast_sl);
+		printf("XML - vf[%d].mcast_high_priority %u\n", i, (unsigned int)vf->vf[i]->mcast_high_priority);
 		printf("XML - vf[%d].flowControlDisable %u\n", i, (unsigned int)vf->vf[i]->flowControlDisable);
 		printf("XML - vf[%d].percent_bandwidth %u\n", i, (unsigned int)vf->vf[i]->percent_bandwidth);
 		printf("XML - vf[%d].priority %u\n", i, (unsigned int)vf->vf[i]->priority);
@@ -2683,6 +2874,7 @@ boolean qosInitConfig(QosXmlConfig_t *qosp)
 		CKSUM_DATA(qos->base_sl, CKSUM_OVERALL_DISRUPT_CONSIST);
 		CKSUM_DATA(qos->resp_sl, CKSUM_OVERALL_DISRUPT_CONSIST);
 		CKSUM_DATA(qos->mcast_sl, CKSUM_OVERALL_DISRUPT_CONSIST);
+		CKSUM_DATA(qos->mcast_high_priority, CKSUM_OVERALL_DISRUPT_CONSIST);
 		CKSUM_DATA(qos->flowControlDisable, CKSUM_OVERALL_DISRUPT_CONSIST);
 		CKSUM_DATA(qos->percent_bandwidth, CKSUM_OVERALL_CONSIST);
 		CKSUM_DATA(qos->priority, CKSUM_OVERALL_DISRUPT_CONSIST);
@@ -2736,6 +2928,7 @@ void qosShowConfig(QosXmlConfig_t *qos)
 		printf("XML - qosgroups[%d].base_sl %u\n", i, (unsigned int)qos->qosgroups[i]->base_sl);
 		printf("XML - qosgroups[%d].resp_sl %u\n", i, (unsigned int)qos->qosgroups[i]->resp_sl);
 		printf("XML - qosgroups[%d].mcast_sl %u\n", i, (unsigned int)qos->qosgroups[i]->mcast_sl);
+		printf("XML - qosgroups[%d].mcast_high_priority %u\n", i, (unsigned int)qos->qosgroups[i]->mcast_high_priority);
 		printf("XML - qosgroups[%d].flowControlDisable %u\n", i, (unsigned int)qos->qosgroups[i]->flowControlDisable);
 		printf("XML - qosgroups[%d].percent_bandwidth %u\n", i, (unsigned int)qos->qosgroups[i]->percent_bandwidth);
 		printf("XML - qosgroups[%d].priority %u\n", i, (unsigned int)qos->qosgroups[i]->priority);
@@ -3126,7 +3319,7 @@ static boolean getVfXmlMember(XMLMember_t *dg, XML_Char *content)
 		if (!dg_config->dg[i]) continue;
 		if (strcmp(dg_config->dg[i]->name, content)) continue;
 
-		// Memeber Found in DG Config
+		// Member Found in DG Config
 		StringCopy(dg->member, content, MAX_VFABRIC_NAME);
 		dg->dg_index = i;
 		return TRUE;
@@ -3712,6 +3905,7 @@ void checksumOneVirtualFabricsConfig(VFConfig_t *vf, VF_t *vfp, uint8_t requires
 			CKSUM_DATA(vf->base_sl, csum_type);
 			CKSUM_DATA(vf->resp_sl, csum_type);
 			CKSUM_DATA(vf->mcast_sl, csum_type);
+			CKSUM_DATA(vf->mcast_high_priority, csum_type);
 			CKSUM_DATA(vf->flowControlDisable, csum_type);
 			CKSUM_DATA(vf->percent_bandwidth, CKSUM_OVERALL_CONSIST);
 			CKSUM_DATA(vf->priority, csum_type);
@@ -3833,7 +4027,7 @@ AppConfig_t* findAppPointer(FMXmlInstance_t *fm_instance, char *name)
 		return NULL;
 }
 
-// add to list of apps all included apps - this is a reccursive routine
+// add to list of apps all included apps - this is a recursive routine
 static boolean includedApps(FMXmlInstance_t *fm_instance, AppConfig_t **list, AppConfig_t *parent, uint32_t *index, char *cfgtype,
 	IXmlParserPrintMessage printError, IXmlParserPrintMessage printWarning)
 {
@@ -4471,12 +4665,17 @@ static void fillInQosDefaults(QosConfig_t *qosp)
 	if (qosp->preempt_rank == UNDEFINED_XML8 ) {
 		qosp->preempt_rank = 0;
 	}
+	if (qosp->mcast_high_priority == UNDEFINED_XML8) {
+		qosp->mcast_high_priority = 0;
+	}
 }
 
 static
 boolean reRenderQosGroups(VirtualFabrics_t *vfsip, VirtualFabrics_t *oldVfsip, FMXmlInstance_t *fm_instance, char *cfgtype,
 	uint32_t *qos_bw, uint32_t *num_qos_wo_bw, boolean *non_qos, IXmlParserPrintMessage printError, IXmlParserPrintMessage printWarning)
 {
+	uint8_t vl;
+
 	*qos_bw = 0;
 	*num_qos_wo_bw = 0;
 	*non_qos = FALSE;
@@ -4541,6 +4740,7 @@ boolean reRenderQosGroups(VirtualFabrics_t *vfsip, VirtualFabrics_t *oldVfsip, F
 			qosip->base_sl = oldQosip->base_sl;
 			qosip->resp_sl = oldQosip->resp_sl;
 			qosip->mcast_sl = oldQosip->mcast_sl;
+			qosip->mcast_high_priority = oldQosip->mcast_high_priority;
 			qosip->contains_mcast = oldQosip->contains_mcast;
 			qosip->requires_resp_sl = oldQosip->requires_resp_sl;
 		}
@@ -4550,6 +4750,12 @@ boolean reRenderQosGroups(VirtualFabrics_t *vfsip, VirtualFabrics_t *oldVfsip, F
 
 		// Inherit default values from SM Instance if not yet defined by QOSGroup
 		if (!qosip->hoqlife_specified) qosip->hoqlife_qos = fm_instance->sm_config.hoqlife_n2;
+
+		// Always inherit default values from SM Instance for these hidden
+		// HOQ Lifetime parameters.
+		for (vl = 0; vl < STL_MAX_VLS; vl++) {
+			qosip->hoqlife_vl_qos[vl] = fm_instance->sm_config.hoqlife_vl_n2[vl];
+		}
 
 		if (!qosip->qos_enable) {
 			*non_qos = TRUE;
@@ -5456,7 +5662,7 @@ static void SmMcastDgXmlParserEnd(IXmlParserState_t *state, const IXML_FIELD *fi
 		mdgp->def_mc_mtu_int = IB_MTU_2048;
 
 	if (mdgp->def_mc_rate_int == UNDEFINED_XML8)
-		mdgp->def_mc_rate_int =IB_STATIC_RATE_25G;
+		mdgp->def_mc_rate_int = IB_STATIC_RATE_100G;
 
 	if (mdgp->def_mc_qkey == UNDEFINED_XML32)
 		mdgp->def_mc_qkey=0;
@@ -5585,6 +5791,11 @@ static void* SmLinkSpeedPolicyXmlParserStart(IXmlParserState_t *state, void *par
     return &((SMLinkPolicyXmlConfig_t *)parent)->speed_policy;
 }
 
+static void* SmPortSubdivisionPolicyXmlParserStart(IXmlParserState_t *state, void *parent, const char **attr)
+{
+    return &((SMLinkPolicyXmlConfig_t *)parent)->port_subdivision_policy;
+}
+
 // fields within "Sm/LinkPolicy" tag
 
 static void SmLinkSpeedPolicyXmlParserEnd(IXmlParserState_t *state, const IXML_FIELD *field, void *object, void *parent, XML_Char *content, unsigned len, boolean valid)
@@ -5603,8 +5814,16 @@ static void SmLinkSpeedPolicyXmlParserEnd(IXmlParserState_t *state, const IXML_F
 		return;
 	}
 
+	/* Each platform-specific block below extends this else-if chain.
+	 * Each block MUST open with '} else if' and the final '} else {'
+	 * MUST remain outside all #ifdef guards. */
 	if (0 == strcasecmp(content, "Supported")) {
         *p=0;
+	//If content is not "Supported, it must be a valid number.
+	} else if (0 == strcasecmp(content, "50G")) {
+		*p=STL_LINK_SPEED_50G;
+	} else if (0 == strcasecmp(content, "100G")) {
+		*p=STL_LINK_SPEED_100G;
 	} else {
 		IXmlParserPrintError(state, "Invalid Value for Link Speed Policy: %s\n", content);
 		return;
@@ -5617,6 +5836,37 @@ static void SmLinkWidthPolicyXmlParserEnd(IXmlParserState_t *state, const IXML_F
 
 	if (xml_parse_debug)
 		fprintf(stdout, "SmLinkWidthQuarantineXmlParserEnd instance %u common %u\n", (unsigned int)instance, (unsigned int)common);
+
+	if (!valid){
+        fprintf(stderr, "Error processing XML Sm %s tag\n", field->tag);
+        return;
+    }
+	if (!content) {
+		IXmlParserPrintError(state, "Invalid Sm %s tag value, cannot be empty", field->tag);
+		return;
+	}
+
+	//If content is not "Supported, it must be a valid number.
+	if (0 == strcasecmp(content, "Supported")) {
+        *p=0;
+	} else if (0 == strcasecmp(content, "4x")) {
+        *p=STL_LINK_WIDTH_4X;
+	} else if (0 == strcasecmp(content, "2x")) {
+        *p=STL_LINK_WIDTH_2X;
+	} else if (0 == strcasecmp(content, "3x")) {
+        *p=STL_LINK_WIDTH_3X;
+	} else {
+		IXmlParserPrintError(state, "Invalid Value for width Quarantine Policy: %s\n", content);
+		return;
+	}
+}
+
+static void SmPortSubdivisionPolicyXmlParserEnd(IXmlParserState_t *state, const IXML_FIELD *field, void *object, void *parent, XML_Char *content, unsigned len, boolean valid)
+{
+    uint16_t *p = (uint16_t *)IXmlParserGetField(field, object);
+
+	if (xml_parse_debug)
+		fprintf(stdout, "SmPortSubdivisionPolicyXmlParserEnd instance %u common %u\n", (unsigned int)instance, (unsigned int)common);
 
 	if (!valid){
         fprintf(stderr, "Error processing XML Sm %s tag\n", field->tag);
@@ -5655,10 +5905,17 @@ static IXML_FIELD SmLinkWidthPolicyFields[] = {
 	{ NULL }
 };
 
+static IXML_FIELD SmPortSubdivisionPolicyFields[] = {
+    { tag:"Enable", format:'u', IXML_FIELD_INFO(SMPolicyConfig_t, enabled)},
+	{ tag:"Policy", format:'k', IXML_FIELD_INFO(SMPolicyConfig_t, policy), end_func:SmPortSubdivisionPolicyXmlParserEnd},
+	{ NULL }
+};
+
 static IXML_FIELD SmLinkPolicyFields[] = {
 	{ tag:"MaxDroppedLanes", format:'u', IXML_FIELD_INFO(SMLinkPolicyXmlConfig_t, link_max_downgrade)},
 	{ tag:"SpeedPolicy", format:'k', subfields:SmLinkSpeedPolicyFields, start_func:SmLinkSpeedPolicyXmlParserStart},
 	{ tag:"WidthPolicy", format:'k', subfields:SmLinkWidthPolicyFields, start_func:SmLinkWidthPolicyXmlParserStart},
+	{ tag:"PortSubdivisionPolicy", format:'k', subfields:SmPortSubdivisionPolicyFields, start_func:SmPortSubdivisionPolicyXmlParserStart},
 	{ NULL }
 };
 
@@ -5827,6 +6084,12 @@ static IXML_FIELD SmCaCongestionFields[] = {
 	{ tag:"Min", format:'u', IXML_FIELD_INFO(SmCaCongestionXmlConfig_t, min) },
 	{ tag:"Limit", format:'u', IXML_FIELD_INFO(SmCaCongestionXmlConfig_t, limit) },
 	{ tag:"DesiredMaxDelay", format:'u', IXML_FIELD_INFO(SmCaCongestionXmlConfig_t, desired_max_delay) },
+	{ tag:"SendCcDelayEnabled", format:'u', IXML_FIELD_INFO(SmCaCongestionXmlConfig_t, send_delay_enabled) },
+	{ tag:"SendCcBecnDownCount", format:'u', IXML_FIELD_INFO(SmCaCongestionXmlConfig_t, send_becn_down_count) },
+	{ tag:"SendCcDelayDownCountInitial", format:'u', IXML_FIELD_INFO(SmCaCongestionXmlConfig_t, send_delay_down_count_initial) },
+	{ tag:"SendCcDelayDownCountReloadInitial", format:'u', IXML_FIELD_INFO(SmCaCongestionXmlConfig_t, send_delay_down_count_reload_initial) },
+	{ tag:"SendCcDelayDownCountReloadInc", format:'u', IXML_FIELD_INFO(SmCaCongestionXmlConfig_t, send_delay_down_count_reload_inc) },
+	{ tag:"SendCcDelayDownCountReloadDec", format:'u', IXML_FIELD_INFO(SmCaCongestionXmlConfig_t, send_delay_down_count_reload_dec) },
 	{ NULL }
 };
 
@@ -5846,10 +6109,502 @@ static IXML_FIELD SmCongestionFields[] = {
 };
 
 
+static int parseThresholds(IXmlParserState_t *state, const IXML_FIELD *field, void *object, void *parent, XML_Char *content, 
+	unsigned len, boolean valid, char * thresholdName, int maxThresholdCount, uint32_t *thresholdValues,
+	uint32_t thresholdMinVal, uint32_t thresholdMaxVal)
+{	
+	if (!valid) {
+		fprintf(stderr, "Error processing XML %s threshold tag\n", thresholdName);
+		return -1;
+	}	
+	uint16_t index = 0;
+	uint32_t thresholdValue = 0;
+	char *delimiter = NULL;
+	while ((index < maxThresholdCount) && (*content)) {		
+		delimiter = NULL;
+		if (FSUCCESS != StringToUint32(&thresholdValue, content,  &delimiter, 0, TRUE)) {
+			IXmlParserPrintError(state, "XML SM illegal %s threshold (%s) value", thresholdName, content);
+			return -1;
+		}
+	
+		if ((thresholdValue < thresholdMinVal)|| (thresholdValue > thresholdMaxVal)) {
+			IXmlParserPrintError(state, "XML SM %s threshold value (%d) out of range (%d-%d)", thresholdName,
+				thresholdValue, thresholdMinVal, thresholdMaxVal);
+				return -1;
+		}
+		thresholdValues[index] = thresholdValue;
+		if (!(*delimiter)) { // The end of string is reached
+			index++;
+			break;		
+		} else if ((index < maxThresholdCount - 1) && (*delimiter == ',')) {
+			content = delimiter + 1;
+		} else if ((index < maxThresholdCount - 1) && (*delimiter != ',')) {
+			IXmlParserPrintError(state, "XML SM %s thresholds (%s) formatted \
+				incorrectly. Expected value1,value2,...", thresholdName, content);
+			return -1;
+		}
+		index++;
+	}
+	if (index < maxThresholdCount) {
+		IXmlParserPrintError(state, "XML SM needs %d %s threshold values.", maxThresholdCount, thresholdName);
+		return -1;
+	} else if (*delimiter == ',') {
+		IXmlParserPrintError(state, "XML SM has too many %s threshold values.", thresholdName);
+		return -1;
+	}
+	return 1;
+
+}
+
+
+int LogarithmBaseStringEnd(char *lbString, float* logarithmBase)
+{
+	uint8 wholePart = 0, fractionalPart = 0;
+	char *operator = NULL;
+
+	if (!lbString) {
+		if (xml_parse_debug)
+			fprintf(stdout, "NULL pointer sent to %s\n", __func__);
+		return -1;
+	}
+
+	if (FSUCCESS != StringToUint8(&wholePart, lbString,  &operator, 0, TRUE)) {
+		if (xml_parse_debug)
+			fprintf(stdout, "Illegal logarithm base string %s in %s\n", lbString, __func__);
+		return -1;
+	}
+
+	if (*operator == '.') {
+		if (FSUCCESS != StringToUint8(&fractionalPart, operator+1, NULL, 0, TRUE)) {
+			if (xml_parse_debug)
+				fprintf(stdout, "Illegal logarithm base string %s in %s\n", lbString, __func__);
+			return -1;
+		}
+	}
+#ifdef XML_DEBUG
+/*
+	fprintf(stdout, "wholePart %d fractionalPart %d\n", wholePart, fractionalPart);
+*/
+#endif
+
+	*logarithmBase = strtof(lbString, NULL);
+	
+	return 0;
+}
+
+
+static void LocalThresholdEnd(IXmlParserState_t *state, const IXML_FIELD *field, void *object, void *parent, XML_Char *content, 
+	unsigned len, boolean valid)
+{
+	SmCongExchangeXmlConfig_t  *sce = (SmCongExchangeXmlConfig_t*)parent;
+	// if not enable skip it
+	if (!sce->enable) {
+		return;
+	}
+	parseThresholds(state, field, object, parent, content, len, valid, "Local Congestion Table", 
+		MAX_SUPPORTED_LCT_THRESHOLDS_XML, sce->lct_threshold,
+		STL_LCT_THRESHOLD_LOW_XML, STL_LCT_THRESHOLD_HIGH_XML);
+}
+
+static void RemoteThresholdEnd(IXmlParserState_t *state, const IXML_FIELD *field, void *object, void *parent, XML_Char *content, 
+	unsigned len, boolean valid)
+{
+	SmCongExchangeXmlConfig_t  *sce = (SmCongExchangeXmlConfig_t*)parent;
+	// if not enable skip it
+	if (!sce->enable) {
+		return;
+	}
+	parseThresholds(state, field, object, parent, content, len, valid, "Local Congestion Table", 
+		MAX_SUPPORTED_RCT_THRESHOLDS_XML, sce->rct_threshold,
+		STL_RCT_THRESHOLD_LOW_XML, STL_RCT_THRESHOLD_HIGH_XML);
+	
+}
+
+static void LCTLogarithmBaseEnd(IXmlParserState_t *state, const IXML_FIELD *field, void *object,
+	void *parent, XML_Char *content, unsigned len, boolean valid)
+{
+	SmCongExchangeXmlConfig_t  *sce = (SmCongExchangeXmlConfig_t*)parent;
+
+	if ((!valid) || (!sce)) {
+		fprintf(stderr, "Error processing XML SM Congestion Exchange LocalThresholdLogarithmBase tag\n");
+		return;
+	}
+
+	// if not enable skip it
+	if (!sce->enable) {
+		return;
+	}
+
+	if (LogarithmBaseStringEnd(content, &sce->lct_logarithm_base)) {
+		IXmlParserPrintError(state,
+			"Error processing XML. <LocalThresholdLogarithmBase> value (%s) must be decimal number or whole number", content);
+	}
+	return;
+}
+
+static void RCTLogarithmBaseEnd(IXmlParserState_t *state, const IXML_FIELD *field, void *object,
+	void *parent, XML_Char *content, unsigned len, boolean valid)
+{
+	SmCongExchangeXmlConfig_t  *sce = (SmCongExchangeXmlConfig_t*)parent;
+
+	if ((!valid) || (!sce)) {
+		fprintf(stderr, "Error processing XML SM Congestion Exchange RemoteThresholdLogarithmBase tag\n");
+		return;
+	}
+
+	// if not enable skip it
+	if (!sce->enable) {
+		return;
+	}
+
+	if (LogarithmBaseStringEnd(content, &sce->rct_logarithm_base)) {
+		IXmlParserPrintError(state,
+			"Error processing XML. <RemoteThresholdLogarithmBase> value (%s) must be decimal number or whole number", content);
+	}
+	return;
+}
+
+// fields within "Sm/CongestionExchange" tag
+static IXML_FIELD SmCongExchangeFields[] = {
+	{ tag:"Enable", format:'u', IXML_FIELD_INFO(SmCongExchangeXmlConfig_t, enable) },
+	{ tag:"Debug", format:'u', IXML_FIELD_INFO(SmCongExchangeXmlConfig_t, debug) },
+	{ tag:"LocalWeight", format:'u', IXML_FIELD_INFO(SmCongExchangeXmlConfig_t, local_weight) },
+	{ tag:"LocalShiftBias", format:'u', IXML_FIELD_INFO(SmCongExchangeXmlConfig_t, local_shift_bias) },
+	{ tag:"LocalThresholdMethod", format:'u', IXML_FIELD_INFO(SmCongExchangeXmlConfig_t, local_cong_thr_method) },
+	{ tag:"RemoteWeight", format:'u', IXML_FIELD_INFO(SmCongExchangeXmlConfig_t, remote_weight) },
+	{ tag:"RemoteShiftBias", format:'u', IXML_FIELD_INFO(SmCongExchangeXmlConfig_t, remote_shift_bias) },
+	{ tag:"RemoteThresholdMethod", format:'u', IXML_FIELD_INFO(SmCongExchangeXmlConfig_t, remote_cong_thr_method) },
+	{ tag:"DownstreamEnable", format:'u', IXML_FIELD_INFO(SmCongExchangeXmlConfig_t, downstream_enable) },
+	{ tag:"DownstreamWeight", format:'u', IXML_FIELD_INFO(SmCongExchangeXmlConfig_t, downstream_weight) },
+	{ tag:"DownstreamShiftBias", format:'u', IXML_FIELD_INFO(SmCongExchangeXmlConfig_t, downstream_shift_bias) },
+	{ tag:"UseMaxBias", format:'u', IXML_FIELD_INFO(SmCongExchangeXmlConfig_t, use_max_bias) },
+	{ tag:"UseMaxTbuf", format:'u', IXML_FIELD_INFO(SmCongExchangeXmlConfig_t, use_max_tbuf) },
+	{ tag:"LocalThresholds", format:'k', end_func:LocalThresholdEnd },
+	{ tag:"RemoteThresholds", format:'k', end_func:RemoteThresholdEnd },
+	{ tag:"LocalThresholdLogarithmBase", format:'k', end_func:LCTLogarithmBaseEnd },
+	{ tag:"RemoteThresholdLogarithmBase", format:'k', end_func:RCTLogarithmBaseEnd },
+	{ tag:"LCTOffset", format:'u', IXML_FIELD_INFO(SmCongExchangeXmlConfig_t, lct_offset) },
+	{ tag:"RCTOffset", format:'u', IXML_FIELD_INFO(SmCongExchangeXmlConfig_t, rct_offset) },
+	{ NULL }
+};
+
+
+// "TelemLogarithmBaseEnd" end tag
+static void TelemLogarithmBaseEnd(IXmlParserState_t *state, const IXML_FIELD *field, void *object,
+	void *parent, XML_Char *content, unsigned len, boolean valid)
+{
+	SmTelemExchangeXmlConfig_t  *ste = (SmTelemExchangeXmlConfig_t*)parent;
+
+	if ((!valid) || (!ste)) {
+		fprintf(stderr, "Error processing XML SM Telemetry Exchange tag\n");
+		return;
+	}
+
+	// if not enable skip it
+	if (!ste->enable) {
+		return;
+	}
+
+	if (LogarithmBaseStringEnd(content, &ste->logarithm_base)) {
+		IXmlParserPrintError(state,
+			"Error processing XML. <LogarithmBase> value (%s) must be decimal number or whole number", content);
+	}
+	return;
+}
+
+static void TelemCoord1ScalingThresholdEnd(IXmlParserState_t *state, const IXML_FIELD *field, void *object, void *parent, XML_Char *content, 
+	unsigned len, boolean valid)
+{
+	SmTelemExchangeXmlConfig_t  *ste = (SmTelemExchangeXmlConfig_t*)parent; 
+	// if not enable skip it
+	if (!ste->enable) {
+		return;
+	}
+	parseThresholds(state, field, object, parent, content, len, valid, "Telemetry exchange coord-1", 
+		MAX_SUPPORTED_TELEM_THRESHOLD_PER_COORD_XML, ste->scaling_threshold[STL_TELEM_SRC_SEL_COORD_1],
+		STL_CONG_TELEM_THRESHOLD_LOW_XML, STL_CONG_TELEM_THRESHOLD_HIGH_XML);
+}
+
+static void TelemCoord2ScalingThresholdEnd(IXmlParserState_t *state, const IXML_FIELD *field, void *object, void *parent, XML_Char *content, 
+	unsigned len, boolean valid)
+{
+	SmTelemExchangeXmlConfig_t  *ste = (SmTelemExchangeXmlConfig_t*)parent; 
+	// if not enable skip it
+	if (!ste->enable) {
+		return;
+	}
+	parseThresholds(state, field, object, parent, content, len, valid, "Telemetry exchange coord-2", 
+		MAX_SUPPORTED_TELEM_THRESHOLD_PER_COORD_XML, ste->scaling_threshold[STL_TELEM_SRC_SEL_COORD_2],
+		STL_CONG_TELEM_THRESHOLD_LOW_XML, STL_CONG_TELEM_THRESHOLD_HIGH_XML);
+}
+
+static void TelemCoord3ScalingThresholdEnd(IXmlParserState_t *state, const IXML_FIELD *field, void *object, void *parent, XML_Char *content, 
+	unsigned len, boolean valid)
+{
+	SmTelemExchangeXmlConfig_t  *ste = (SmTelemExchangeXmlConfig_t*)parent; 
+	// if not enable skip it
+	if (!ste->enable) {
+		return;
+	}
+	parseThresholds(state, field, object, parent, content, len, valid, "Telemetry exchange coord-3", 
+		MAX_SUPPORTED_TELEM_THRESHOLD_PER_COORD_XML, ste->scaling_threshold[STL_TELEM_SRC_SEL_COORD_3],
+		STL_CONG_TELEM_THRESHOLD_LOW_XML, STL_CONG_TELEM_THRESHOLD_HIGH_XML);
+}
+
+// fields within "Sm/TelemetryExchange" tag
+static IXML_FIELD SmTelemExchangeFields[] = {
+	{ tag:"Enable", format:'u', IXML_FIELD_INFO(SmTelemExchangeXmlConfig_t, enable) },
+	{ tag:"Debug", format:'u', IXML_FIELD_INFO(SmTelemExchangeXmlConfig_t, debug) },
+	{ tag:"DownstreamEnable", format:'u', IXML_FIELD_INFO(SmTelemExchangeXmlConfig_t, downstream_enable) },
+	{ tag:"ScalingAlgorithm", format:'u', IXML_FIELD_INFO(SmTelemExchangeXmlConfig_t, scaling_algorithm) },
+	{ tag:"EnableDropAge", format:'u', IXML_FIELD_INFO(SmTelemExchangeXmlConfig_t, enable_drop_age) },
+	{ tag:"EnableIncrementAge", format:'u', IXML_FIELD_INFO(SmTelemExchangeXmlConfig_t, enable_inc_age) },
+	{ tag:"MaxAge", format:'u', IXML_FIELD_INFO(SmTelemExchangeXmlConfig_t, max_age) },
+	{ tag:"TelemSrcSel", format:'u', IXML_FIELD_INFO(SmTelemExchangeXmlConfig_t, telem_src_sel) },
+	{ tag:"LogarithmBase", format:'k', end_func:TelemLogarithmBaseEnd },
+	{ tag:"Coord1ScalingThresholdOffset", format:'u', IXML_FIELD_INFO(SmTelemExchangeXmlConfig_t, c1_scaling_threshold_offset) },
+	{ tag:"Coord2ScalingThresholdOffset", format:'u', IXML_FIELD_INFO(SmTelemExchangeXmlConfig_t, c2_scaling_threshold_offset) },
+	{ tag:"Coord3ScalingThresholdOffset", format:'u', IXML_FIELD_INFO(SmTelemExchangeXmlConfig_t, c3_scaling_threshold_offset) },
+	{ tag:"Coord1ScalingThresholds", format:'s', end_func:TelemCoord1ScalingThresholdEnd },
+	{ tag:"Coord2ScalingThresholds", format:'s', end_func:TelemCoord2ScalingThresholdEnd },
+	{ tag:"Coord3ScalingThresholds", format:'s', end_func:TelemCoord3ScalingThresholdEnd },
+	{ tag:"Coord1ScalingPeriod", format:'u', IXML_FIELD_INFO(SmTelemExchangeXmlConfig_t, c1_scaling_period) },
+	{ tag:"Coord2ScalingPeriod", format:'u', IXML_FIELD_INFO(SmTelemExchangeXmlConfig_t, c2_scaling_period) },
+	{ tag:"Coord3ScalingPeriod", format:'u', IXML_FIELD_INFO(SmTelemExchangeXmlConfig_t, c3_scaling_period) },
+	{ NULL }
+};
+
 // "Sm/Congestion" start tag
 static void* SmCongestionXmlParserStart(IXmlParserState_t *state, void *parent, const char **attr)
 {
 	return &((SMXmlConfig_t *)parent)->congestion;
+}
+
+// "Sm/CongestionExchange" start tag
+static void* SmCongExchangeXmlParserStart(IXmlParserState_t *state, void *parent, const char **attr)
+{
+	return &((SMXmlConfig_t *)parent)->cong_exchange;
+}
+
+static void SmCongExchangeXmlParserEnd(IXmlParserState_t *state, const IXML_FIELD *field, void *object, void *parent, XML_Char *content, unsigned len, boolean valid)
+{
+	SmCongExchangeXmlConfig_t  *sce = (SmCongExchangeXmlConfig_t*)IXmlParserGetField(field, object);
+	int idx;
+	uint32_t prevThreshold;
+	if (!valid) {
+		fprintf(stderr, "Error processing XML SM Congestion Exchange tag\n");
+		return;
+	}
+	// if not enable skip it
+	if (!sce->enable) {
+		return;
+	}
+
+	if ((sce->downstream_weight != UNDEFINED_XML8) && (sce->downstream_weight > 7)) {
+		IXmlParserPrintError(state, "Error processing XML. <DownstreamWeight> value (%u) must be in the range 0-7", sce->downstream_weight);
+		return;
+	}
+
+	if ((sce->downstream_shift_bias != UNDEFINED_XML8) && (sce->downstream_shift_bias != 1) && (sce->downstream_shift_bias != 0)) {
+		IXmlParserPrintError(state, "Error processing XML. <DownstreamShiftBias> value (%u) must be 0 or 1", sce->downstream_shift_bias);
+		return;
+	}
+
+	if ((sce->remote_weight != UNDEFINED_XML8) && (sce->remote_weight > 7)) {
+		IXmlParserPrintError(state, "Error processing XML. <RemoteWeight> value (%u) must be in the range 0-7", sce->remote_weight);
+		return;
+	}
+
+	if ((sce->remote_shift_bias != UNDEFINED_XML8) && (sce->remote_shift_bias != 1) && (sce->remote_shift_bias != 0)) {
+		IXmlParserPrintError(state, "Error processing XML. <RemoteShiftBias> value (%u) must be 0 or 1", sce->remote_shift_bias);
+		return;
+	}
+
+	if ((sce->local_weight != UNDEFINED_XML8) && (sce->local_weight > 7)) {
+		IXmlParserPrintError(state, "Error processing XML. <LocalWeight> value (%u) must be in the range 0-7", sce->local_weight);
+		return;
+	}
+
+	if ((sce->local_shift_bias != UNDEFINED_XML8) && (sce->local_shift_bias != 1) && (sce->local_shift_bias != 0)) {
+		IXmlParserPrintError(state, "Error processing XML. <LocalShiftBias> value (%u) must be 0 or 1", sce->local_shift_bias);
+		return;
+	}
+
+	if ((sce->local_cong_thr_method != UNDEFINED_XML8) && (sce->local_cong_thr_method != 1)) {
+		IXmlParserPrintError(state, "Error processing XML. <LocalThresholdMethod> value (%u) must be 1 (Linear)", sce->local_cong_thr_method);
+		return;
+	}
+
+	if ((sce->remote_cong_thr_method != UNDEFINED_XML8) && (sce->remote_cong_thr_method != 1)) {
+		IXmlParserPrintError(state, "Error processing XML. <RemoteThresholdMethod> value (%u) must be 1 (Linear)", sce->remote_cong_thr_method);
+		return;
+	}
+	if (sce->lct_offset == UNDEFINED_XML32) {
+		sce->lct_offset = 0; // default value
+	}
+	if (sce->rct_offset == UNDEFINED_XML32) {
+		sce->rct_offset = 0; // default value
+	}
+	// Validate LCT Thresholds 
+	if ((sce->local_cong_thr_method == 1) || (sce->local_cong_thr_method == 2)) { // only applicable for linear or logarithmic scaling		
+		if (sce->lct_offset < STL_LCT_THRESHOLD_LOW_XML || sce->lct_offset > STL_LCT_THRESHOLD_HIGH_XML) {
+			IXmlParserPrintError(state, "Error processing XML. <LCTOffset> value (%u) must be in range [%u-%u]",
+				sce->lct_offset, STL_LCT_THRESHOLD_LOW_XML, STL_LCT_THRESHOLD_HIGH_XML);
+			return;
+		}
+	}
+	if (sce->local_cong_thr_method == 1) { // only applicable linear threshold configuration
+		prevThreshold = sce->lct_threshold[0];
+		for (idx = 1 ; idx < MAX_SUPPORTED_LCT_THRESHOLDS_XML; idx++) {
+			if (sce->lct_threshold[idx] < prevThreshold) {
+				IXmlParserPrintError(state, "Error processing XML. LCT Thresholds must be in ascending order");
+				return;
+			}
+			prevThreshold = sce->lct_threshold[idx];
+		}
+	}
+	// Validate RCT Thresholds 
+	if ((sce->remote_cong_thr_method == 1) || (sce->remote_cong_thr_method == 2)) { // only applicable for linear or logarithmic scaling
+		if (sce->rct_offset < STL_RCT_THRESHOLD_LOW_XML || sce->rct_offset > STL_RCT_THRESHOLD_HIGH_XML) {
+			IXmlParserPrintError(state, "Error processing XML. <RCTOffset> value (%u) must be in range [%u-%u]",
+				sce->rct_offset, STL_RCT_THRESHOLD_LOW_XML, STL_RCT_THRESHOLD_HIGH_XML);
+			return;
+		}
+	}
+	if (sce->remote_cong_thr_method == 1) {
+		prevThreshold = sce->rct_threshold[0];
+		for (idx = 1 ; idx < MAX_SUPPORTED_RCT_THRESHOLDS_XML; idx++) {
+			if (sce->rct_threshold[idx] < prevThreshold) {
+				IXmlParserPrintError(state, "Error processing XML. RCT Thresholds must be in ascending order");
+				return;
+			}
+			prevThreshold = sce->rct_threshold[idx];
+		}
+	}
+	return;
+}
+
+
+static void* SmTelemExchangeXmlParserStart(IXmlParserState_t *state, void *parent, const char **attr)
+{
+	return &((SMXmlConfig_t *)parent)->telem_exchange;
+}
+
+static void SmTelemExchangeXmlParserEnd(IXmlParserState_t *state, const IXML_FIELD *field, void *object, 
+	void *parent, XML_Char *content, unsigned len, boolean valid)
+{
+	SmTelemExchangeXmlConfig_t  *ste = (SmTelemExchangeXmlConfig_t*)IXmlParserGetField(field, object);
+	uint32_t prevThreshold;
+	int idx;
+	if (!valid) {
+		fprintf(stderr, "Error processing XML SM Telemetry Exchange tag\n");
+		return;
+	}
+	// if not enable skip it
+	if (!ste->enable) {
+		return;
+	}
+
+	if ((ste->downstream_enable != UNDEFINED_XML8) && (ste->downstream_enable != 1) 
+		&& (ste->downstream_enable != 0)) {
+		IXmlParserPrintError(state, "Error processing XML. <DownstreamEnable> value (%u) must be 0 or 1", 
+			ste->downstream_enable);
+		return;
+	}
+
+	if ((ste->scaling_algorithm != UNDEFINED_XML8) && 
+		(ste->scaling_algorithm != 1)) {
+		IXmlParserPrintError(state, "Error processing XML. <ScalingAlgorithm> value (%u) must be 1 (Linear). ", 
+			ste->scaling_algorithm);
+		return;
+	}
+
+	if ((ste->enable_drop_age != UNDEFINED_XML8) && (ste->enable_drop_age != 1) && (ste->enable_drop_age != 0)) {
+		IXmlParserPrintError(state, "Error processing XML. <EnableDropAge> value (%u) must be 0 or 1", 
+			ste->enable_drop_age);
+		return;
+	}
+
+	if ((ste->enable_inc_age != UNDEFINED_XML8) && (ste->enable_inc_age != 1) && (ste->enable_inc_age != 0)) {
+		IXmlParserPrintError(state, "Error processing XML. <EnableIncrementAge> value (%u) must be 0 or 1", 
+			ste->enable_inc_age);
+		return;
+	}
+
+	if ((ste->telem_src_sel != UNDEFINED_XML8) && (ste->telem_src_sel != 1) && (ste->telem_src_sel != 0)) {
+		IXmlParserPrintError(state, "Error processing XML. <TelemSrcSel> value (%u) must be 0 or 1", 
+			ste->telem_src_sel);
+		return;
+	}
+	if (ste->c1_scaling_threshold_offset == UNDEFINED_XML32) {
+		ste->c1_scaling_threshold_offset = 0; // default value
+	}
+	if (ste->c2_scaling_threshold_offset == UNDEFINED_XML32) {
+		ste->c2_scaling_threshold_offset = 0; // default value
+	}
+	if (ste->c3_scaling_threshold_offset == UNDEFINED_XML32) {
+		ste->c3_scaling_threshold_offset = 0; // default value
+	}
+	// Validate Congestion Scaling Thresholds for coord 1
+	if ((ste->scaling_algorithm == 1) || (ste->scaling_algorithm == 2)) { // only applicable for linear or logarithmic scaling
+		if (ste->c1_scaling_threshold_offset < STL_CONG_TELEM_THRESHOLD_LOW_XML 
+			|| ste->c1_scaling_threshold_offset > STL_CONG_TELEM_THRESHOLD_HIGH_XML) {
+			IXmlParserPrintError(state, "Error processing XML. <c1_scaling_threshold_offset> value (%u) must be in range [%u-%u]",
+				ste->c1_scaling_threshold_offset, STL_CONG_TELEM_THRESHOLD_LOW_XML, STL_CONG_TELEM_THRESHOLD_HIGH_XML);
+			return;
+		}
+	}
+	if (ste->scaling_algorithm == 1) {
+		prevThreshold = ste->scaling_threshold[1][0];
+		for (idx = 1 ; idx < MAX_SUPPORTED_TELEM_THRESHOLD_PER_COORD_XML; idx++) {
+			if (ste->scaling_threshold[1][idx] < prevThreshold) {
+				IXmlParserPrintError(state, "Error processing XML. Congestion Scaling Thresholds for corrd-1 must be in ascending order");
+				return;
+			}
+			prevThreshold = ste->scaling_threshold[1][idx];
+		}
+	}
+
+	// Validate Congestion Scaling Thresholds for coord 2
+	if ((ste->scaling_algorithm == 1) || (ste->scaling_algorithm == 2)) { // only applicable for linear or logarithmic scaling
+		if (ste->c2_scaling_threshold_offset < STL_CONG_TELEM_THRESHOLD_LOW_XML 
+			|| ste->c2_scaling_threshold_offset > STL_CONG_TELEM_THRESHOLD_HIGH_XML) {
+			IXmlParserPrintError(state, "Error processing XML. <c2_scaling_threshold_offset> value (%u) must be in range [%u-%u]",
+				ste->c2_scaling_threshold_offset, STL_CONG_TELEM_THRESHOLD_LOW_XML, STL_CONG_TELEM_THRESHOLD_HIGH_XML);
+			return;
+		}
+	}
+	if (ste->scaling_algorithm == 1) {
+		prevThreshold = ste->scaling_threshold[2][0];
+		for (idx = 1 ; idx < MAX_SUPPORTED_TELEM_THRESHOLD_PER_COORD_XML; idx++) {
+			if (ste->scaling_threshold[2][idx] < prevThreshold) {
+				IXmlParserPrintError(state, "Error processing XML. Congestion Scaling Thresholds for corrd-2 must be in ascending order");
+				return;
+			}
+			prevThreshold = ste->scaling_threshold[2][idx];
+		}
+	}
+	// Validate Congestion Scaling Thresholds for coord 3
+	if ((ste->scaling_algorithm == 1) || (ste->scaling_algorithm == 2)) { // only applicable for linear or logarithmic scaling
+		if (ste->c3_scaling_threshold_offset < STL_CONG_TELEM_THRESHOLD_LOW_XML 
+			|| ste->c3_scaling_threshold_offset > STL_CONG_TELEM_THRESHOLD_HIGH_XML) {
+			IXmlParserPrintError(state, "Error processing XML. <c3_scaling_threshold_offset> value (%u) must be in range [%u-%u]",
+				ste->c3_scaling_threshold_offset, STL_CONG_TELEM_THRESHOLD_LOW_XML, STL_CONG_TELEM_THRESHOLD_HIGH_XML);
+			return;
+		}
+	}
+	if (ste->scaling_algorithm == 1) {
+		prevThreshold = ste->scaling_threshold[3][0];
+		for (idx = 1 ; idx < MAX_SUPPORTED_TELEM_THRESHOLD_PER_COORD_XML; idx++) {
+			if (ste->scaling_threshold[3][idx] < prevThreshold) {
+				IXmlParserPrintError(state, "Error processing XML. Congestion Scaling Thresholds for corrd-3 must be in ascending order");
+				return;
+			}
+			prevThreshold = ste->scaling_threshold[3][idx];
+		}
+	}
+	
+	return;
 }
 
 
@@ -6063,6 +6818,7 @@ static IXML_FIELD SmDorRoutingFields[] = {
 static IXML_FIELD SmAdaptiveRoutingFields[] = {
 	{ tag:"Enable", format:'u', IXML_FIELD_INFO(SmAdaptiveRoutingXmlConfig_t, enable) },
 	{ tag:"Debug", format:'u', IXML_FIELD_INFO(SmAdaptiveRoutingXmlConfig_t, debug) },
+	{ tag:"FineGrained", format:'u', IXML_FIELD_INFO(SmAdaptiveRoutingXmlConfig_t, fineGrained) },
 	{ tag:"Algorithm", format:'u', IXML_FIELD_INFO(SmAdaptiveRoutingXmlConfig_t, algorithm) },
 	{ tag:"LostRouteOnly", format:'u', IXML_FIELD_INFO(SmAdaptiveRoutingXmlConfig_t, lostRouteOnly) },
 	{ tag:"ARFrequency", format:'u', IXML_FIELD_INFO(SmAdaptiveRoutingXmlConfig_t, arFrequency) },
@@ -6124,6 +6880,81 @@ static IXML_FIELD SmFtreeRoutingFields[] = {
 	{ NULL }
 };
 
+static void SmHierarchicalFtreeRoutingXmlParserEnd(IXmlParserState_t *state, const IXML_FIELD *field, void *object, void *parent, XML_Char *content, unsigned len, boolean valid)
+{
+	if (!valid) {
+		fprintf(stderr, "Error processing XML Sm Hierarchical FtreeRouting tag\n");
+	}
+}
+
+static void* SmHierarchicalFtreeRoutingXmlParserStart(IXmlParserState_t *state, void *parent, const char **attr)
+{
+	SmHierarchicalFtreeRouting_t *p = &((SMXmlConfig_t *)parent)->hierarchicalFTreeRouting;
+	return p;
+}
+
+static IXML_FIELD SmHierarchicalFtreeRoutingFields[] = {
+	{ tag:"Debug", format:'u', IXML_FIELD_INFO(SmHierarchicalFtreeRouting_t, debug) },
+	{ tag:"TierCount", format:'u', IXML_FIELD_INFO(SmHierarchicalFtreeRouting_t, tierCount) },
+	{ tag:"CoreGroups", format:'u', IXML_FIELD_INFO(SmHierarchicalFtreeRouting_t, coreGroups) },
+	{ tag:"AggSwitchPerCoreGroups", format:'u', IXML_FIELD_INFO(SmHierarchicalFtreeRouting_t, aggSwitchPerCoreGroups) },
+	{ tag:"EdgeSwitchPerCoreGroups", format:'u', IXML_FIELD_INFO(SmHierarchicalFtreeRouting_t, edgeSwitchPerCoreGroups) },
+	{ tag:"EdgeGroups", format:'u', IXML_FIELD_INFO(SmHierarchicalFtreeRouting_t, edgeGroups) },
+	{ tag:"AggSwitchPerEdgeGroups", format:'u', IXML_FIELD_INFO(SmHierarchicalFtreeRouting_t, aggSwitchPerEdgeGroups) },
+	{ tag:"EdgeSwitchPerEdgeGroups", format:'u', IXML_FIELD_INFO(SmHierarchicalFtreeRouting_t, edgeSwitchPerEdgeGroups) },
+	{ tag:"NodesPerEdgeSwitch", format:'u', IXML_FIELD_INFO(SmHierarchicalFtreeRouting_t, nodesPerEdgeSwitch) },
+	{ NULL }
+};
+
+static void* SmDfRoutingXmlParserStart(IXmlParserState_t *state, void *parent, const char **attr)
+{
+	SmDfRouting_t *p = &((SMXmlConfig_t *)parent)->dfRouting;
+	return p;
+}
+
+static void SmDfRoutingXmlParserEnd(IXmlParserState_t *state, const IXML_FIELD *field, void *object, void *parent, XML_Char *content, unsigned len, boolean valid)
+{
+	if (!valid) {
+		fprintf(stderr, "Error processing XML Sm DfRouting tag\n");
+	}
+}
+
+static IXML_FIELD SmDfRoutingFields[] = {
+	{ tag:"Debug", format:'u', IXML_FIELD_INFO(SmDfRouting_t, debug) },
+	{ tag:"Groups", format:'u', IXML_FIELD_INFO(SmDfRouting_t, groups) },
+	{ tag:"SwitchesPerGroup", format:'u', IXML_FIELD_INFO(SmDfRouting_t, switchesPerGroup) },
+	{ tag:"NodesPerSwitch", format:'u', IXML_FIELD_INFO(SmDfRouting_t, nodesPerSwitch) },
+	{ tag:"GlobalLinks", format:'u', IXML_FIELD_INFO(SmDfRouting_t, globalLinks) },
+	{ tag:"LinkAggregation", format:'u', IXML_FIELD_INFO(SmDfRouting_t, linkAggregation) },
+	{ NULL }
+};
+static void* SmMfRoutingXmlParserStart(IXmlParserState_t *state, void *parent, const char **attr)
+{
+	SmMfRouting_t *p = &((SMXmlConfig_t *)parent)->mfRouting;
+	return p;
+}
+
+static void SmMfRoutingXmlParserEnd(IXmlParserState_t *state, const IXML_FIELD *field, void *object, void *parent, XML_Char *content, unsigned len, boolean valid)
+{
+	if (!valid) {
+		fprintf(stderr, "Error processing XML Sm MfRouting tag\n");
+	}
+}
+
+static IXML_FIELD SmMfRoutingFields[] = {
+	{ tag:"Debug", format:'u', IXML_FIELD_INFO(SmMfRouting_t, debug) },
+	{ tag:"Groups", format:'u', IXML_FIELD_INFO(SmMfRouting_t, groups) },
+	{ tag:"SwitchesPerGroup", format:'u', IXML_FIELD_INFO(SmMfRouting_t, switchesPerGroup) },
+	{ tag:"NodesPerSwitch", format:'u', IXML_FIELD_INFO(SmMfRouting_t, nodesPerSwitch) },
+	{ tag:"LinkAggregation", format:'u', IXML_FIELD_INFO(SmMfRouting_t, linkAggregation) },
+	{ tag:"IOGroups", format:'u', IXML_FIELD_INFO(SmMfRouting_t, ioGroups) },
+	{ tag:"IOSwitchesPerGroup", format:'u', IXML_FIELD_INFO(SmMfRouting_t, ioSwitchesPerGroup) },
+	{ tag:"IONodesPerSwitch", format:'u', IXML_FIELD_INFO(SmMfRouting_t, ioNodesPerSwitch) },
+	{ tag:"IOPartitions", format:'u', IXML_FIELD_INFO(SmMfRouting_t, ioPartitions) },
+	{ tag:"UseLocalMIN", format:'u', IXML_FIELD_INFO(SmMfRouting_t, useLocalMin) },
+	{ tag:"RouteTableFactor", format:'u', IXML_FIELD_INFO(SmMfRouting_t, routeTableFactor) },
+	{ NULL }
+};
 
 static void* DGRoutingOrderXmlParserStart(IXmlParserState_t *state, void *parent, const char **attr)
 {
@@ -6450,6 +7281,19 @@ static void SmUnicastLidXmlParserEnd(IXmlParserState_t *state,
 	return;
 }
 
+static void SmSrIovDeviceGroupEnd(IXmlParserState_t *state, const IXML_FIELD *field, void *object, void *parent, XML_Char *content, unsigned len, boolean valid)
+{
+	SMXmlConfig_t *smp = (SMXmlConfig_t *)parent;
+
+	if (!valid) {
+		fprintf(stderr, "Error processing XML SrIovDeviceGroup tag\n");
+	} else if (!content || !smp || strlen(content) >= MAX_VFABRIC_NAME) {
+		IXmlParserPrintError(state, "Bad SrIovDeviceGroup group name");
+	} else if (!getVfXmlMember(&smp->sriovDeviceGroup, content)) {
+		IXmlParserPrintError(state, "Device Group (%s) was not found", content);
+	}
+}
+
 // Validate the sweep interval against the range [0,3-86400]
 static void SmSweepIntervalParserEnd(IXmlParserState_t *state,
 	const IXML_FIELD *field, void *object, void *parent, XML_Char *content,
@@ -6496,6 +7340,7 @@ static IXML_FIELD SmFields[] = {
 	{ tag:"MaxAttempts", format:'u', IXML_FIELD_INFO(SMXmlConfig_t, max_retries) },
 	{ tag:"RespTimeout", format:'u', IXML_FIELD_INFO(SMXmlConfig_t, rcv_wait_msec) },
 	{ tag:"MinRespTimeout", format:'u', IXML_FIELD_INFO(SMXmlConfig_t, min_rcv_wait_msec) },
+	{ tag:"DisableEnableWaitTime", format:'u', IXML_FIELD_INFO(SMXmlConfig_t, disable_enable_wait_sec) },
 	{ tag:"MasterPingInterval", format:'u', IXML_FIELD_INFO(SMXmlConfig_t, master_ping_interval) },
 	{ tag:"MasterPingMaxFail", format:'u', IXML_FIELD_INFO(SMXmlConfig_t, master_ping_max_fail) },
 	{ tag:"DbSyncInterval", format:'u', IXML_FIELD_INFO(SMXmlConfig_t, db_sync_interval) },
@@ -6503,8 +7348,39 @@ static IXML_FIELD SmFields[] = {
 	{ tag:"SweepAbandonThreshold", format:'u', IXML_FIELD_INFO(SMXmlConfig_t, topo_abandon_threshold) },
 	{ tag:"SwitchLifetime_Int", format:'k', IXML_FIELD_INFO(SMXmlConfig_t, switch_lifetime_n2), end_func:IXmlParserEndHoqTimeout_Int },
 	{ tag:"SwitchLifetime", format:'k', IXML_FIELD_INFO(SMXmlConfig_t, switch_lifetime_n2), end_func:IXmlParserEndHoqTimeout_Str },
+	{ tag:"SwitchMulticastLifetime_Int", format:'k', IXML_FIELD_INFO(SMXmlConfig_t, switch_multicast_lifetime_n2), end_func:IXmlParserEndHoqTimeout_Int },
+	{ tag:"SwitchMulticastLifetime", format:'k', IXML_FIELD_INFO(SMXmlConfig_t, switch_multicast_lifetime_n2), end_func:IXmlParserEndHoqTimeout_Str },
 	{ tag:"HoqLife_Int", format:'k', IXML_FIELD_INFO(SMXmlConfig_t, hoqlife_n2), end_func:IXmlParserEndHoqTimeout_Int },
 	{ tag:"HoqLife", format:'k', IXML_FIELD_INFO(SMXmlConfig_t, hoqlife_n2), end_func:IXmlParserEndHoqTimeout_Str },
+
+	/* Hidden HOQ Lifetime tag parameters. */
+	{ tag:"HoqLifeVL0_Int", format:'k', IXML_FIELD_INFO(SMXmlConfig_t, hoqlife_vl_n2[0]), end_func:IXmlParserEndHoqTimeout_Int },
+	{ tag:"HoqLifeVL0", format:'k', IXML_FIELD_INFO(SMXmlConfig_t, hoqlife_vl_n2[0]), end_func:IXmlParserEndHoqTimeout_Str },
+
+	{ tag:"HoqLifeVL1_Int", format:'k', IXML_FIELD_INFO(SMXmlConfig_t, hoqlife_vl_n2[1]), end_func:IXmlParserEndHoqTimeout_Int },
+	{ tag:"HoqLifeVL1", format:'k', IXML_FIELD_INFO(SMXmlConfig_t, hoqlife_vl_n2[1]), end_func:IXmlParserEndHoqTimeout_Str },
+
+	{ tag:"HoqLifeVL2_Int", format:'k', IXML_FIELD_INFO(SMXmlConfig_t, hoqlife_vl_n2[2]), end_func:IXmlParserEndHoqTimeout_Int },
+	{ tag:"HoqLifeVL2", format:'k', IXML_FIELD_INFO(SMXmlConfig_t, hoqlife_vl_n2[2]), end_func:IXmlParserEndHoqTimeout_Str },
+
+	{ tag:"HoqLifeVL3_Int", format:'k', IXML_FIELD_INFO(SMXmlConfig_t, hoqlife_vl_n2[3]), end_func:IXmlParserEndHoqTimeout_Int },
+	{ tag:"HoqLifeVL3", format:'k', IXML_FIELD_INFO(SMXmlConfig_t, hoqlife_vl_n2[3]), end_func:IXmlParserEndHoqTimeout_Str },
+
+	{ tag:"HoqLifeVL4_Int", format:'k', IXML_FIELD_INFO(SMXmlConfig_t, hoqlife_vl_n2[4]), end_func:IXmlParserEndHoqTimeout_Int },
+	{ tag:"HoqLifeVL4", format:'k', IXML_FIELD_INFO(SMXmlConfig_t, hoqlife_vl_n2[4]), end_func:IXmlParserEndHoqTimeout_Str },
+
+	{ tag:"HoqLifeVL5_Int", format:'k', IXML_FIELD_INFO(SMXmlConfig_t, hoqlife_vl_n2[5]), end_func:IXmlParserEndHoqTimeout_Int },
+	{ tag:"HoqLifeVL5", format:'k', IXML_FIELD_INFO(SMXmlConfig_t, hoqlife_vl_n2[5]), end_func:IXmlParserEndHoqTimeout_Str },
+
+	{ tag:"HoqLifeVL6_Int", format:'k', IXML_FIELD_INFO(SMXmlConfig_t, hoqlife_vl_n2[6]), end_func:IXmlParserEndHoqTimeout_Int },
+	{ tag:"HoqLifeVL6", format:'k', IXML_FIELD_INFO(SMXmlConfig_t, hoqlife_vl_n2[6]), end_func:IXmlParserEndHoqTimeout_Str },
+
+	{ tag:"HoqLifeVL7_Int", format:'k', IXML_FIELD_INFO(SMXmlConfig_t, hoqlife_vl_n2[7]), end_func:IXmlParserEndHoqTimeout_Int },
+	{ tag:"HoqLifeVL7", format:'k', IXML_FIELD_INFO(SMXmlConfig_t, hoqlife_vl_n2[7]), end_func:IXmlParserEndHoqTimeout_Str },
+
+	{ tag:"HoqLifeVL15_Int", format:'k', IXML_FIELD_INFO(SMXmlConfig_t, hoqlife_vl_n2[15]), end_func:IXmlParserEndHoqTimeout_Int },
+	{ tag:"HoqLifeVL15", format:'k', IXML_FIELD_INFO(SMXmlConfig_t, hoqlife_vl_n2[15]), end_func:IXmlParserEndHoqTimeout_Str },
+
 	{ tag:"VL15FlowControlDisable", format:'u', IXML_FIELD_INFO(SMXmlConfig_t, vl15FlowControlDisable) },
 	{ tag:"VL15CreditRate", format:'u', IXML_FIELD_INFO(SMXmlConfig_t, vl15_credit_rate) },
 	{ tag:"SaRespTime_Int", format:'u', IXML_FIELD_INFO(SMXmlConfig_t, sa_resp_time_n2) },
@@ -6530,6 +7406,10 @@ static IXML_FIELD SmFields[] = {
 	{ tag:"MonitorStandby", format:'u', IXML_FIELD_INFO(SMXmlConfig_t, monitor_standby_enable) },
 	{ tag:"Lmc", format:'u', IXML_FIELD_INFO(SMXmlConfig_t, lmc) },
 	{ tag:"LmcE0", format:'u', IXML_FIELD_INFO(SMXmlConfig_t, lmc_e0) },
+	{ tag:"SrIov", format:'u', IXML_FIELD_INFO(SMXmlConfig_t, sriov_enabled) },
+	{ tag:"SrIovDeviceGroup", format:'k', end_func:SmSrIovDeviceGroupEnd },
+	{ tag:"SrIovLidBlockSize", format:'u', IXML_FIELD_INFO(SMXmlConfig_t, sriov_lid_block_size) },
+	{ tag:"SrIovReassignLids", format:'u', IXML_FIELD_INFO(SMXmlConfig_t, sriov_reassign_lids) },
 	{ tag:"SubnetSize", format:'u', IXML_FIELD_INFO(SMXmlConfig_t, subnet_size) },
 	{ tag:"Debug", format:'u', IXML_FIELD_INFO(SMXmlConfig_t, debug) },
 	{ tag:"RmppDebug", format:'u', IXML_FIELD_INFO(SMXmlConfig_t, debug_rmpp) },
@@ -6580,6 +7460,7 @@ static IXML_FIELD SmFields[] = {
 	{ tag:"NonRespMaxCount", format:'u', IXML_FIELD_INFO(SMXmlConfig_t, non_resp_max_count) },
 	{ tag:"DynamicPortAlloc", format:'u', IXML_FIELD_INFO(SMXmlConfig_t, dynamic_port_alloc) },
 	{ tag:"LoopbackMode", format:'u', IXML_FIELD_INFO(SMXmlConfig_t, loopback_mode) },
+	{ tag:"MaximumLID", format:'h', IXML_FIELD_INFO(SMXmlConfig_t, max_supported_lid) },
 	{ tag:"ForceRebalance", format:'u', IXML_FIELD_INFO(SMXmlConfig_t, force_rebalance) },
 	{ tag:"UseCachedNodeData", format:'u', IXML_FIELD_INFO(SMXmlConfig_t, use_cached_node_data) },
 	{ tag:"DynamicPacketLifetime", format:'k', subfields:SmDPLifetimeFields, start_func:SmDPLifetimeXmlParserStart, end_func:SmDPLifetimeXmlParserEnd },
@@ -6591,13 +7472,19 @@ static IXML_FIELD SmFields[] = {
 	{ tag:"LongTermPortQuarantine", format:'k', subfields:SmPortQuarantineFields, start_func:SmPortQuarantineParserStart },
 	{ tag:"Preemption", format:'k', subfields:SmPreemptionFields, start_func:SmPreemptionXmlParserStart },
 	{ tag:"CongestionControl", format:'k', subfields:SmCongestionFields, start_func:SmCongestionXmlParserStart },
+	{ tag:"CongestionExchange", format:'k', subfields:SmCongExchangeFields, start_func:SmCongExchangeXmlParserStart, end_func: SmCongExchangeXmlParserEnd },
+	{ tag:"TelemetryExchange", format:'k', subfields:SmTelemExchangeFields, start_func:SmTelemExchangeXmlParserStart, end_func:SmTelemExchangeXmlParserEnd },
 	{ tag:"AdaptiveRouting", format:'k', subfields:SmAdaptiveRoutingFields, start_func:SmAdaptiveRoutingXmlParserStart, end_func:SmAdaptiveRoutingXmlParserEnd },
 	{ tag:"FatTreeTopology", format:'k', subfields:SmFtreeRoutingFields, start_func:SmFtreeRoutingXmlParserStart, end_func:SmFtreeRoutingXmlParserEnd },
+	{ tag:"HierarchicalFatTreeTopology", format:'k', subfields:SmHierarchicalFtreeRoutingFields, start_func:SmHierarchicalFtreeRoutingXmlParserStart, end_func:SmHierarchicalFtreeRoutingXmlParserEnd },
+	{ tag:"DragonflyTopology", format:'k', subfields:SmDfRoutingFields, start_func:SmDfRoutingXmlParserStart, end_func:SmDfRoutingXmlParserEnd },
+	{ tag:"MegaflyTopology", format:'k', subfields:SmMfRoutingFields, start_func:SmMfRoutingXmlParserStart, end_func:SmMfRoutingXmlParserEnd },
 	{ tag:"DGShortestPathTopology", format:'k', subfields:SmDGRoutingFields, start_func:SmDGRoutingXmlParserStart, end_func:SmDGRoutingXmlParserEnd },
 	{ tag:"HypercubeTopology", format:'k', subfields:SmHypercubeRoutingFields, start_func:SmHypercubeRoutingXmlParserStart, end_func:SmHypercubeRoutingXmlParserEnd },
 	{ tag:"MeshTorusTopology", format:'k', subfields:SmDorRoutingFields, start_func:SmDorRoutingXmlParserStart, end_func:SmDorRoutingXmlParserEnd },
 	{ tag:"DebugVf", format:'u', IXML_FIELD_INFO(SMXmlConfig_t, sm_debug_vf) },
 	{ tag:"DebugRouting", format:'u', IXML_FIELD_INFO(SMXmlConfig_t, sm_debug_routing) },
+	{ tag:"DebugHFT", format:'u', IXML_FIELD_INFO(SMXmlConfig_t, sm_debug_hft) },
 	{ tag:"DebugLidAssign", format:'u', IXML_FIELD_INFO(SMXmlConfig_t, sm_debug_lid_assign) },
 	{ tag:"NoReplyIfBusy", format:'u', IXML_FIELD_INFO(SMXmlConfig_t, NoReplyIfBusy) },
 	{ tag:"LftMultiblock", format:'u', IXML_FIELD_INFO(SMXmlConfig_t, lft_multi_block) },
@@ -7063,7 +7950,7 @@ static void* PmResolutionXmlParserStart(IXmlParserState_t *state, void *parent, 
 	return &((PMXmlConfig_t *)parent)->resolution;
 }
 
-// fields withing "Pm/ShortTermHistory" tag
+// fields within "Pm/ShortTermHistory" tag
 static IXML_FIELD PmShortTermHistoryFields[] = {
 	{ tag:"Enable", format:'u', IXML_FIELD_INFO(PmShortTermHistoryXmlConfig_t, enable) },
 	{ tag:"StorageLocation", format:'s', IXML_FIELD_INFO(PmShortTermHistoryXmlConfig_t, StorageLocation) },
@@ -8305,9 +9192,10 @@ static IXML_FIELD VfFields[] = {
 	{ tag:"MaxMTU", format:'k', IXML_FIELD_INFO(VFConfig_t, max_mtu_int), end_func:MtuU8XmlParserEnd },
 	{ tag:"MaxRate", format:'k', IXML_FIELD_INFO(VFConfig_t, max_rate_int), end_func:RateU8XmlParserEnd },
 	{ tag:"QOSGroup", format:'s', IXML_FIELD_INFO(VFConfig_t, qos_group) },
-// Deprecated VF Fields. These are superceded by QOSGroups
+// Deprecated VF Fields. These are superseded by QOSGroups
 	{ tag:"BaseSL", format:'u', IXML_FIELD_INFO(VFConfig_t, base_sl) },
 	{ tag:"MulticastSL", format:'u', IXML_FIELD_INFO(VFConfig_t, mcast_sl) },
+	{ tag:"MulticastHighPriority", format:'u', IXML_FIELD_INFO(VFConfig_t, mcast_high_priority) },
 	{ tag:"FlowControlDisable", format:'u', IXML_FIELD_INFO(VFConfig_t, flowControlDisable) },
 	{ tag:"QOS", format:'u', IXML_FIELD_INFO(VFConfig_t, qos_enable) },
 	{ tag:"Bandwidth", format:'k', IXML_FIELD_INFO(VFConfig_t, percent_bandwidth), end_func:PercentU8XmlParserEnd },
@@ -8396,6 +9284,11 @@ static boolean validateQosSettings(IXmlParserState_t *state, QosXmlConfig_t *qos
 			IXmlParserPrintWarning(state, "QOS disabled, ignoring MulticastSL setting (%u)", qosp->mcast_sl);
 			qosp->mcast_sl = UNDEFINED_XML8;
 		}
+		if (qosp->mcast_high_priority != UNDEFINED_XML8) {
+			if (qosp->mcast_high_priority)
+				IXmlParserPrintWarning(state, "QOS disabled, ignoring MulticastHighPriority setting (%u)", qosp->mcast_high_priority);
+			qosp->mcast_high_priority = UNDEFINED_XML8;
+		}
 		if (qosp->flowControlDisable != UNDEFINED_XML8) {
 			IXmlParserPrintWarning(state, "QOS disabled, ignoring FlowControlDisable setting (%u)", qosp->flowControlDisable);
 			qosp->flowControlDisable = UNDEFINED_XML8;
@@ -8460,6 +9353,17 @@ static boolean validateQosSettings(IXmlParserState_t *state, QosXmlConfig_t *qos
 	if (qosp->resp_sl_specified && qosp->mcast_sl_specified && (qosp->resp_sl == qosp->mcast_sl)) {
 		IXmlParserPrintError(state, "MulticastSL (%d) also specified as RespSL",qosp->resp_sl);
 		goto fail;
+	}
+	// validate MulticastHighPriority
+	if (qosp->mcast_high_priority != UNDEFINED_XML8) {
+		if (qosp->mcast_high_priority > 1) {
+			IXmlParserPrintError(state, "MulticastHighPriority(%u) must be 0(no) or 1(yes)", qosp->mcast_high_priority);
+			goto fail;
+		}
+		if (qosp->mcast_high_priority && !qosp->mcast_sl_specified) {
+			IXmlParserPrintWarning(state, "MulticastHighPriority set but no MulticastSL specified; setting ignored");
+			qosp->mcast_high_priority = UNDEFINED_XML8;
+		}
 	}
 	// validate FlowControlDisable
 	if (qosp->flowControlDisable != UNDEFINED_XML8) {
@@ -8664,6 +9568,7 @@ static inline boolean mergeQosGroups(IXmlParserState_t *state, QosConfig_t *qosp
 		mergedQos->mcast_sl = qosp->mcast_sl;
 		mergedQos->mcast_sl_specified = qosp->mcast_sl_specified;
 		mergedQos->contains_mcast |= qosp->mcast_sl_specified;
+		mergedQos->mcast_high_priority = qosp->mcast_high_priority;
 	}
 
 	// Make sure the merged qos is still valid
@@ -8735,6 +9640,7 @@ static uint32_t assignQosGroupFromVfp(IXmlParserState_t *state, QosXmlConfig_t *
 	qosp->base_sl = vfp->base_sl;
 	qosp->resp_sl = vfp->resp_sl;
 	qosp->mcast_sl = vfp->mcast_sl;
+	qosp->mcast_high_priority = vfp->mcast_high_priority;
 	qosp->flowControlDisable= vfp->flowControlDisable;
 	qosp->priority = vfp->priority;
 	qosp->pkt_lifetime_mult = vfp->pkt_lifetime_mult;
@@ -8983,6 +9889,7 @@ static IXML_FIELD QOSGroupFields[] = {
 	{ tag:"Enable", format:'u', IXML_FIELD_INFO(QosConfig_t, enable) },
 	{ tag:"BaseSL", format:'u', IXML_FIELD_INFO(QosConfig_t, base_sl) },
 	{ tag:"MulticastSL", format:'u', IXML_FIELD_INFO(QosConfig_t, mcast_sl) },
+	{ tag:"MulticastHighPriority", format:'u', IXML_FIELD_INFO(QosConfig_t, mcast_high_priority) },
 	{ tag:"FlowControlDisable", format:'u', IXML_FIELD_INFO(QosConfig_t, flowControlDisable) },
 	{ tag:"Bandwidth", format:'k', IXML_FIELD_INFO(QosConfig_t, percent_bandwidth), end_func:PercentU8XmlParserEnd },
 	{ tag:"HighPriority", format:'u', IXML_FIELD_INFO(QosConfig_t, priority) },
@@ -10584,7 +11491,7 @@ verifyFmConfig(char* filename, uint32_t flags)
 		return 2;
 	}
 
-	// verify existance of filename if backup
+	// verify existence of filename if backup
 	cFile = fopen(filename, "r");
 	if (cFile == NULL) {
 		fprintf(stdout, "XML configuration file %s not found in verifyFmConfig()\n", filename);
@@ -10592,7 +11499,7 @@ verifyFmConfig(char* filename, uint32_t flags)
 	}
 	fclose(cFile);
 
-	// if we are in the Discovery state then do not allow verification and rejest
+	// if we are in the Discovery state then do not allow verification and reject
 	if (get_memory && sm_state == SM_STATE_DISCOVERING) {
 		if (xml_parse_debug)
 			fprintf(stdout, "Cannot verify configuration file %s when Subnet Manager is changing state\n", filename);
@@ -10642,7 +11549,7 @@ This function will:
 	1 - copy (src) [/firmware/opafm.xml] file to compressed file
 			[/firmware/temp.xml.z]
 	2 - check max compressed file size limit
-		2a - If file size too big, reove both files
+		2a - If file size too big, remove both files
 	3 - verify XML config file. If invalid remove both files
 	4 - if ok, copy file to flash [/<flashdir>/opafm.xml.z].
 	5 - remove src file

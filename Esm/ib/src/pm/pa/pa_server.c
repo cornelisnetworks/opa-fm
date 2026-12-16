@@ -1,6 +1,7 @@
 /* BEGIN_ICS_COPYRIGHT3 ****************************************
 
 Copyright (c) 2015-2020, Intel Corporation
+Copyright (c) 2021-2026, Cornelis Networks
 
 Redistribution and use in source and binary forms, with or without
 modification, are permitted provided that the following conditions are met:
@@ -10,7 +11,7 @@ modification, are permitted provided that the following conditions are met:
     * Redistributions in binary form must reproduce the above copyright
       notice, this list of conditions and the following disclaimer in the
       documentation and/or other materials provided with the distribution.
-    * Neither the name of Intel Corporation nor the names of its contributors
+    * Neither the name of Cornelis Networks nor the names of its contributors
       may be used to endorse or promote products derived from this software
       without specific prior written permission.
 
@@ -69,6 +70,7 @@ pa_getClassPortInfoResp(Mai_t *maip, pa_cntxt_t* pa_cntxt)
 		response.ClassVersion = STL_PA_CLASS_VERSION;
 		response.CapMask =
 			STL_PA_CPI_CAPMASK_ABSTIMEQUERY |
+			STL_PA_CPI_CAPMASK_GEN2_CNTRS |
 			STL_PA_CPI_CAPMASK_EXT_FOCUSTYPES |
 			STL_PA_CPI_CAPMASK_TOPO_INFO |
 			STL_PA_CPI_CAPMASK_VF_FOCUSTYPES |
@@ -331,7 +333,7 @@ pa_getPortCountersResp(Mai_t *maip, pa_cntxt_t* pa_cntxt)
 	if (status == FUNAVAILABLE) {
 		maip->base.status = STL_MAD_STATUS_STL_PA_UNAVAILABLE;			// PM Engine Not Running
 	} else if (status == (FUNAVAILABLE | STL_MAD_STATUS_STL_PA_UNAVAILABLE)) {
-		maip->base.status = STL_MAD_STATUS_STL_PA_UNAVAILABLE;			// PM nas not completed a sweep
+		maip->base.status = STL_MAD_STATUS_STL_PA_UNAVAILABLE;			// PM has not completed a sweep
 	} else if (status == FINVALID_PARAMETER) {
 		maip->base.status = MAD_STATUS_BAD_FIELD;						// PM image parameter incorrect
 	} else if (status == (FINVALID_PARAMETER | STL_MAD_STATUS_STL_PA_INVALID_PARAMETER)) {
@@ -412,7 +414,7 @@ pa_clrPortCountersResp(Mai_t *maip, pa_cntxt_t* pa_cntxt)
 	if (status == FUNAVAILABLE) {
 		maip->base.status = STL_MAD_STATUS_STL_PA_UNAVAILABLE;			// PM Engine Not Running
 	} else if (status == (FUNAVAILABLE | STL_MAD_STATUS_STL_PA_UNAVAILABLE)) {
-		maip->base.status = STL_MAD_STATUS_STL_PA_UNAVAILABLE;			// PM nas not completed a sweep
+		maip->base.status = STL_MAD_STATUS_STL_PA_UNAVAILABLE;			// PM has not completed a sweep
 	} else if (status == FINVALID_PARAMETER) {
 		maip->base.status = MAD_STATUS_BAD_FIELD;						// PM image parameter incorrect
 	} else if (status == (FINVALID_PARAMETER | STL_MAD_STATUS_STL_PA_INVALID_PARAMETER)) {
@@ -479,7 +481,7 @@ pa_clrAllPortCountersResp(Mai_t *maip, pa_cntxt_t* pa_cntxt)
 	if (status == FUNAVAILABLE) {
 		maip->base.status = STL_MAD_STATUS_STL_PA_UNAVAILABLE;			// PM Engine Not Running
 	} else if (status == (FUNAVAILABLE | STL_MAD_STATUS_STL_PA_UNAVAILABLE)) {
-		maip->base.status = STL_MAD_STATUS_STL_PA_UNAVAILABLE;			// PM nas not completed a sweep
+		maip->base.status = STL_MAD_STATUS_STL_PA_UNAVAILABLE;			// PM has not completed a sweep
 	} else if (status == FINVALID_PARAMETER) {
 		maip->base.status = MAD_STATUS_BAD_FIELD;						// PM image parameter incorrect
 	} else if (status == (FINVALID_PARAMETER | STL_MAD_STATUS_STL_PA_INVALID_PARAMETER)) {
@@ -1052,7 +1054,7 @@ pa_getImageInfoResp(Mai_t *maip, pa_cntxt_t* pa_cntxt)
 		if (retImageId.imageNumber == BAD_IMAGE_ID)
 			maip->base.status = STL_MAD_STATUS_STL_PA_NO_IMAGE;			// Failed to access/find image
 		else
-			maip->base.status = STL_MAD_STATUS_STL_PA_UNAVAILABLE;		// Failed to acces PM
+			maip->base.status = STL_MAD_STATUS_STL_PA_UNAVAILABLE;		// Failed to access PM
 	} else if (maip->base.status != MAD_STATUS_OK) {
 		records = 0;
 	} else if (records == 0) {
@@ -2647,7 +2649,7 @@ pa_getVFPortCountersResp(Mai_t *maip, pa_cntxt_t* pa_cntxt)
 	if (status == FUNAVAILABLE) {
 		maip->base.status = STL_MAD_STATUS_STL_PA_UNAVAILABLE;			// PM engine not running
 	} else if (status == (FUNAVAILABLE | STL_MAD_STATUS_STL_PA_UNAVAILABLE)) {
-		maip->base.status = STL_MAD_STATUS_STL_PA_UNAVAILABLE;			// PM nas not completed a sweep
+		maip->base.status = STL_MAD_STATUS_STL_PA_UNAVAILABLE;			// PM has not completed a sweep
 	} else if (status == FINVALID_PARAMETER) {
 		maip->base.status = MAD_STATUS_BAD_FIELD;						// NULL pointer passed to function
 	} else if (status == (FINVALID_PARAMETER | STL_MAD_STATUS_STL_PA_INVALID_PARAMETER)) {
@@ -2921,3 +2923,171 @@ done:
 	return(status);
 }
 
+Status_t
+pa_getPortCountersG2Resp(Mai_t *maip, pa_cntxt_t *pa_cntxt)
+{
+	uint8_t		*data = pa_data;
+	uint32_t	records = 0;
+	uint32_t	attribOffset;
+	STL_LID 	nodeLid;
+	PORT		portNumber;
+	uint32_t	delta, userCntrs;
+	uint32_t	flags;
+	STL_PA_IMAGE_ID_DATA retImageId = { 0 };
+	FSTATUS		status;
+	PmCompositePortCounters_t pmPortCounters = { 0 };
+	STL2_PORT_COUNTERS_G2 response = { 0 };
+	STL2_PORT_COUNTERS_G2 *p = (STL2_PORT_COUNTERS_G2 *)&maip->data[STL_PA_DATA_OFFSET];
+
+	IB_ENTER(__func__, maip, 0, 0, 0);
+
+	INCREMENT_PM_COUNTER(pmCounterPaRxGetPortCtrsG2);
+	BSWAP_STL2_PA_PORT_COUNTERS_G2(p);
+	nodeLid 	= p->nodeLid;
+	portNumber 	= p->portNumber;
+	delta 		= p->flags & STL_PA_PC_FLAG_DELTA;
+	userCntrs 	= p->flags & STL_PA_PC_FLAG_USER_COUNTERS;
+
+	IB_LOG_DEBUG1_FMT(__func__, "ImageID: Number 0x%"PRIx64" Offset %d", p->imageId.imageNumber, p->imageId.imageOffset);
+	IB_LOG_DEBUG1_FMT(__func__, "LID: %u  Port Number: %u  Flags: 0x%x", nodeLid, portNumber, p->flags);
+
+	status = paGetPortStats(&g_pmSweepData, nodeLid, portNumber, &pmPortCounters, delta, userCntrs, p->imageId, &flags, &retImageId);
+	if (status == FSUCCESS) {
+		records = 1;
+		response.nodeLid                     = nodeLid;
+		response.portNumber                  = portNumber;
+		response.flags                       = flags;
+
+		response.nodeClocks                  = pmPortCounters.NodeClocks;
+
+		response.portXmitData                = pmPortCounters.PortXmitData;
+		response.portRcvData                 = pmPortCounters.PortRcvData;
+		response.portXmitPkts                = pmPortCounters.PortXmitPkts;
+		response.portRcvPkts                 = pmPortCounters.PortRcvPkts;
+		response.portMulticastXmitPkts       = pmPortCounters.PortMulticastXmitPkts;
+		response.portMulticastRcvPkts        = pmPortCounters.PortMulticastRcvPkts;
+		response.portXmitReliableLTPs        = pmPortCounters.PortXmitReliableLTPs;
+		response.portRcvReliableLTPs         = pmPortCounters.PortRcvReliableLTPs;
+
+		response.localLinkIntegrityErrors    = pmPortCounters.LocalLinkIntegrityErrors;
+		response.fmConfigErrors              = pmPortCounters.FMConfigErrors;
+		response.portRcvErrors               = pmPortCounters.PortRcvErrors;
+		response.excessiveBufferOverruns     = pmPortCounters.ExcessiveBufferOverruns;
+		response.portRcvConstraintErrors     = pmPortCounters.PortRcvConstraintErrors;
+		response.portRcvSwitchRelayErrors    = pmPortCounters.PortRcvSwitchRelayErrors;
+		response.portXmitDiscards            = pmPortCounters.PortXmitDiscards;
+		response.portXmitConstraintErrors    = pmPortCounters.PortXmitConstraintErrors;
+		response.portRcvRemotePhysicalErrors = pmPortCounters.PortRcvRemotePhysicalErrors;
+		response.swPortCongestion            = pmPortCounters.SwPortCongestion;
+		response.portXmitWait                = pmPortCounters.PortXmitWait;
+		response.portRcvFECN                 = pmPortCounters.PortRcvFECN;
+		response.portRcvBECN                 = pmPortCounters.PortRcvBECN;
+		response.portXmitTimeCong            = pmPortCounters.PortXmitTimeCong;
+		response.portXmitWastedBW            = pmPortCounters.PortXmitWastedBW;
+		response.portXmitWaitData            = pmPortCounters.PortXmitWaitData;
+		response.portRcvBubble               = pmPortCounters.PortRcvBubble;
+		response.portMarkFECN                = pmPortCounters.PortMarkFECN;
+		response.linkErrorRecovery           = pmPortCounters.LinkErrorRecovery;
+		response.linkDowned                  = pmPortCounters.LinkDowned;
+		response.uncorrectableErrors         = pmPortCounters.UncorrectableErrors;
+		response.lq.s.numLanesDown           = pmPortCounters.lq.s.NumLanesDown;
+		response.lq.s.linkQualityIndicator   = pmPortCounters.lq.s.LinkQualityIndicator;
+		response.imageId = retImageId;
+		response.imageId.imageOffset = 0;
+
+		/* debug logging */
+		IB_LOG_DEBUG2_FMT(__func__, "%s Controlled Port Counters (%s) for node lid 0x%x, port number %u%s%s:", (userCntrs ? "User" : "PM"),
+			delta ? "delta" : "total", nodeLid, portNumber,
+			(flags & STL_PA_PC_FLAG_UNEXPECTED_CLEAR ? " (Unexpected Clear)" : ""),
+			(flags & STL_PA_PC_FLAG_CLEAR_FAIL ? " (Clear Unsuccessful)" : ""));
+		IB_LOG_DEBUG2_FMT(__func__, "Xmit: Data:%-10" PRIu64 " MB (%10" PRIu64 " Flits) Pkts: %-10"PRIu64" ",
+			response.portXmitData / FLITS_PER_MB, response.portXmitData, response.portXmitPkts);
+		IB_LOG_DEBUG2_FMT(__func__, "      MultiCast:%-10" PRIu64 " Pkts  Reliable: %-10"PRIu64" LTPs",
+			response.portMulticastXmitPkts, response.portXmitReliableLTPs);
+		IB_LOG_DEBUG2_FMT(__func__, "Recv: Data:%-10" PRIu64 " MB (%10" PRIu64 " Flits) Pkts: %-10"PRIu64" ",
+			response.portRcvData / FLITS_PER_MB, response.portRcvData, response.portRcvPkts);
+		IB_LOG_DEBUG2_FMT(__func__, "      MultiCast:%-10" PRIu64 " Pkts  Reliable: %-10"PRIu64" LTPs",
+			response.portMulticastRcvPkts, response.portRcvReliableLTPs);
+		IB_LOG_DEBUG2_FMT(__func__, "Errors: Local Link Integ:   %10"PRIu64" ", response.localLinkIntegrityErrors);
+		IB_LOG_DEBUG2_FMT(__func__, "Errors: FM Cfg:             %10"PRIu64" ", response.fmConfigErrors);
+		IB_LOG_DEBUG2_FMT(__func__, "Errors: Rcv Errors:         %10"PRIu64" ", response.portRcvErrors);
+		IB_LOG_DEBUG2_FMT(__func__, "Errors: Exc Buffer Overrun: %10"PRIu64" ", response.excessiveBufferOverruns);
+		IB_LOG_DEBUG2_FMT(__func__, "Errors: Rcv Constr:         %10"PRIu64" ", response.portRcvConstraintErrors);
+		IB_LOG_DEBUG2_FMT(__func__, "Errors: Rcv Sw Rel:         %10"PRIu64" ", response.portRcvSwitchRelayErrors);
+		IB_LOG_DEBUG2_FMT(__func__, "Errors: Xmt Disc:           %10"PRIu64" ", response.portXmitDiscards);
+		IB_LOG_DEBUG2_FMT(__func__, "Errors: Xmt Constr:         %10"PRIu64" ", response.portXmitConstraintErrors);
+		IB_LOG_DEBUG2_FMT(__func__, "Errors: Rcv Rmt Phys:       %10"PRIu64" ", response.portRcvRemotePhysicalErrors);
+		IB_LOG_DEBUG2_FMT(__func__, "Errors: Cong Discards:      %10"PRIu64" ", response.swPortCongestion);
+		IB_LOG_DEBUG2_FMT(__func__, "Errors: Xmit Wait:          %10"PRIu64" ", response.portXmitWait);
+		IB_LOG_DEBUG2_FMT(__func__, "Errors: Rcv FECN:           %10"PRIu64" ", response.portRcvFECN);
+		IB_LOG_DEBUG2_FMT(__func__, "Errors: Rcv BECN:           %10"PRIu64" ", response.portRcvBECN);
+		IB_LOG_DEBUG2_FMT(__func__, "Errors: Xmit Time Cong:     %10"PRIu64" ", response.portXmitTimeCong);
+		IB_LOG_DEBUG2_FMT(__func__, "Errors: Xmit Wasted BW:     %10"PRIu64" ", response.portXmitWastedBW);
+		IB_LOG_DEBUG2_FMT(__func__, "Errors: Xmit Wait Data:     %10"PRIu64" ", response.portXmitWaitData);
+		IB_LOG_DEBUG2_FMT(__func__, "Errors: Rcv Bubble:         %10"PRIu64" ", response.portRcvBubble);
+		IB_LOG_DEBUG2_FMT(__func__, "Errors: Mark FECN:          %10"PRIu64" ", response.portMarkFECN);
+		IB_LOG_DEBUG2_FMT(__func__, "Errors: Link Recovery:      %10u", response.linkErrorRecovery);
+		IB_LOG_DEBUG2_FMT(__func__, "Errors: Link Downed:        %10u", response.linkDowned);
+		IB_LOG_DEBUG2_FMT(__func__, "Errors: Link Recovery:      %10u", response.uncorrectableErrors);
+		IB_LOG_DEBUG2_FMT(__func__, "Errors: Num Lanes Down:     %10u", response.lq.s.numLanesDown);
+		IB_LOG_DEBUG2_FMT(__func__, "Errors: Link Qual Ind:      %10u", response.lq.s.linkQualityIndicator);
+
+
+		time_t absTime = (time_t)response.imageId.imageTime.absoluteTime;
+		char buf[80];
+
+		if (absTime) {
+			snprintf(buf, sizeof(buf), " Time %s", ctime((const time_t *)&absTime));
+			if ((strlen(buf) > 0) && (buf[strlen(buf) - 1] == '\n'))
+				buf[strlen(buf) - 1] = '\0';
+		}
+
+		IB_LOG_DEBUG2_FMT(__func__, "ImageID: Number 0x%"PRIx64" Offset %d%s",
+			response.imageId.imageNumber, response.imageId.imageOffset, buf);
+		/* end debug logging */
+
+		BSWAP_STL2_PA_PORT_COUNTERS_G2(&response);
+		memcpy(data, &response, sizeof(response));
+	}
+
+	// determine reply status
+	if (status == FUNAVAILABLE) {
+		maip->base.status = STL_MAD_STATUS_STL_PA_UNAVAILABLE;          // PM Engine Not Running
+	} else if (status == (FUNAVAILABLE | STL_MAD_STATUS_STL_PA_UNAVAILABLE)) {
+		maip->base.status = STL_MAD_STATUS_STL_PA_UNAVAILABLE;          // PM has not completed a sweep
+	} else if (status == FINVALID_PARAMETER) {
+		maip->base.status = MAD_STATUS_BAD_FIELD;                       // PM image parameter incorrect
+	} else if (status == (FINVALID_PARAMETER | STL_MAD_STATUS_STL_PA_INVALID_PARAMETER)) {
+		maip->base.status = STL_MAD_STATUS_STL_PA_INVALID_PARAMETER;    // PA query parameter incorrect
+	} else if (status == FNOT_FOUND) {
+		if (retImageId.imageNumber == BAD_IMAGE_ID)
+			maip->base.status = STL_MAD_STATUS_STL_PA_NO_IMAGE;         // PM image could not be found
+		else
+			maip->base.status = STL_MAD_STATUS_STL_PA_NO_PORT;          // PM Port Could not be found (unlikely)
+	} else if (status == (FNOT_FOUND | STL_MAD_STATUS_STL_PA_NO_PORT)) {
+		maip->base.status = STL_MAD_STATUS_STL_PA_NO_PORT;              // Pm Port could not be found
+	} else if (status == (FNOT_FOUND | STL_MAD_STATUS_STL_PA_NO_DATA)) {
+		maip->base.status = STL_MAD_STATUS_STL_PA_NO_DATA;				// Pm Port is skipped
+	} else if (status == (FNOT_FOUND | STL_MAD_STATUS_STL_PA_BAD_DATA)) {
+		maip->base.status = STL_MAD_STATUS_STL_PA_BAD_DATA;				// Query fails or clear fails
+	} else if (maip->base.status != MAD_STATUS_OK) {
+		records = 0;
+	} else if (records == 0) {
+		maip->base.status = MAD_STATUS_SA_NO_RECORDS;
+	} else if ((maip->base.method == STL_PA_CMD_GET) && (records != 1)) {
+		IB_LOG_WARN("too many records for STL_PA_CMD_GET:", records);
+		records = 0;
+		maip->base.status = MAD_STATUS_SA_TOO_MANY_RECS;
+	}
+
+	attribOffset = sizeof(STL2_PORT_COUNTERS_G2) + Calculate_Padding(sizeof(STL2_PORT_COUNTERS_G2));
+	/* setup attribute offset for possible RMPP transfer */
+	pa_cntxt->attribLen = attribOffset / 8;
+
+	pa_cntxt_data(pa_cntxt, data, records * attribOffset);
+	// send response
+	(void)pa_send_reply(maip, pa_cntxt);
+
+	IB_EXIT(__func__, VSTATUS_OK);
+	return(VSTATUS_OK);
+}

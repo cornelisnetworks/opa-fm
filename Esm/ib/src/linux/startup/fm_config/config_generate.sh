@@ -2,6 +2,7 @@
 # BEGIN_ICS_COPYRIGHT8 ****************************************
 #
 # Copyright (c) 2015-2020, Intel Corporation
+# Copyright (c) 2021-2026, Cornelis Networks
 #
 # Redistribution and use in source and binary forms, with or without
 # modification, are permitted provided that the following conditions are met:
@@ -11,7 +12,7 @@
 #     * Redistributions in binary form must reproduce the above copyright
 #       notice, this list of conditions and the following disclaimer in the
 #       documentation and/or other materials provided with the distribution.
-#     * Neither the name of Intel Corporation nor the names of its contributors
+#     * Neither the name of Cornelis Networks nor the names of its contributors
 #       may be used to endorse or promote products derived from this software
 #       without specific prior written permission.
 #
@@ -130,7 +131,7 @@ get_number()
 		fi
 		if [ "$input" -lt $min -o "$input" -gt $max ] 2>/dev/null
 		then
-			echo "Input must be number $min to $max.  Invalid Input: $input"
+			echo "Input must be a number from $min to $max. Invalid input: $input"
 		else
 			ans=$input
 			break
@@ -185,7 +186,7 @@ get_mtu()
 	prompt="$1"
 	default="$2"
 
-	# set default in case cntrl-D entered
+	# set default in case Ctrl-D is entered
 	case "$default" in
 	2048) ans=4;;	# convert to IBTA enum
 	4096) ans=5;;	# convert to IBTA enum
@@ -213,7 +214,7 @@ get_rate()
 	prompt="$1"
 	default="$2"
 
-	# set default in case cntrl-D entered
+	# set default in case Ctrl-D is entered
 	case "$default" in
 	'25g') ans=1;;
 	'50g') ans=2;;
@@ -321,10 +322,10 @@ echo "of the fabric.  The size is specified in terms of the number of HFIs in"
 echo "a single fabric."
 if [ "$esm" = y ]
 then
-	echo "For Embedded Fabric Manager, its recommended to use a value of 100 or less."
+	echo "For Embedded Fabric Manager, it's recommended to use a value of 100 or less."
 	get_number "Anticipated maximum fabric size" 100 0 100
 else
-	echo "For Host Fabric Manager, its recommended to use a value of 2560 or larger."
+	echo "For Host Fabric Manager, it's recommended to use a value of 2560 or larger."
 	get_number "Anticipated maximum fabric size" 2560 0 10000
 fi
 echo "  Setting SubnetSize to $ans"
@@ -350,13 +351,14 @@ echo "SM_0_ar_enable=$ans" >> $TEMP # sets for all instances
 if [ "$ans" -eq 1 ]
 then
 	echo "Adaptive routing will always route around failed or down links."
-   	echo "In addition adapting routing around congestion can be enabled."
+    	echo "In addition, adapting routing around congestion can be enabled."
+
 	get_yes_no "Should Adaptive Routing around congestion be enabled" "n"
 	echo "  Setting AdaptiveRouting.LostRouteOnly to $ans"
 	echo "SM_0_ar_lost_route_only=$ans" >> $TEMP # sets for all instances
 
 	echo "Adaptive routing will always permit adapting among links between neighbor"
-   	echo "switch ASICs. In addition for pure CLOS/Fat Tree topologies, adaptions can be"
+   	echo "switch ASICs. In addition, for pure CLOS/Fat Tree topologies, adaptations can be"
    	echo "enabled to occur at all levels in the tree and across all ISLs."
 	get_yes_no "Should full CLOS/Fat Tree Adaptive Routing be enabled" "n"
 	echo "  Setting AdaptiveRouting.Tier1FatTree to $ans"
@@ -393,7 +395,7 @@ then
 	fm_allinstances="this FM"
 else
 	print_separator
-	echo "By default a FM node will run a single FM on the 1st Port of the 1st HFI."
+	echo "By default, an FM node will run a single FM on the 1st Port of the 1st HFI."
 	echo "However, in larger configurations, a single FM node may be used to"
 	echo "manage multiple fabrics.  Each such fabric would be connected to a different"
 	echo "HFI port.  Each HFI port is associated with a different FM instance."
@@ -438,8 +440,8 @@ echo "The rate selected must be no greater than the rate of the slowest link"
 echo "in the fabric(s)."
 echo "The MTU selected must be no greater than the MTU of the smallest MTU link"
 echo "in the fabric(s)."
-echo "When selecting the rate and MTU, HFIs which won't run IPoIB can be ignored."
-echo "However all Switches must be operating with at least the rate and MTU selected."
+echo "When selecting the rate and MTU, HFIs that won't run IPoIB can be ignored."
+echo "However, all switches must be operating with at least the selected rate and MTU."
 echo
 if [ $num_instances -eq 1 ]
 then
@@ -540,7 +542,7 @@ then
 fi
 
 print_separator
-echo "The FM supports sticky failover.  When enabled Sticky failover will"
+echo "The FM supports sticky failover. When enabled, Sticky Failover will"
 echo "prevent a master FM from relinquishing control even if the preferred"
 echo "primary FM comes online.  This can prevent situations where a bouncing"
 echo "preferred primary repeatedly takes over then fails."
@@ -556,8 +558,8 @@ fi
 
 print_separator
 echo "Each fabric in a cluster must have a unique 64 bit subnet prefix."
-echo "The subnet prefix must be consistently configured on all FMs which"
-echo "manage the given fabric (eg. on the primary and secondaries)."
+echo "The subnet prefix must be consistently configured on all FMs that"
+echo "manage the given fabric (e.g., on the primary and secondaries)."
 echo "To simplify input, you will be prompted for the upper bits for the cluster"
 echo "then you will be prompted for the lower bits for each instance."
 echo "The two values will be ORed together to form the subnet prefix for each fabric."
@@ -580,7 +582,7 @@ done
 print_separator
 echo "The Fabric Manager includes a Performance Manager (PM) which can"
 echo "monitor the data movement and error counters in all devices."
-echo "The PM monitors the counters periodically and computes the delta for counters."
+echo "The PM monitors the counters periodically and computes counter deltas."
 echo "If the PM Sweep Interval is set to 0, no automatic sweeps occur."
 echo "The PM SweepInterval must be >0 when using tools such as opatop."
 get_number "PM Sweep Interval in seconds" 10
@@ -605,8 +607,8 @@ then
 	print_separator
 	echo "The PM can retain some recent history in memory."
   	echo "This history can then be viewed in tools such as opatop."
-	echo "For each historical sweep both the topology and performance data is retained."
-	echo "Each such dataset is referred to as an Image"
+	echo "For each historical sweep, both the topology and performance data are retained."
+	echo "Each such dataset is referred to as an Image."
 	echo "The values will be adjusted based on the number of concurrent PA clients expected."
 	if [ "$esm" = y ]
 	then
@@ -636,7 +638,7 @@ then
 	# pick a reasonable number of freeze frame images
 	if [ "$ans" -le 10 ]
 	then
-		ff=$min_ff	# base on MaxClients
+		ff=$min_ff	# based on MaxClients
 	elif [ "$ans" -lt 50 ]
 	then
 		ff=$(($ans / 2)) # have a reasonably large supply
@@ -686,7 +688,7 @@ fi
 print_separator
 echo "By default, VirtualFabrics set their QoS parameters within"
 echo "their own configuration. Alternatively, QOSGroups can be enabled."
-echo "This creates a set of QoS policies the fabric will adhere to,"
+echo "This creates a set of QoS policies to which the fabric will adhere,"
 echo "and each VirtualFabric will associate with one of the enabled"
 echo "QOSGroups. This is ideal for Multi-Tenant environments, where"
 echo "VirtualFabrics can be added and removed dynamically as long as they"
@@ -709,7 +711,7 @@ if [ "$esm" = y ]
 then
 	echo "To activate this configuration, $dest_file must be transferred to"
 	echo "the chassis and the FM must be restarted."
-	echo "The fastfabric TUI provides an easy way to do this."
+	echo "The FastFabric TUI provides an easy way to accomplish this."
 elif [ "$dest_file" != "$CONFIG_XML" ]
 then
 	echo "To activate this configuration, $dest_file must be copied to"

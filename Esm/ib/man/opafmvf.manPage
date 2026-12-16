@@ -1,0 +1,151 @@
+'\" t
+.\"     Title: opafmvf
+.\"    Author: [FIXME: author] [see http://docbook.sf.net/el/author]
+.\" Generator: DocBook XSL Stylesheets v1.79.1 <http://docbook.sf.net/>
+.\"      Date: October 2026
+.\"    Manual: CLI Man Pages
+.\"    Source: Cornelis Omni-Path
+.\"  Language: English
+.\"
+.TH "OPAFMVF" "8" "October 2026" "Cornelis Omni-Path" "CLI Man Pages"
+.\" -----------------------------------------------------------------
+.\" * Define some portability stuff
+.\" -----------------------------------------------------------------
+.\" ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+.\" http://bugs.debian.org/507673
+.\" http://lists.gnu.org/archive/html/groff/2009-02/msg00013.html
+.\" ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+.ie \n(.g .ds Aq \(aq
+.el       .ds Aq '
+.\" -----------------------------------------------------------------
+.\" * set default formatting
+.\" -----------------------------------------------------------------
+.\" disable hyphenation
+.nh
+.\" disable justification (adjust text to left margin only)
+.ad l
+.\" -----------------------------------------------------------------
+.\" * MAIN CONTENT STARTS HERE *
+.\" -----------------------------------------------------------------
+.SH "NAME"
+opafmvf \- Creates, modifies, and deletes virtual fabrics\&.
+.SH "SYNTAX"
+.HP \w'\fBopafmvf\fR\ 'u
+\fBopafmvf\fR [\-v] command [arg\&.\&.\&.]
+.SH "OPTIONS"
+.PP
+\-\-help
+.RS 4
+Produces full help text\&.
+.RE
+.PP
+\-o \fIoutput\fR
+.RS 4
+Specifies the output XML file\&. Default is
+/etc/opa\-fm/opafm\&.xml\&.
+.RE
+.PP
+\-v
+.RS 4
+Specifies verbose output\&.
+.RE
+.PP
+command
+.RS 4
+Specifies the commands to be run\&. Values include:
+.PP
+create
+.RS 4
+Creates an empty virtual fabric configuration\&.
+.RE
+.PP
+delete
+.RS 4
+Deletes a virtual fabric configuration\&.
+.RE
+.PP
+add
+.RS 4
+Add ports to a virtual fabric configuration\&.
+.RE
+.PP
+remove
+.RS 4
+Removes ports from a virtual fabric configuration\&.
+.RE
+.PP
+reset
+.RS 4
+Deletes all auxiliary
+opafmvf
+configuration files\&.
+.RE
+.PP
+commit
+.RS 4
+Generates a new configuration for
+Omni\-Path
+Fabric Manager\&.
+.RE
+.PP
+reload
+.RS 4
+Informs the
+Omni\-Path
+Fabric Manager
+to read the new configuration\&.
+.RE
+.PP
+restart
+.RS 4
+Stops and then starts the
+Omni\-Path
+Fabric Manager\&.
+.RE
+.PP
+exist
+.RS 4
+Queries if the virtual fabric exists in the fabric\&.
+.RE
+.PP
+ismember
+.RS 4
+Queries if ports are members of the virtual fabric\&.
+.RE
+.PP
+isnotmember
+.RS 4
+Queries if ports are not members of virtual fabric\&.
+.RE
+.RE
+.PP
+arg\&.\&.\&.
+.RS 4
+Specifies the command arguments (if applicable) to be run\&. Values include:
+.PP
+vfname
+.RS 4
+Specifies the name of the virtual fabric\&.
+.RE
+.PP
+portguid
+.RS 4
+Specifies the port GUID of the virtual fabric\&.
+.RE
+.RE
+.SH "EXAMPLES"
+.sp
+.if n \{\
+.RS 4
+.\}
+.nf
+opafmvf exist vfname
+opafmvf ismember vfname portguid\&.\&.\&.
+.fi
+.if n \{\
+.RE
+.\}
+.SH "COPYRIGHT"
+.br
+Copyright \(co 2026 Cornelis Networks, Inc. All rights reserved.
+.br

@@ -1,6 +1,7 @@
 /* BEGIN_ICS_COPYRIGHT4 ****************************************
 
 Copyright (c) 2015-2017, Intel Corporation
+Copyright (c) 2021-2026, Cornelis Networks
 
 Redistribution and use in source and binary forms, with or without
 modification, are permitted provided that the following conditions are met:
@@ -10,7 +11,7 @@ modification, are permitted provided that the following conditions are met:
     * Redistributions in binary form must reproduce the above copyright
       notice, this list of conditions and the following disclaimer in the
       documentation and/or other materials provided with the distribution.
-    * Neither the name of Intel Corporation nor the names of its contributors
+    * Neither the name of Cornelis Networks nor the names of its contributors
       may be used to endorse or promote products derived from this software
       without specific prior written permission.
 
@@ -66,7 +67,7 @@ OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 //		* All buffers allocated and returned through any send/receive calls 
 //		  hold the same size and is equal to the size of a MAD structure of 
 //		  256 bytes.
-//		* A buffer once allocated from pool can be rturned back to pool by 
+//		* A buffer once allocated from pool can be returned back to pool by 
 //		  SmaPost() and SmaReturnToPool().
 //
 //		
@@ -140,7 +141,7 @@ iba_smi_pool_get(
 	{
 		// this is slightly complex however it avoids the need to get a
 		// semaphore for non-growth allocates
-		// the heirarchy requires we have the semaphore before the Lock
+		// the hierarchy requires we have the semaphore before the Lock
 		// and we need the lock to test NumBlocks
 		// we loop in case between Alloc and Lock someone takes all
 		// our new buffers (unlikely).  Ultimately if the Alloc fails

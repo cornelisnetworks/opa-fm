@@ -1,6 +1,7 @@
 /* BEGIN_ICS_COPYRIGHT7 ****************************************
 
 Copyright (c) 2015-2020, Intel Corporation
+Copyright (c) 2021-2026, Cornelis Networks
 
 Redistribution and use in source and binary forms, with or without
 modification, are permitted provided that the following conditions are met:
@@ -10,7 +11,7 @@ modification, are permitted provided that the following conditions are met:
     * Redistributions in binary form must reproduce the above copyright
       notice, this list of conditions and the following disclaimer in the
       documentation and/or other materials provided with the distribution.
-    * Neither the name of Intel Corporation nor the names of its contributors
+    * Neither the name of Cornelis Networks nor the names of its contributors
       may be used to endorse or promote products derived from this software
       without specific prior written permission.
 
@@ -840,6 +841,17 @@ sm_routing_func_node_false(Topology_t *topop, Node_t *nodep)
 	return 0;
 }
 
+int
+sm_routing_func_routing_mode_hierarchical(void)
+{
+	return STL_ROUTE_HIERARCHICAL;
+}
+
+Status_t
+sm_routing_func_get_hier_selects_none(Topology_t * topop, Node_t* switchp, HFT_SELECT_DATA* oportSelectMask, int* numEntries, STL_HFT_SELECT **sel)
+{
+	return VSTATUS_BAD;
+}
 
 STL_LID
 sm_routing_func_get_reserved_lid(Topology_t * topop, Node_t * nodep, const Port_t* portp)
@@ -1021,7 +1033,8 @@ sm_routing_func_setup_xft(Topology_t *topop, Node_t *switchp, Node_t *nodep, Por
 
 	IB_ENTER(__func__, switchp, nodep, orig_portp, 0);
 	
-	numLids =  1 << orig_portp->portData->lmc;
+	numLids =  1 << sm_get_lid_path_bits(topop, orig_portp->portData->lmc);
+
 	lidsRoutedInc = ((nodep->nodeInfo.NodeType != NI_TYPE_SWITCH) ? 1 : 0);
 	memset((void*)portnos, 0xff, sizeof(uint8_t) * numLids);
 	
@@ -1039,8 +1052,9 @@ sm_routing_func_setup_xft(Topology_t *topop, Node_t *switchp, Node_t *nodep, Por
 		} else {
 			Node_t *ntp = orig_portp->portData->nodePtr;
 			IB_LOG_ERROR_FMT(__func__,
-				"Failed to find neighbor node %u, "FMT_U64" from NodeGUID "FMT_U64" Port %d",
-				orig_portp->nodeno, ntp->nodeInfo.NodeGUID, nodep->nodeInfo.NodeGUID, orig_portp->index);
+				"Failed to find neighbor node %u, "FMT_U64" from NodeGUID "FMT_U64" Port %d"FMT_PN,
+				orig_portp->nodeno, ntp->nodeInfo.NodeGUID, nodep->nodeInfo.NodeGUID, orig_portp->index,
+				sm_GetLogPortName(orig_portp));
 			j = -1;
 			return VSTATUS_BAD;
 		}
@@ -1063,12 +1077,13 @@ sm_routing_func_setup_xft(Topology_t *topop, Node_t *switchp, Node_t *nodep, Por
 	//	to node[j], we need to send to node[nodeno].  We need to find
 	//	the ports which go to node[nodeno].
 	//
-	if (orig_portp->portData->lmc == 0) {
+	if (sm_get_lid_path_bits(sm_topop, orig_portp->portData->lmc) == 0) {
 		// select best port, _select_ports will return 1 or 0 (no path)
 		if ((end_port =  topop->routingModule->funcs.select_ports(topop, switchp, j, ordered_ports, 1)) == 0) {
 			IB_LOG_ERROR_FMT(__func__,
-				"Failed to find an outbound port on NodeGUID "FMT_U64" to NodeGUID "FMT_U64" Port %d",
-				switchp->nodeInfo.NodeGUID, nodep->nodeInfo.NodeGUID, orig_portp->index);
+				"Failed to find an outbound port on NodeGUID "FMT_U64" to NodeGUID "FMT_U64" Port %d"FMT_PN,
+				switchp->nodeInfo.NodeGUID, nodep->nodeInfo.NodeGUID, orig_portp->index,
+				sm_GetLogPortName(orig_portp));
 			IB_EXIT(__func__, VSTATUS_BAD);
 			return VSTATUS_BAD;
 		}
@@ -1085,12 +1100,13 @@ sm_routing_func_setup_xft(Topology_t *topop, Node_t *switchp, Node_t *nodep, Por
 		end_port =  topop->routingModule->funcs.select_ports(topop, switchp, j, ordered_ports, 0);
 		if (!end_port) {
 			IB_LOG_ERROR_FMT(__func__,
-				"Failed to find outbound ports on NodeGUID "FMT_U64" to NodeGUID "FMT_U64" Port %d",
-				switchp->nodeInfo.NodeGUID, nodep->nodeInfo.NodeGUID, orig_portp->index);
+				"Failed to find outbound ports on NodeGUID "FMT_U64" to NodeGUID "FMT_U64" Port %d"FMT_PN,
+				switchp->nodeInfo.NodeGUID, nodep->nodeInfo.NodeGUID, orig_portp->index,
+				sm_GetLogPortName(orig_portp));
 			IB_EXIT(__func__, VSTATUS_BAD);
 			return VSTATUS_BAD;
 		}
-		if(end_port >= MAX_STL_PORTS) {
+		if(end_port > MAX_STL_PORTS) {
 			IB_LOG_ERROR_FMT(__func__,"Number of ports are greater than maximum number of ports");
 			IB_EXIT(__func__, VSTATUS_BAD);
 			return VSTATUS_BAD;
@@ -1257,9 +1273,10 @@ sm_routing_func_setup_pgs(struct _Topology *topop, struct _Node * srcSw, struct 
 
 	// Optimization. Don't waste time if AR is turned off, if
 	// the destination isn't a switch or if source == dest.
+	// FGAR will not use this and port groups may not be allocated
 	if (dstSw->nodeInfo.NodeType != NI_TYPE_SWITCH ||
         srcSw->swIdx == dstSw->swIdx ||
-		!sm_adaptiveRouting.enable || !srcSw->arSupport) {
+		!sm_adaptiveRouting.enable || sm_adaptiveRouting.fineGrained || !srcSw->arSupport) {
 		return VSTATUS_OK;
 	}
 
@@ -1274,6 +1291,15 @@ sm_routing_func_setup_pgs(struct _Topology *topop, struct _Node * srcSw, struct 
 	int end_port =  topop->routingModule->funcs.select_ports(topop, srcSw, dstSw->swIdx, ordered_ports, 0);
 	if (end_port <= 1) {
 		return VSTATUS_OK;
+	}
+
+	// pgt is dereferenced below; guard here after the early-exit so switches
+	// that don't need port groups (end_port <= 1) are not failed unnecessarily.
+	if (!srcSw->pgt) {
+		IB_LOG_ERROR_FMT(__func__, "%s (0x%"PRIx64") does not have a valid PGT.",
+			sm_nodeDescString(srcSw),
+			srcSw->nodeInfo.NodeGUID);
+		return VSTATUS_BAD;
 	}
 
 	STL_PORTMASK pgMask = 0;
@@ -1299,7 +1325,7 @@ sm_routing_func_setup_pgs(struct _Topology *topop, struct _Node * srcSw, struct 
 		srcSw->arChange |= (rc > 0);
 		srcSw->switchInfo.PortGroupTop = srcSw->pgtLen;
 
-		//PGFT is independent of LFT with LMC, though it's supposed to re-use the LMC data
+		//PGFT is independent of LFT with LMC, though it's supposed to reuse the LMC data
 		PORT * pgft = sm_Node_get_pgft_wr(srcSw);
 		uint32_t pgftLen = sm_Node_get_pgft_size(srcSw);
 
@@ -1479,6 +1505,71 @@ sm_routing_func_select_scvl_map_fixedmap(Topology_t *topop, Node_t *nodep,
 }
 
 Status_t
+sm_routing_func_select_sitscvlt_map_fixedmap(Topology_t *topop, Node_t *switchp,
+    Port_t *in_portp, Port_t *out_portp, int *numBlocks, STL_SIT_SCVLTMAP_MULTISET **outSitScvltMap)
+{
+    Qos_t *qos;
+	boolean portMaskSet = 0;
+	Status_t status = VSTATUS_OK;
+	STL_SIT_SCVLTMAP_MULTISET *sitScvltMap = NULL;
+	uint64_t portMaskLen = sizeof(STL_PORTMASK) * STL_MAX_PORTMASK;
+
+	if (SM_IS_INVALID_VL_CAP(out_portp->index, out_portp->portData->vl1)) {
+		// WORKAROUND: Diagnostic enhancements to help debug credit loss issues
+		IB_LOG_WARN_FMT(__func__,
+			"Invalid VL Cap for egress port[%d"FMT_PN":%s] of node %s, nodeGuid "FMT_U64
+			", updating from %d to %d.", out_portp->index, sm_GetLogPortName(out_portp),
+			StlPortStateToText(out_portp->state), sm_nodeDescString(switchp), switchp->nodeInfo.NodeGUID,
+			out_portp->portData->vl1, sm_config.operationalVLs);
+
+		out_portp->portData->vl1 = sm_config.operationalVLs;
+	} else {
+		if (sm_config.sm_debug_perf > 2) {
+			IB_LOG_INFINI_INFO_FMT(__func__,
+				"Using VL Cap %d for egress port[%d"FMT_PN":%s] of node %s, nodeGuid "FMT_U64,
+				out_portp->portData->vl1, out_portp->index, sm_GetLogPortName(out_portp),
+				StlPortStateToText(out_portp->state), sm_nodeDescString(switchp), switchp->nodeInfo.NodeGUID);
+		}
+	}
+
+    qos = sm_get_qos(out_portp->portData->vl1);
+
+	*numBlocks = 0;
+	if (vs_pool_alloc(&sm_pool, sizeof(STL_SIT_SCVLTMAP_MULTISET), (void *) &sitScvltMap) != VSTATUS_OK) {
+		return VSTATUS_BAD;
+	}
+
+	memset(sitScvltMap, 0, sizeof(STL_SIT_SCVLTMAP_MULTISET));
+    memcpy(sitScvltMap->SitSC2VLtMap, &qos->sitscvlt.SitSC2VLtMap, sizeof(sitScvltMap->SitSC2VLtMap));
+	memset(sitScvltMap->IngressPortMask, 0, portMaskLen);
+	memset(sitScvltMap->EgressPortMask, 0, portMaskLen);
+
+	// Check whether input port is an ingress port
+	if (in_portp->portData->scscMapInfo.scscMapIngressPort) {
+		StlAddPortToPortMask(sitScvltMap->IngressPortMask, in_portp->index);
+
+		// Check whether the output port is an egress port
+		if (sm_lookupPortDataSCSCMap(in_portp, out_portp->index - 1, 0)) {
+			portMaskSet = 1;
+			StlAddPortToPortMask(sitScvltMap->EgressPortMask, out_portp->index);
+		}
+	}
+
+	if (portMaskSet == 0) {
+		status = VSTATUS_MISMATCH;
+		(void)vs_pool_free(&sm_pool, sitScvltMap);
+
+		IB_LOG_WARN_FMT(__func__,"Port mask not set for Switch %s: ingress "FMT_STL_PORT" egress "FMT_STL_PORT,
+			sm_nodeDescString(switchp), STL_PORT_PRINTARGS(in_portp), STL_PORT_PRINTARGS(out_portp));
+	} else {
+		*numBlocks = 1;
+		*outSitScvltMap = sitScvltMap;
+	}
+
+	return status;
+}
+
+Status_t
 sm_routing_func_select_vlvf_map(Topology_t *topop, Node_t *nodep, Port_t *portp, VlVfMap_t * vlvfmap)
 {
     return sm_select_vlvf_map(topop, nodep, portp, vlvfmap);
@@ -1518,6 +1609,309 @@ sm_routing_func_process_swIdx_change_noop(Topology_t * topop, int old_idx, int n
 	return VSTATUS_OK;
 }
 
+//===========================================================================//
+// Downstream portenable bitmap for Congestion Exchange
+// If allPorts is set, the same downstream portenable bitmap is valid for all switch ports
+// in portmask. For shortest path, downstream will be zero.  Topology data needed to
+// determine whether or not downstream congestion will be used for other routing algorithms.
+//
+boolean
+sm_routing_func_fill_stl_downstream_portmap(Topology_t *topop, Node_t *nodep, uint8_t portIndex, STL_PORTMASK *dsportmap, STL_PORTMASK *portmask, boolean *allPorts)
+{
+	int 	i;
+	Port_t 	*oportp = NULL;
+
+	*allPorts = 1;
+	memset((void*)dsportmap, 0, sizeof(STL_PORTMASK) * STL_MAX_PORTMASK);
+	memset((void*)portmask, 0, sizeof(STL_PORTMASK) * STL_MAX_PORTMASK);
+
+	for (i = 1; i <= nodep->nodeInfo.NumPorts; i++) {
+		oportp = sm_get_port(nodep, i);
+		if (!sm_valid_port(oportp)) continue;
+		StlAddPortToPortMask(portmask, i); // set port mask for which dsportmap applies.
+	}
+	if (sm_config.cong_exchange.debug) {
+		IB_LOG_INFINI_INFO_FMT(__func__, "Switch %s port %d: allPorts:%d",
+			sm_nodeDescString(nodep), portIndex, (int)*allPorts);
+	}
+	// Downstream not supported in default routing mode
+	return 0;
+}
+
+boolean
+sm_routing_func_fill_stl_switch_congestion_exchange(Topology_t *topop, Node_t *nodep, uint8_t portIndex,
+                                                    STL_SWITCH_CONG_EXG_BLK *ceb, STL_PORTMASK *portMask, boolean *allPorts) 
+{
+    uint16_t incr;
+    int i, thresholdCap;
+
+    memset((void *)ceb, 0, sizeof(STL_SWITCH_CONG_EXG_BLK));
+    if (!sm_config.cong_exchange.enable) {
+        // set to 0. Need to send SMPs as SM might have restarted with
+        // congestion exchange feature disabled with an active fabric.
+        for (i = 1; i <= nodep->nodeInfo.NumPorts; i++) {
+            StlAddPortToPortMask(portMask, i); // set port mask for which ds portmap applies.
+        }
+        *allPorts = 1;
+        return;
+    }
+
+    ceb->RemoteWeight = sm_config.cong_exchange.remote_weight;
+    ceb->u.s.RemoteBias = sm_config.cong_exchange.remote_shift_bias;
+    ceb->LocalWeight = sm_config.cong_exchange.local_weight;
+    ceb->u.s.LocalBias = sm_config.cong_exchange.local_shift_bias;
+    ceb->u.s.UseMaxBias = sm_config.cong_exchange.use_max_bias;
+    ceb->u.s.UseMaxTbuf = sm_config.cong_exchange.use_max_tbuf;
+
+    if (sm_config.cong_exchange.local_cong_thr_method == STL_LINEAR_SCALE) {
+        // percentage increment for each entry. FW translates to a number.
+        incr = nodep->switchInfo.CongestionThresholdCap ? (100 / nodep->switchInfo.CongestionThresholdCap) : CONG_TABLE_ENTRY_INCR;
+        thresholdCap = nodep->switchInfo.CongestionThresholdCap ? nodep->switchInfo.CongestionThresholdCap : STL_NUM_CONG_TABLE_ENTRIES;
+        for (i = 0; i < thresholdCap; i++)
+            ceb->LocalThreshold[i].s.Entry = incr * (i + 1);
+    } else {
+        if (sm_config.cong_exchange.debug) {
+            IB_LOG_INFINI_INFO_FMT(__func__, "Switch node %s guid " FMT_U64 " unsupported local cong thr method parameter",
+                                   sm_nodeDescString(nodep), nodep->nodeInfo.NodeGUID);
+        }
+    }
+
+    if (sm_config.cong_exchange.remote_cong_thr_method == STL_LINEAR_SCALE) {
+        // percentage increment for each entry. FW translates to a number.
+        incr = nodep->switchInfo.CongestionThresholdCap ? (100 / nodep->switchInfo.CongestionThresholdCap) : CONG_TABLE_ENTRY_INCR;
+        thresholdCap = nodep->switchInfo.CongestionThresholdCap ? nodep->switchInfo.CongestionThresholdCap : STL_NUM_CONG_TABLE_ENTRIES;
+        for (i = 0; i < thresholdCap; i++)
+            ceb->RemoteThreshold[i] = incr * (i + 1);
+    } else {
+        if (sm_config.cong_exchange.debug) {
+            IB_LOG_INFINI_INFO_FMT(__func__, "Switch node %s guid " FMT_U64 " unsupported remote cong thr method parameter",
+                                   sm_nodeDescString(nodep), nodep->nodeInfo.NodeGUID);
+        }
+    }
+    // Get downstream ports (dependent on routing implementation).
+    // If fill successful, enable the feature based on config data.
+    if (sm_topop->routingModule->funcs.fill_stl_downstream_portmap(sm_topop, nodep, portIndex, ceb->DownstreamPortEnable, portMask, allPorts)) {
+        ceb->u.s.DownstreamEnable = sm_config.cong_exchange.downstream_enable;
+        ceb->u.s.DownstreamBias = sm_config.cong_exchange.downstream_shift_bias;
+        ceb->DownstreamWeight = sm_config.cong_exchange.downstream_weight;
+    }
+    return 0;
+}
+
+boolean
+sm_routing_func_fill_stl_switch_telemetry_exchange(Topology_t *topop, Node_t *nodep, uint8_t portIndex,
+	STL_SWITCH_TELEM_EXG_CONFIG *tec, STL_SWITCH_TELEM_EXG_TX_PORT_BLK *teb, STL_PORTMASK *portmask, boolean *allPorts,
+	STL_PORT_INFO_EXTENSION *pie)
+{
+	int 	i, c;
+	Port_t 	*oportp = NULL;
+
+	*allPorts = 1;
+	memset((void*)portmask, 0, sizeof(STL_PORTMASK) * STL_MAX_PORTMASK);
+	memset((void*)tec, 0, sizeof(STL_SWITCH_TELEM_EXG_CONFIG));
+	memset((void*)teb, 0, sizeof(STL_SWITCH_TELEM_EXG_TX_PORT_BLK));
+
+	/* Populate the port mask */
+	for (i = 1; i <= nodep->nodeInfo.NumPorts; i++) {
+		oportp = sm_get_port(nodep, i);
+		if (!sm_valid_port(oportp)) continue;
+		StlAddPortToPortMask(portmask, i); // set port mask for which telemetry applies.
+	}
+
+	/* 
+	 * Populate default values for telemetry downstream.
+	 *
+	 * CSR DWNSTRM_PORT_ENB:
+	 * These CSRs define which downstream ports contribute to the telemetry calculations
+	 * for a coordinate. Two registers are required to cover all ninety-six ports for each
+	 * coordinate (there are a total of 3 coordinates).
+	 *
+	 * Default value for this CSR is zeros.  The run-time topology algorithm will
+	 * initialize this CSR with the appropriate values:
+	 * 		tec->DownstreamPortEnable[].Low.s.DwnstrmPortEnb1Lo
+	 * 		tec->DownstreamPortEnable[].High.s.DwnstrmPortEnb1Hi
+	 */
+
+
+	/*
+	 * Populate default values for the configurable average & scaling period of the
+	 * coordinates.
+	 * 
+	 * CSR CFG_AR_CFLIT_INJECTION:
+	 * Configurable average & scaling period for, and per, coordinates one through three.
+	 * This is effectively the timescale of a filter applied to the congestion sensing
+	 * logic. The telemetry values are integrated during this period. An updated value
+	 * for telemetry is provided at the end of this period. The parameter TELEM_PD_MAX
+	 * determines the width of these fields.
+	 *
+	 * There is no need for these values to match or for their phases to be aligned.
+	 * Only a single coordinate is used by any tport, so alignment between coordinates
+	 * has no effect.
+	 *
+	 * A value of zero means the counter stops: no telemetry is generated for this coordinate.
+	 *
+	 * The minimum non-zero value is 20, based on the number of clocks to send all coordinates’
+	 * telemetry on the Ring. Hardware shall enforce this by treating any value between 1 and 19
+	 * as 20, conforming to the Ring interface definition and implementing a Distance mode
+	 * condition for these SPC flits.
+	 *
+	 * The recommended values are 1000 decimal when telemetry is in use. This provides updated
+	 * telemetry values every 0.62us, with easy conversion to percentage of time spent congested.
+	 * The values should be a multiple of the credit return period, TPORT_Credit_Return_Timer.
+	 * Values smaller than 1000 decimal would provide lower latency to inform FGAR decisions of
+	 * next-hop congestion, but at the cost of increasing the noise of the measurements.
+	 *
+	 * Default value for this CSR is zeros.  The run-time topology algorithm will
+	 * initialize this CSR with the appropriate values:
+	 * 		tec->ConfigurableAverageScalingPeriod.s.ArPeriod1
+	 * 		tec->ConfigurableAverageScalingPeriod.s.ArPeriod2
+	 * 		tec->ConfigurableAverageScalingPeriod.s.ArPeriod3
+	 */
+
+
+	/* 
+	 * Populate default values for the scaling threshold of the coordinates.
+	 *
+	 * CSR SCALING_THRESHOLD_ARRAY:
+	 * Each of these CSRs is array of five registers with three scaling threshold fields
+	 * per register.  These thresholds are associated with each of the coordinates.
+	 *
+	 * Default value for this CSR is zeros.  The run-time topology algorithm will
+	 * initialize this CSR with the appropriate values:
+	 *		tec->ScaleThreshCoord[].ScaleThresh[].s.ScaleThreshAC1
+	 *		tec->ScaleThreshCoord[].ScaleThresh[].s.ScaleThreshBC1
+	 *		tec->ScaleThreshCoord[].ScaleThresh[].s.ScaleThreshCC1
+	 */
+
+
+	/*
+	 * Populate default values into switch telemetry exchange TxPort block
+	 *
+	 * CSR TPORT_ADPM_VL2TVL:
+	 *
+	 * General tport configuration.
+	 *
+	 * Map congestion information from each data receive transmit lane (VL_t) to its telemetry-enabled
+	 * VL (TVL) to participate in generation of transmit telemetry values.  The map is also used for
+	 * receive telemetry. Multiple VL_t’s may map to a given TVL.  Each field is a bitmap per TVL to
+	 * receive from each VL_t; the value 1 in the bitmap means the VL is included in the TVL.
+	 *
+	 * The configuration of this CSR must be aligned with the rport VL_r to TVL map.
+	 *
+	 * The reset value is an example of configuring one TVL per Service Level (SL)
+	 * with 2 VLs per SL. It maps VL_t 0,1 to TVL0, VL_t 2,3 to TVL1, VL_t 4,5 to TVL2. VL_t’s 6 and 7
+	 * have no congestion information, as would be expected for static routing or multicast.
+	 *
+	 * VL_t 15 does not experience congestion because it has absolute priority over the data VLs. It’s
+	 * also not used for adaptive routing.
+	 *
+	 * The run-time topology algorithm will initialize this CSR with the appropriate values:
+	 * [47:40] vl2tvl_sel5:		Bit vector enabling each data VL into TVL5 (Default is reset value of 0x0)
+	 * [39:32] vl2tvl_sel4:		Bit vector enabling each data VL into TVL4 (Default is reset value of 0x0)
+	 * [31:24] vl2tvl_sel3:		Bit vector enabling each data VL into TVL3 (Default is reset value of 0x0)
+	 * [23:16] vl2tvl_sel2:		Bit vector enabling each data VL into TVL2 (Default is reset value of 0x30)
+	 * [15:8] vl2tvl_sel1:		Bit vector enabling each data VL into TVL1 (Default is reset value of 0xC)
+	 * [7:0] vl2tvl_sel0:		Bit vector enabling each data VL into TVL0 (Default is reset value of 0x3)
+	 */
+
+	teb->Vlt2TvlSel.s.Vlt2TvlSel0 = 0x03;
+	teb->Vlt2TvlSel.s.Vlt2TvlSel1 = 0x0c;
+	teb->Vlt2TvlSel.s.Vlt2TvlSel2 = 0x30;
+	teb->Vlt2TvlSel.s.Vlt2TvlSel3 = 0x00;
+	teb->Vlt2TvlSel.s.Vlt2TvlSel4 = 0x00;
+	teb->Vlt2TvlSel.s.Vlt2TvlSel5 = 0x00;
+
+
+	/* 
+	 * Populate default values into switch telemetry exchange VL to TVL map for oport congestion logic.
+	 *
+	 * CSR SEL_CFG_VL2TVL:
+	 *
+	 * VL to TVL map for oport congestion logic.
+	 *
+	 * Configuration Register to map the data receive virtual lane (VL_r) of a packet to
+	 * its telemetry-enabled VL (TVL) congestion data, per port. Valid TVLs are 0-5.
+	 * Configuration value 7 means no congestion information is available, produce a
+	 * congestion value of 0 instead of any TVL table value. (Configuration value 7 is
+	 * used for static routing only, so only one port option exists and the congestion
+	 * calculation is not used.) Configuration value 6 has no meaning, but RTL should
+	 * treat it like configuration value 7, producing a congestion value of 0.
+	 *
+	 * The configuration of this CSR must be aligned with the tport VL_t to TVL map.
+	 *
+	 * The reset value is an example of configuring one TVL per Service Level (SL) with 2
+	 * VLs per SL. It maps VL_r 0,1 to TVL0, VL_r 2,3 to TVL1, VL_r 4,5 to TVL2. VL_r’s 6
+	 * and 7 have no congestion information, as would be expected for static routing or
+	 * multicast.
+	 *
+	 * VL_r 15 does not experience congestion because it has absolute priority over the data
+	 * VLs. A packet with VL_r 15 shall bypass the logic of this CSR and produce a congestion
+	 * value of 0 for the SEL weighting logic.
+	 *
+	 * This CSR must be addressed in the parent port.
+	 *
+	 * The run-time topology algorithm will initialize this CSR with the appropriate values:
+	 * [30:28] vl7_tvl:	Use this TVL for congestion information for VL7 (Default is hardware reset value of 0x7)
+	 * [26:24] vl6_tvl:	Use this TVL for congestion information for VL6 (Default is hardware reset value of 0x7)
+	 * [22:20] vl5_tvl:	Use this TVL for congestion information for VL5 (Default is hardware reset value of 0x2)
+	 * [18:16] vl4_tvl:	Use this TVL for congestion information for VL4 (Default is hardware reset value of 0x2)
+	 * [14:12] vl3_tvl:	Use this TVL for congestion information for VL3 (Default is hardware reset value of 0x1)
+	 * [10:8] vl2_tvl:	Use this TVL for congestion information for VL2 (Default is hardware reset value of 0x1)
+	 * [6:4] vl1_tvl:	Use this TVL for congestion information for VL1 (Default is hardware reset value of 0x0)
+	 * [2:0] vl0_tvl:	Use this TVL for congestion information for VL0 (Default is hardware reset value of 0x0)
+	 */
+
+	teb->Vlr2TvlMap.s.Vlr0Tvl = 0x0;
+	teb->Vlr2TvlMap.s.Vlr1Tvl = 0x0;
+	teb->Vlr2TvlMap.s.Vlr2Tvl = 0x1;
+	teb->Vlr2TvlMap.s.Vlr3Tvl = 0x1;
+	teb->Vlr2TvlMap.s.Vlr4Tvl = 0x2;
+	teb->Vlr2TvlMap.s.Vlr5Tvl = 0x2;
+	teb->Vlr2TvlMap.s.Vlr6Tvl = 0x7;
+	teb->Vlr2TvlMap.s.Vlr7Tvl = 0x7;
+
+	/*
+	 * Populate default values into each port's telemetry related portInfoExtension
+	 *
+	 * CSR TPORT_CFG_CTRL:
+	 *
+	 * General tport atomic port configuration
+	 *
+	 * telem_src_sel selects a per-VL congestion metric as the basis for transmitted
+	 * telemetry.
+	 *
+	 * Reset age behavior is to increment until we reach the maximum value the packet
+	 * header can carry, then drop if another switch tries to increment it. The age processing
+	 * may be disabled in a port connected to an HFI because no further switch hops are
+	 * possible.
+	 *
+	 * The run-time topology algorithm will initialize this CSR with the appropriate values:
+	 * [13] drop_en_age: 1 to enable dropping a packet with excess age value (Default is hardware reset value of 0x1)
+	 * [12] inc_en_age: 1 to enable incrementing the age value (Default is hardware reset value of 0x1)
+	 * [10:8] max_age: Maximum value of output age value in packet header.
+	 *                 If increment would exceed this, do not increment. (Default is hardware reset value of 0x7)
+	 * [4] telem_src_sel: 0 = PortXmit_VL#_Wait_Cnt, 1 = PortXmitCsgTime_VL#_Cnt (Default is hardware reset value of 0x0)
+	 * [1:0] coord: Coordinate number on the Ring corresponding to this port, for Tx telemetry extraction. Coordinates 1-3 are
+	 *              distributed on the Ring; 0 means no telemetry on this port. Value 0 functions:
+	 *              Tx: Do not send telemetry from this port.
+	 *              Rx: Apply the value 0 to all TVLs in place of receiving a telemetry flit. This 0 replaces the incoming telemetry
+	 *              value per TVL. Then tport merges this with the other congestion information normally (also per TVL).
+	 *              (Default is hardware reset value of 0x1)
+	 */
+	if (pie) {
+		pie->TelemSrcSel.s.DropEnAge = 0x1;
+		pie->TelemSrcSel.s.IncEnAge = 0x1;
+		pie->TelemSrcSel.s.MaxAge = 0x7;
+		pie->TelemSrcSel.s.TelemSrcSel = 0x0;
+		pie->TelemSrcSel.s.Coord = 0x1;
+	}
+
+	if (sm_config.telem_exchange.debug) {
+		IB_LOG_INFINI_INFO_FMT(__func__, "Switch %s port %d: allPorts:%d",
+			sm_nodeDescString(nodep), portIndex, (int)*allPorts);
+	}
+	return 0;
+}
 
 int
 sm_routing_func_check_switch_path_change(Topology_t * oldtp, Topology_t * newtp, Node_t *switchp)
@@ -1569,6 +1963,9 @@ sm_routing_func_write_minimal_lft_blocks(Topology_t * topop, Node_t * switchp, S
 Status_t
 sm_routing_func_write_full_lfts_LR(Topology_t * topop, SwitchList_t * swlist, int rebalance)
 {
+	if (sm_adaptiveRouting.enable &&
+		sm_adaptiveRouting.fineGrained)
+		return sm_write_full_lfts_by_block_sdr_fgar(topop, swlist, rebalance);
 	return sm_write_full_lfts_by_block_LR(topop, swlist, rebalance);
 }
 
@@ -1693,11 +2090,14 @@ sm_routing_func_assign_sls(RoutingModule_t *rm, VirtualFabrics_t *vfs)
     }
 
 	// TODO: numSCs here does not take into account whether or not MulticastSLs can share
-	//       the same VL, or if multicast is being overlayed onto the base. These are
+	//       the same VL, or if multicast is being overlaid onto the base. These are
 	//       determined by the routing algorithm. Only side effect right now is printing
 	//       the wrong information to the log. numSCs isn't used anywhere else.
     IB_LOG_INFINI_INFO_FMT(__func__, "%d QOSGroups require %d SLs and %d SCs for operation",
                            vfs->number_of_qos_all, (int)bitset_nset(&usedSLs), numSCs);
+
+	// Retain the number of SCs/VLs required for operation of the fabric.
+	sm_config.operationalVLs = numSCs;
 
 bail:
     bitset_free(&usedSLs);
@@ -1742,6 +2142,684 @@ sm_routing_func_process_xml_config_noop(void)
         return VSTATUS_OK;
 }
 
+static __inline__ void
+_is_route_last(Node_t * nodep)
+{
+	Port_t* portp;
+	int dgIdx;
+
+	if (nodep->nodeInfo.NodeType == NI_TYPE_SWITCH)
+		return;
+
+	if (strlen(sm_config.ftreeRouting.routeLast.member) == 0)
+		return;
+
+	dgIdx = sm_config.ftreeRouting.routeLast.dg_index;
+	if (dgIdx == -1) {
+		IB_LOG_ERROR_FMT(__func__, "FatTreeTopology has undefined RoutingLast device group %s",
+							sm_config.ftreeRouting.routeLast.member);
+		IB_FATAL_ERROR_NODUMP("FM cannot continue.");
+		return;
+	}
+
+	for_all_physical_ports(nodep, portp) {
+		if (!sm_valid_port(portp) || portp->state <= IB_PORT_DOWN)
+			continue;
+
+		// is it a member of the route last device group
+		if (bitset_test(&portp->portData->dgMember, dgIdx)) {
+			nodep->skipBalance = 1;
+			return;
+		}
+	}
+}
+
+static __inline__ int
+_is_core(Node_t* switchp) {
+
+	Port_t* portp;
+	int dgIdx = sm_config.ftreeRouting.coreSwitches.dg_index;
+
+	if (dgIdx < 0) {
+		IB_LOG_ERROR_FMT(__func__, "FatTreeTopology has undefined CoreSwitches device group %s",
+						sm_config.ftreeRouting.coreSwitches.member);
+		IB_FATAL_ERROR_NODUMP("FM cannot continue.");
+		return 0;
+	}
+
+	// get switch cport
+	portp = sm_get_port(switchp, 0);
+	if (!sm_valid_port(portp) || portp->state <= IB_PORT_DOWN)
+		return 0;
+
+	// is it a member of the root/core switches?
+	if (!bitset_test(&portp->portData->dgMember, dgIdx))
+		return 0;
+
+	return 1;
+}
+
+static __inline__ void
+_incr_trunk_count(Node_t* switchp, Port_t* swportp, int *trunkCnt, uint8_t *trunkGrpCnt, uint32_t *trunkGrpNode) {
+	int i;
+	int cnt = *trunkCnt;
+
+	for (i=0; i<cnt; i++) {
+		if (trunkGrpNode[i] == swportp->nodeno) {
+			trunkGrpCnt[i]++;
+			break;
+		}
+	}
+	if (i==cnt) {
+		trunkGrpNode[cnt] = swportp->nodeno;
+		trunkGrpCnt[cnt] = 1;
+		*trunkCnt = ++cnt;
+	}
+
+	return;
+}
+
+static __inline__ void
+_set_trunk_count(Node_t* switchp, int trunkCnt, uint8_t *trunkGrpCnt) {
+	int i;
+
+	// use max trunk count, ISLs may be down
+	switchp->uplinkTrunkCnt = trunkGrpCnt[0];
+	for (i=1; i<trunkCnt; i++) {
+		if (trunkGrpCnt[i] > switchp->uplinkTrunkCnt) {
+			switchp->uplinkTrunkCnt = trunkGrpCnt[i];
+		}
+	}
+}
+
+int rebalanceGoodSweep = 0;
+
+static void
+validateTier(Topology_t *topop, Node_t *switchp) {
+
+	if (rebalanceGoodSweep)
+		return;
+
+	Node_t	*oldSwitchp = switchp->old;
+	if (!oldSwitchp) {
+		oldSwitchp = sm_find_guid(&old_topology, switchp->nodeInfo.NodeGUID);
+	}
+
+	if (!oldSwitchp)
+		return;
+
+	if (switchp->tier != oldSwitchp->tier) {
+		// tier change, force a rebalance
+		rebalanceGoodSweep = 1;
+	}
+}
+
+//
+// Enqueues the specified node into the topology tier lists.
+//
+static void
+_switch_enqueue(Topology_t * topop, Node_t * nodep, int tier, int checkName, int discoveryOrder)
+{
+	Node_t *prevNodep = NULL;
+	Node_t *curNodep = NULL;
+	char *nodeDesc = sm_nodeDescString(nodep);
+	int prefixLen = -1;
+	int c, suffixNum, curSuffixNum;
+	char *endptr = NULL;
+
+	if (tier<0) tier=0;
+
+	nodep->tier = tier + 1;
+	nodep->group.primary.classIndex = sm_get_hlid_class(topop, nodep->tier);
+
+	if (nodep->tier < topop->minTier)
+		topop->minTier = nodep->tier;
+	if (nodep->tier > topop->maxTier)
+		topop->maxTier = nodep->tier;
+
+	if (topop->tier_head[tier] == NULL) {
+		nodep->sw_next = NULL;
+		nodep->sw_prev = NULL;
+		topop->tier_head[tier] = nodep;
+		topop->tier_tail[tier] = nodep;
+		return;
+	}
+
+	if (discoveryOrder) {
+		// tail[tier]
+		nodep->sw_next = NULL;
+		nodep->sw_prev = topop->tier_tail[tier];
+		topop->tier_tail[tier]->sw_next = nodep;
+		topop->tier_tail[tier] = nodep;
+		return;
+	}
+
+	if (checkName) {
+		for (c = 0; c < strlen(nodeDesc); c++) {
+			if ((nodeDesc[c] >= '0') && (nodeDesc[c] <= '9')) {
+				if (c > 0) {
+					prefixLen = c;
+					suffixNum = strtoul(nodeDesc + prefixLen, NULL, 10);
+					break;
+				}
+			}
+		}
+	}
+
+	if (prefixLen > -1) {
+		curNodep = topop->tier_head[tier];
+		while (curNodep && (strncmp(sm_nodeDescString(curNodep), nodeDesc, prefixLen) < 0)) {
+			prevNodep = curNodep;
+			curNodep = curNodep->sw_next;
+		}
+
+		while (curNodep && (strncmp(sm_nodeDescString(curNodep), nodeDesc, prefixLen) == 0)) {
+			curSuffixNum = strtoul(sm_nodeDescString(curNodep) + prefixLen, &endptr, 10);
+
+			if (endptr == sm_nodeDescString(curNodep) + prefixLen) {
+				// alpha prefix of node inserted is subset of curNodep alpha prefix.
+				break;
+			}
+
+			if (suffixNum < curSuffixNum)
+				break;
+
+			prevNodep = curNodep;
+			curNodep = curNodep->sw_next;
+		}
+
+	} else {
+		curNodep = topop->tier_head[tier];
+		while (curNodep && (strcmp(sm_nodeDescString(curNodep), sm_nodeDescString(nodep)) < 0)) {
+			prevNodep = curNodep;
+			curNodep = curNodep->sw_next;
+		}
+	}
+
+	if (!prevNodep) {
+		// head[tier]
+		nodep->sw_prev = NULL;
+		nodep->sw_next = topop->tier_head[tier];
+		topop->tier_head[tier]->sw_prev = nodep;
+		topop->tier_head[tier] = nodep;
+
+	} else if (!curNodep) {
+		// tail[tier]
+		nodep->sw_next = NULL;
+		nodep->sw_prev = topop->tier_tail[tier];
+		topop->tier_tail[tier]->sw_next = nodep;
+		topop->tier_tail[tier] = nodep;
+	} else {
+		// insert
+		nodep->sw_next = prevNodep->sw_next;
+		nodep->sw_prev = curNodep->sw_prev;
+		curNodep->sw_prev = nodep;
+		prevNodep->sw_next = nodep;
+	}
+}
+
+static void
+dump_fattree_switches_personalities(Topology_t * topop)
+{
+	int t;
+	Port_t	*swportp, *nextPortp;
+	Node_t	*switchp, *nextNodep;
+
+	for (t=sm_rt_dscvy_config.Fattree.tierCount-1; t>=0; t--) {
+		// Process fattree info of all switches
+		for_all_tier_switches(topop, switchp, t) {
+			// Process fattree info of the switch ports
+			for_all_physical_ports(switchp, swportp) {
+				if (!sm_valid_port(swportp) || swportp->state <= IB_PORT_DOWN)
+					continue;
+
+				// Check neighbor node
+				nextNodep = sm_find_node(topop, swportp->nodeno);
+				if (!nextNodep) continue;
+
+				nextPortp = sm_get_port(nextNodep, swportp->portno);
+				if (!sm_valid_port(nextPortp) || nextPortp->state <= IB_PORT_DOWN)
+					continue;
+
+				if (nextNodep->nodeInfo.NodeType == NI_TYPE_SWITCH) {
+					IB_LOG_INFINI_INFO_FMT(__func__, "SW:%s,%d,%s,%d"FMT_PN",%s <-> SW:%s,%d,%s,%d"FMT_PN",%s",
+						sm_nodeDescString(switchp), switchp->tier, StlChipPersonalityToText(switchp->personality),
+						swportp->index, sm_GetLogPortName(swportp), StlPortPersonalityToText(swportp->portData->personality),
+						sm_nodeDescString(nextNodep), nextNodep->tier, StlChipPersonalityToText(nextNodep->personality),
+						nextPortp->index, sm_GetLogPortName(nextPortp), StlPortPersonalityToText(nextPortp->portData->personality));
+				} else {
+					IB_LOG_INFINI_INFO_FMT(__func__, "SW:%s,%d,%s,%d"FMT_PN",%s <-> HFI:%s,%d"FMT_PN,
+						sm_nodeDescString(switchp), switchp->tier, StlChipPersonalityToText(switchp->personality),
+						swportp->index, sm_GetLogPortName(swportp), StlPortPersonalityToText(swportp->portData->personality),
+						sm_nodeDescString(nextNodep), nextPortp->index, sm_GetLogPortName(nextPortp));
+				}
+			}
+		}
+	}
+}
+
+Status_t
+sm_routing_func_fattree_post_process_discovery(Topology_t *topop, Status_t discoveryStatus, void *context)
+{
+	Node_t		*switchp, *nodep;
+	Port_t		*swportp, *remotePortp;
+	bitset_t	processedSwitches;
+	uint8_t		trunkGrpCnt[255];
+	uint32_t	trunkGrpNode[255];
+	int			trunkCnt, i, t;
+
+	memset(trunkGrpCnt,0,sizeof(trunkGrpCnt));
+	if (topop->num_sws == 0) {
+		return VSTATUS_OK;
+	}
+
+	if (!bitset_init(&sm_pool, &processedSwitches, bitset_find_last_one(&new_switchesInUse)+1)) {
+		IB_LOG_ERROR0("No memory error.");
+		return VSTATUS_BAD;
+	}
+
+	// check for ca route last
+	if (strlen(sm_config.ftreeRouting.routeLast.member)) {
+		for_all_ca_nodes(topop, nodep) {
+			_is_route_last(nodep);
+		}
+	}
+
+	// init topop.MinTier to max value so Enqueue functions below can update properly
+	topop->minTier = sm_rt_dscvy_config.Fattree.tierCount;
+
+	// HFIs at lowest tier in fat tree, easier to process
+	if (sm_rt_dscvy_config.Fattree.fis_on_same_tier) {
+		for_all_switch_nodes(topop, switchp) {
+			// find tier0 switches
+			for_all_physical_ports(switchp, swportp) {
+				if (!sm_valid_port(swportp) ||
+					swportp->state <= IB_PORT_DOWN) continue;
+				nodep = sm_find_node(topop, swportp->nodeno);
+				if (!nodep) continue;
+				if (nodep->nodeInfo.NodeType == NI_TYPE_CA) {
+					swportp->portData->downlink = 1;
+					if (bitset_test(&processedSwitches, switchp->swIdx)) continue;
+	
+					_switch_enqueue(topop, switchp, 0, 1, sm_rt_dscvy_config.Fattree.converge);
+					validateTier(topop, switchp);
+					bitset_set(&processedSwitches, switchp->swIdx);
+				}
+			}
+		}
+
+		// move up tree	
+		for (t=1; t<sm_rt_dscvy_config.Fattree.tierCount; t++) {
+			for_all_tier_switches(topop, switchp, t-1) {
+				trunkCnt = 0;
+				for_all_physical_ports(switchp, swportp) {
+					if (!sm_valid_port(swportp) ||
+						swportp->state <= IB_PORT_DOWN) continue;
+					nodep = sm_find_node(topop, swportp->nodeno);
+					if (!nodep) continue;
+					if (nodep->nodeInfo.NodeType == NI_TYPE_CA) continue;
+					if (!bitset_test(&processedSwitches, nodep->swIdx) ||
+						(nodep->tier > switchp->tier)) {
+
+						// port is up link
+						swportp->portData->uplink = 1;
+ 						remotePortp=sm_find_port(topop, swportp->nodeno, swportp->portno);
+						if (remotePortp)
+							remotePortp->portData->downlink = 1;
+
+						_incr_trunk_count(switchp, swportp, &trunkCnt, trunkGrpCnt, trunkGrpNode);
+					}
+
+					if (bitset_test(&processedSwitches, nodep->swIdx)) continue;
+
+					_switch_enqueue(topop, nodep, t, 1, 0);
+					validateTier(topop, switchp);
+					bitset_set(&processedSwitches, nodep->swIdx);
+				}
+
+				_set_trunk_count(switchp, trunkCnt, trunkGrpCnt);
+			}
+
+			if (processedSwitches.nset_m == new_switchesInUse.nset_m) break;
+		}
+
+	} else {
+		// HFIs are at various tiers of tree, more difficult to determine tree structure
+		// Determine core switches from config information.
+		for_all_switch_nodes(topop, switchp) {
+			if (_is_core(switchp)) {
+				_switch_enqueue(topop, switchp, sm_rt_dscvy_config.Fattree.tierCount-1, 0, 0);
+				bitset_set(&processedSwitches, switchp->swIdx);
+			}
+		}
+	
+		// Work down from top tier that was just determined
+		for (t=sm_rt_dscvy_config.Fattree.tierCount-1; t>0; t--) {
+			for_all_tier_switches(topop, switchp, t) {
+				trunkCnt = 0;
+				for_all_physical_ports(switchp, swportp) {
+					if (!sm_valid_port(swportp) ||
+						swportp->state <= IB_PORT_DOWN) continue;
+
+					nodep = sm_find_node(topop, swportp->nodeno);
+					if (!nodep) continue;
+					if (nodep->nodeInfo.NodeType == NI_TYPE_CA) {
+						swportp->portData->downlink = 1;
+ 						continue;
+					}
+
+					if (!swportp->portData->uplink) {
+						// Higher tier hasn't set this port to uplink, must be down
+						swportp->portData->downlink = 1;
+ 						remotePortp=sm_find_port(topop, swportp->nodeno, swportp->portno);
+						if (remotePortp)
+							remotePortp->portData->uplink = 1;
+
+					} else {
+						if (nodep->tier > switchp->tier) {
+							_incr_trunk_count(switchp, swportp, &trunkCnt, trunkGrpCnt, trunkGrpNode);
+							continue;
+						}
+					}
+
+					if (bitset_test(&processedSwitches, nodep->swIdx)) continue;
+
+					_switch_enqueue(topop, nodep, t-1, 1, sm_rt_dscvy_config.Fattree.converge);
+					bitset_set(&processedSwitches, nodep->swIdx);
+				}
+
+				if (trunkCnt) {
+					_set_trunk_count(switchp, trunkCnt, trunkGrpCnt);
+				}
+			}
+		}
+
+		// Process lowest tier, calculating uplink trunk count
+		for_all_tier_switches(topop, switchp, 0) {
+			trunkCnt = 0;
+			for_all_physical_ports(switchp, swportp) {
+				if (!sm_valid_port(swportp) ||
+					swportp->state <= IB_PORT_DOWN) continue;
+				nodep = sm_find_node(topop, swportp->nodeno);
+				if (!nodep) continue;
+				if (nodep->nodeInfo.NodeType == NI_TYPE_CA) {
+					swportp->portData->downlink = 1;
+ 					continue;
+				}
+
+				_incr_trunk_count(switchp, swportp, &trunkCnt, trunkGrpCnt, trunkGrpNode);
+			}
+			_set_trunk_count(switchp, trunkCnt, trunkGrpCnt);
+		}
+	}
+
+	// List is sorted, index set post list create.
+	// Setup tier index for each switch
+	for (t=0; t<sm_rt_dscvy_config.Fattree.tierCount; t++) {
+		i = 0;
+		for_all_tier_switches(topop, switchp, t) {
+			switchp->tierIndex = i++;
+			
+			// IB_LOG_INFINI_INFO_FMT(__func__, "Switch %s tier %d, tierIndex %d",
+						// sm_nodeDescString(switchp), switchp->tier, switchp->tierIndex);
+
+			// Debug dump of fat tree info
+			if (sm_rt_dscvy_config.debug > SM_ROUTE_DISCOVERY_DEBUG_LEVEL_LOW) {
+				for_all_physical_ports(switchp, swportp) {
+					if (!sm_valid_port(swportp) || swportp->state <= IB_PORT_DOWN)
+						continue;
+					IB_LOG_INFINI_INFO_FMT(__func__, "Switch %s "FMT_STL_PORT": type %s tier %d, tierIndex %d, trunk %d",
+						sm_nodeDescString(switchp), STL_PORT_PRINTARGS(swportp),
+						swportp->portData->uplink ? "uplink" : (swportp->portData->downlink ? "downlink" : "unknown"),
+						switchp->tier, switchp->tierIndex, switchp->uplinkTrunkCnt);
+				}
+			}
+		}
+	}
+
+    if (sm_config.adaptiveRouting.enable && sm_config.adaptiveRouting.fineGrained) {
+        if (topop->num_nodes < SDR_8_ENTRY_THRESHOLD) {
+            topop->sdc = NUM_SDR_ENTRIES_8;
+        } else if (topop->num_nodes < SDR_4_ENTRY_THRESHOLD) {
+            topop->sdc = NUM_SDR_ENTRIES_4;
+        } else if (topop->num_nodes < SDR_2_ENTRY_THRESHOLD) {
+            topop->sdc = NUM_SDR_ENTRIES_2;
+        } else {
+            topop->sdc = NUM_SDR_ENTRIES_1;
+        }    
+    }
+
+	if (processedSwitches.nset_m == 0) {
+		IB_LOG_WARN0("Disabling fattree due to topology error, setting to shortestpath");
+		sm_shortestpath_make_routing_module(topop->routingModule);
+	}
+
+	if (processedSwitches.nset_m != new_switchesInUse.nset_m) {
+		// Bad config or edge switch with no HFIs online.
+		if (sm_rt_dscvy_config.Fattree.fis_on_same_tier) {
+			if (sm_rt_dscvy_config.debug)
+				IB_LOG_WARN_FMT(__func__, "Switch(es) unassigned to/out-of-bound (fattree) tier. All HFIs offline on edge switch or check TierCount in config file.");
+		} else {
+			IB_LOG_WARN_FMT(__func__, "Switch(es) unassigned to/out-of-bound (fattree) tier. Check fattree configuration.");
+		}
+	}
+
+	bitset_free(&processedSwitches);
+
+	return VSTATUS_OK;
+}
+
+Status_t
+sm_routing_func_fattree_init_switches_personalities(Topology_t * topop)
+{
+	int t, topTier = 0;
+	Port_t	*swportp, *nextPortp;
+	Node_t	*switchp, *nextNodep;
+	Status_t status = VSTATUS_OK;
+
+	/* 
+	 * Set Chip Personality for all switches 
+	 */
+	for (t=sm_rt_dscvy_config.Fattree.tierCount-1; t>=0; t--) {
+		// Process fattree info of all switches
+		for_all_tier_switches(topop, switchp, t) {
+			topTier = MAX(topTier, switchp->tier);
+
+			if (switchp->tier == topTier) {
+				if (switchp->tier == 1) {
+					topop->hlidInfo.edgeSwitches++;
+					sm_set_sw_chip_personality(switchp, CP_TIER_TREE_EDGE_SWITCH);
+				} else {
+					topop->hlidInfo.coreSwitches++;
+					sm_set_sw_chip_personality(switchp, CP_TIER_TREE_CORE_SWITCH);
+				}
+			} else {
+				switch (switchp->tier) {
+				case FT_1TIER_TREE:
+					topop->hlidInfo.edgeSwitches++;
+					sm_set_sw_chip_personality(switchp, CP_TIER_TREE_EDGE_SWITCH);
+					break;
+				case FT_2TIER_TREE:
+					topop->hlidInfo.aggSwitches++;
+					sm_set_sw_chip_personality(switchp, CP_TIER_TREE_AGG_SWITCH);	
+					break;
+				case FT_3TIER_TREE:
+					topop->hlidInfo.coreSwitches++;
+					sm_set_sw_chip_personality(switchp, CP_TIER_TREE_CORE_SWITCH);	
+					break;
+				default:
+					// Maximm tier currently supported for Chip & Port Personality
+					// feature is 3-tier
+					sm_set_sw_chip_personality(switchp, CP_MAX);
+					IB_LOG_WARN_FMT(__func__, "Unable to determine Chip Personality for switch %s: Unsupported fattree tier %d",
+						sm_nodeDescString(switchp), switchp->tier);
+					break;
+				}
+			}
+		}
+	}
+
+	/* 
+	 * Set Port Personality for all switch ports 
+	 */
+	for (t=sm_rt_dscvy_config.Fattree.tierCount-1; t>=0; t--) {
+		// Process fattree info of all tier switches
+		for_all_tier_switches(topop, switchp, t) {
+			// Process fattree info of the switch ports
+			for_all_physical_ports(switchp, swportp) {
+				if (!sm_valid_port(swportp) || swportp->state <= IB_PORT_DOWN)
+					continue;
+
+				sm_set_sw_port_personality(swportp, PP_NONE);
+
+				// Check neighbor node
+				nextNodep = sm_find_node(topop, swportp->nodeno);
+				if (!nextNodep) continue;
+
+				nextPortp = sm_get_port(nextNodep, swportp->portno);
+				if (!sm_valid_port(nextPortp) || nextPortp->state <= IB_PORT_DOWN)
+					continue;
+
+				if (sm_config.lid_strategy == LID_STRATEGY_HIERARCHICAL &&
+					sm_HftGuidSwitchMap != NULL) {
+					cl_map_item_t *cl_map_item =
+						cl_qmap_get(sm_HftGuidSwitchMap, switchp->nodeInfo.NodeGUID);
+
+					if (cl_map_item != cl_qmap_end(sm_HftGuidSwitchMap)) {
+						// If a fault occurred, then the previous routes used to initially discovery
+						// the switch might have been impacted; thereby, changing the discovery sequence
+						// of when the SM discovers the switch.
+						//
+						// Check the HFT GUID Switch Map, as an initial sanity check of the
+						// Chip Personality and tier.
+						(void)check_group_hft_guid_switch_map(switchp, NULL, NULL, NULL, 1, cl_map_item);
+					}
+				}
+
+				switch (switchp->personality) {
+				case CP_TIER_TREE_EDGE_SWITCH:
+					// In at least 1-tier fattree (or higher x-tier fattree)
+					if (nextNodep->nodeInfo.NodeType == NI_TYPE_CA) {
+						// Only assign personality to the switch port. HFIs do not
+						// have chip and port personalities.
+						sm_set_sw_port_personality(swportp, PP_TIER_TREE_HFI_PORT);
+						switchp->processorDownLinks = 1;
+						bitset_set(&switchp->downLinks, swportp->index);
+						// Add port to down links port group.
+						switchp->downLinksPortGroup[switchp->downLinksPortGroupCount++] = swportp->index;
+					} else {
+						switch (nextNodep->personality) {
+						case CP_TIER_TREE_EDGE_SWITCH:
+							// In 1-tier fattree
+							sm_set_sw_port_personality(swportp, PP_TIER_TREE_EDGE_PORT);	// 1-tier fattree
+							break;
+						case CP_TIER_TREE_AGG_SWITCH:
+							// In at least 3-tier fattree (or higher x-tier fattree)
+							sm_set_sw_port_personality(swportp, PP_TIER_TREE_EDGE_AGG_PORT);
+							bitset_set(&switchp->upLinks, swportp->index);
+							// Add port to up links port group.
+							switchp->upLinksPortGroup[switchp->upLinksPortGroupCount++] = swportp->index;
+							break;
+						case CP_TIER_TREE_CORE_SWITCH:
+							// In at least 2-tier fattree (or higher x-tier fattree)
+							sm_set_sw_port_personality(swportp, PP_TIER_TREE_CORE_PORT);
+							bitset_set(&switchp->upLinks, swportp->index);
+							// Add port to up links port group.
+							switchp->upLinksPortGroup[switchp->upLinksPortGroupCount++] = swportp->index;
+							break;
+						default:
+							// Unexpected chip personality
+							sm_set_sw_port_personality(swportp, PP_MAX);
+							IB_LOG_WARN_FMT(__func__, "Unexpected Fattree chip personality for Edge neighbor switch %s: %d, %s",
+								sm_nodeDescString(nextNodep), nextNodep->personality, StlChipPersonalityToText(nextNodep->personality));
+							break;
+						}
+					}
+					break;
+
+				case CP_TIER_TREE_AGG_SWITCH:
+					// In at least 3-tier fattree (or higher x-tier fattree)
+					switch (nextNodep->personality) {
+					case CP_TIER_TREE_EDGE_SWITCH:
+						sm_set_sw_port_personality(swportp, PP_TIER_TREE_EDGE_PORT);
+						bitset_set(&switchp->downLinks, swportp->index);
+						// Add port to down links port group.
+						switchp->downLinksPortGroup[switchp->downLinksPortGroupCount++] = swportp->index;
+						break;
+					case CP_TIER_TREE_CORE_SWITCH:
+						sm_set_sw_port_personality(swportp, PP_TIER_TREE_CORE_PORT);
+						bitset_set(&switchp->upLinks, swportp->index);
+						// Add port to up links port group.
+						switchp->upLinksPortGroup[switchp->upLinksPortGroupCount++] = swportp->index;
+						break;
+					default:
+						// Unexpected chip personality
+						sm_set_sw_port_personality(swportp, PP_MAX);
+						IB_LOG_WARN_FMT(__func__, "Unexpected Fattree chip personality for Aggregate neighbor switch %s: %d, %s",
+							sm_nodeDescString(nextNodep), nextNodep->personality, StlChipPersonalityToText(nextNodep->personality));
+						break;
+					}
+					break;
+
+				case CP_TIER_TREE_CORE_SWITCH:
+					// In at least 2-tier fattree (or higher x-tier fattree)
+					switch (nextNodep->personality) {
+					case CP_TIER_TREE_AGG_SWITCH:
+						sm_set_sw_port_personality(swportp, PP_TIER_TREE_CORE_AGG_PORT);
+						bitset_set(&switchp->downLinks, swportp->index);
+						// Add port to down links port group.
+						switchp->downLinksPortGroup[switchp->downLinksPortGroupCount++] = swportp->index;
+						break;
+					case CP_TIER_TREE_EDGE_SWITCH:
+						sm_set_sw_port_personality(swportp, PP_TIER_TREE_EDGE_PORT);
+						bitset_set(&switchp->downLinks, swportp->index);
+						// Add port to down links port group.
+						switchp->downLinksPortGroup[switchp->downLinksPortGroupCount++] = swportp->index;
+						break;
+					default:
+						// Unexpected chip personality
+						sm_set_sw_port_personality(swportp, PP_MAX);
+						IB_LOG_WARN_FMT(__func__, "Unexpected Fattree chip personality for Core neighbor switch %s: %d, %s",
+							sm_nodeDescString(nextNodep), nextNodep->personality, StlChipPersonalityToText(nextNodep->personality));
+						break;
+					}
+					break;
+
+				default:
+					// Unknown chip personality
+					sm_set_sw_port_personality(swportp, PP_MAX);
+					IB_LOG_WARN_FMT(__func__, "Invalid Fattree chip personality for switch %s: %d, %s",
+						sm_nodeDescString(switchp), switchp->personality, StlChipPersonalityToText(switchp->personality));
+					break;
+				}
+
+				if (sm_rt_dscvy_config.debug > SM_ROUTE_DISCOVERY_DEBUG_LEVEL_LOW) {
+					IB_LOG_INFINI_INFO_FMT(__func__, "Switch %s "FMT_STL_PORT": type %s tier %d, tierIndex %d, trunk %d CP: %d, %s PP: %d, %s",
+						sm_nodeDescString(switchp), STL_PORT_PRINTARGS(swportp),
+						swportp->portData->uplink ? "uplink" : (swportp->portData->downlink ? "downlink" : "unknown"),
+						switchp->tier, switchp->tierIndex, switchp->uplinkTrunkCnt,
+						switchp->personality, StlChipPersonalityToText(switchp->personality),
+						swportp->portData->personality, StlPortPersonalityToText(swportp->portData->personality));
+				}
+			}
+		}
+	}
+
+	if (sm_rt_dscvy_config.debug > SM_ROUTE_DISCOVERY_DEBUG_LEVEL_MEDIUM) {
+		(void)dump_fattree_switches_personalities(topop);
+	}
+
+	if (sm_config.lid_strategy == LID_STRATEGY_HIERARCHICAL) {
+		// Determine the routnig method to be used to generate HLID
+		topop->hlidRouteMethod = sm_get_hlid_route_method(topop);
+		if (topop->hlidRouteMethod == HLID_ROUTE_BY_GROUP) {
+			status = sm_fattree_hlid_init_switches_groups(topop);
+		}
+	}
+
+	return status;
+}
+
 
 RoutingFuncs_t defaultRoutingFuncs = {
     pre_process_discovery:		sm_routing_func_pre_process_discovery_noop,
@@ -1754,6 +2832,9 @@ RoutingFuncs_t defaultRoutingFuncs = {
     initialize_cost_matrix:		sm_routing_func_init_cost_matrix_floyds,
     calculate_cost_matrix:		sm_routing_func_calc_cost_matrix_floyds,
     routing_mode:				sm_routing_func_routing_mode_linear,
+    get_hierarchical_lid:		sm_routing_func_get_reserved_lid,
+    get_hierarchical_selects:	sm_routing_func_get_hier_selects_none,
+    override_in_use:			sm_routing_func_false,
     requires_dr:				sm_routing_func_node_false,
     extended_scsc_in_use:		sm_routing_func_false,
     copy_routing:				sm_routing_func_copy_routing_lfts,
@@ -1771,9 +2852,13 @@ RoutingFuncs_t defaultRoutingFuncs = {
     select_vlvf_map:			sm_routing_func_select_vlvf_map,
     select_vlbw_map:			sm_routing_func_select_vlbw_map,
     select_scvlr_map:			sm_routing_func_select_scvlr_map,
+    select_sitscvlt_map:		sm_routing_func_select_sitscvlt_map_fixedmap,
     fill_stl_vlarb_table:		sm_routing_func_fill_stl_vlarb_table,
     select_path_lids:			sm_routing_func_select_path_lids,
     process_swIdx_change:		sm_routing_func_process_swIdx_change_noop,
+    fill_stl_downstream_portmap:sm_routing_func_fill_stl_downstream_portmap,
+	fill_stl_switch_telemetry_exchange: sm_routing_func_fill_stl_switch_telemetry_exchange,
+	fill_stl_switch_congestion_exchange: sm_routing_func_fill_stl_switch_congestion_exchange,
     check_switch_path_change:	sm_routing_func_check_switch_path_change,
     needs_routing_recalc: 		sm_routing_func_needs_lft_recalc,
     can_send_partial_routes:	sm_routing_func_false,

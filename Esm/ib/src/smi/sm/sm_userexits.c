@@ -1,6 +1,7 @@
 /* BEGIN_ICS_COPYRIGHT7 ****************************************
 
 Copyright (c) 2015-2020, Intel Corporation
+Copyright (c) 2021-2026, Cornelis Networks
 
 Redistribution and use in source and binary forms, with or without
 modification, are permitted provided that the following conditions are met:
@@ -10,7 +11,7 @@ modification, are permitted provided that the following conditions are met:
     * Redistributions in binary form must reproduce the above copyright
       notice, this list of conditions and the following disclaimer in the
       documentation and/or other materials provided with the distribution.
-    * Neither the name of Intel Corporation nor the names of its contributors
+    * Neither the name of Cornelis Networks nor the names of its contributors
       may be used to endorse or promote products derived from this software
       without specific prior written permission.
 
@@ -224,13 +225,15 @@ loopTest_userexit_updateLft(Topology_t *topop, Node_t *cnp) {
             if (cnp->index == loopPath->nodeIdx[j]) {
                 nodeLftUpdatedForLoop = 1;
                 // update lft for this lid for this switch
-                cnp->lft[loopPath->lid] = loopPath->path[j];
+                cnp->lft[loopPath->lid] =
+					sm_routing_get_lft_port_entry(cnp, loopPath->lid, loopPath->path[j]);
             }
 			if (esmLoopTestFast) {
 				//update lft for the reverse path lid
 				outPortp = sm_find_port(topop, loopPath->nodeIdx[j], loopPath->path[j]);
 				if (outPortp && (cnp->index == outPortp->nodeno)) {
-					cnp->lft[loopPath->lid + 1] = outPortp->portno;
+					cnp->lft[loopPath->lid + 1] =
+						sm_routing_get_lft_port_entry(cnp, loopPath->lid + 1, outPortp->portno);
 				}
 			}
         }
@@ -259,9 +262,11 @@ loopTest_userexit_updateLft(Topology_t *topop, Node_t *cnp) {
 							   "updating node[%d], lft[0x%x] to port %d.....", 
 							   nodep->index, loopPath->lid, loopNode->path[i]);
 					}
-                    nodep->lft[loopPath->lid] = loopNode->path[i];
+                    nodep->lft[loopPath->lid] =
+						sm_routing_get_lft_port_entry(nodep, loopPath->lid, loopNode->path[i]);
 					if (esmLoopTestFast) {
-						nodep->lft[loopPath->lid+1] = loopNode->path[i]; //reverse path
+						nodep->lft[loopPath->lid+1] =
+							sm_routing_get_lft_port_entry(nodep, loopPath->lid+1, loopNode->path[i]); //reverse path
 					}
                 } 
                 if (i < loopNode->path[0]) {
@@ -621,7 +626,7 @@ findLoopPaths_quick(Topology_t *top)
                 continue;
 			if (smDebugPerf) {
 				IB_LOG_INFO_FMT(__func__,
-					   "checking for paths from node %d:"FMT_U64":%d",node->index, node->nodeInfo.NodeGUID, portp->index);
+					   "checking for paths from node %d:"FMT_U64":%d"FMT_PN,node->index, node->nodeInfo.NodeGUID, portp->index, sm_GetLogPortName(portp));
 			}
 			found = 0;
             if (portp->nodeno == thisNodeIndex) {
@@ -659,7 +664,7 @@ findLoopPaths_quick(Topology_t *top)
 				  for (i = 0; i < n2_count; i++) {
 						bkup_loop_path = 0;
 						bkup_path_loopweight = 0;
-						//try and find atleast esmLoopTestMinISLRedundancy loop paths for this ISL between node and n2p
+						//try and find at least esmLoopTestMinISLRedundancy loop paths for this ISL between node and n2p
 						if (found && (portp->portData->inLoopCount >= esmLoopTestMinISLRedundancy))
 							break;
 						n2portp = sm_get_port(n2p, n2Arr[i].portno);
@@ -670,8 +675,8 @@ findLoopPaths_quick(Topology_t *top)
 
 						if (smDebugPerf) {
 							IB_LOG_INFO_FMT(__func__,
-								   "checking for 2 link paths from node %d:"FMT_U64":%d through %d:"FMT_U64":%d",
-								   node->index, node->nodeInfo.NodeGUID, portp->index, n2p->index, n2p->nodeInfo.NodeGUID, n2portp->index);
+								   "checking for 2 link paths from node %d:"FMT_U64":%d"FMT_PN" through %d:"FMT_U64":%d"FMT_PN,
+								   node->index, node->nodeInfo.NodeGUID, portp->index, sm_GetLogPortName(portp), n2p->index, n2p->nodeInfo.NodeGUID, n2portp->index, sm_GetLogPortName(n2portp));
 						}
                         if (n2portp->nodeno == thisNodeIndex) {
                             nodeIdx[0] = path[0] = 2;
@@ -696,8 +701,8 @@ findLoopPaths_quick(Topology_t *top)
 
                     		if (smDebugPerf) {
 								IB_LOG_INFO_FMT(__func__,
-									   "found 2 link loop through %d:"FMT_U64":%d and %d:"FMT_U64":%d", 
-									   node->index, node->nodeInfo.NodeGUID, portp->index, n2p->index, n2p->nodeInfo.NodeGUID, n2portp->index);
+									   "found 2 link loop through %d:"FMT_U64":%d"FMT_PN" and %d:"FMT_U64":%d"FMT_PN, 
+									   node->index, node->nodeInfo.NodeGUID, portp->index, sm_GetLogPortName(portp), n2p->index, n2p->nodeInfo.NodeGUID, n2portp->index, sm_GetLogPortName(n2portp));
 							}
                             if ((status = buildPathList(top, node, portp, nodeIdx, path)) != VSTATUS_OK) {
                                 IB_LOG_ERRORLX("can't allocate space for loop Path from node ", node->nodeInfo.NodeGUID);
@@ -730,9 +735,9 @@ findLoopPaths_quick(Topology_t *top)
 
 									if (smDebugPerf) {
 										IB_LOG_INFO_FMT(__func__,
-											   "checking for 3 link paths from node %d:"FMT_U64":%d through %d:"FMT_U64":%d and %d:"FMT_U64":%d",
-										   node->index, node->nodeInfo.NodeGUID, portp->index, n2p->index, n2p->nodeInfo.NodeGUID, n2portp->index, 
-											   n3p->index, n3p->nodeInfo.NodeGUID, n3portp->index);
+											   "checking for 3 link paths from node %d:"FMT_U64":%d"FMT_PN" through %d:"FMT_U64":%d"FMT_PN" and %d:"FMT_U64":%d"FMT_PN,
+										   node->index, node->nodeInfo.NodeGUID, portp->index, sm_GetLogPortName(portp), n2p->index, n2p->nodeInfo.NodeGUID, n2portp->index, sm_GetLogPortName(n2portp), 
+											   n3p->index, n3p->nodeInfo.NodeGUID, n3portp->index, sm_GetLogPortName(n3portp));
 									}
                                     if (n3portp->nodeno == thisNodeIndex) {
 										if (n3portp->portno == portp->index)
@@ -777,10 +782,10 @@ findLoopPaths_quick(Topology_t *top)
 
 										if (smDebugPerf) {
 											IB_LOG_INFO_FMT(__func__,
-												   "found 3 link loop through %d:"FMT_U64":%d and %d:"FMT_U64":%d and %d:"FMT_U64":%d", 
-												   node->index, node->nodeInfo.NodeGUID, portp->index,
-												   n2p->index, n2p->nodeInfo.NodeGUID, n2portp->index, 
-												   n3p->index, n3p->nodeInfo.NodeGUID, n3portp->index);
+												   "found 3 link loop through %d:"FMT_U64":%d"FMT_PN" and %d:"FMT_U64":%d"FMT_PN" and %d:"FMT_U64":%d"FMT_PN, 
+												   node->index, node->nodeInfo.NodeGUID, portp->index, sm_GetLogPortName(portp),
+												   n2p->index, n2p->nodeInfo.NodeGUID, n2portp->index, sm_GetLogPortName(n2portp), 
+												   n3p->index, n3p->nodeInfo.NodeGUID, n3portp->index, sm_GetLogPortName(n3portp));
 										}
                                         if ((status = buildPathList(top, node, portp, nodeIdx, path)) != VSTATUS_OK) {
                                             IB_LOG_ERRORLX("can't allocate space for loop Path from node ", node->nodeInfo.NodeGUID);
@@ -863,9 +868,9 @@ findLoopPaths_quick(Topology_t *top)
 
 													if (smDebugPerf) {
 														IB_LOG_INFO_FMT(__func__,
-															   "found 4 link loop through %d:"FMT_U64":%d and %d:"FMT_U64":%d and %d:"FMT_U64":%d and %d:"FMT_U64":%d", 
-															   node->index, node->nodeInfo.NodeGUID, portp->index, n2p->index, n2p->nodeInfo.NodeGUID, n2portp->index, 
-															   n3p->index, n3p->nodeInfo.NodeGUID, n3portp->index, n4p->index, n4p->nodeInfo.NodeGUID, n4portp->index);
+															   "found 4 link loop through %d:"FMT_U64":%d"FMT_PN" and %d:"FMT_U64":%d"FMT_PN" and %d:"FMT_U64":%d"FMT_PN" and %d:"FMT_U64":%d"FMT_PN, 
+															   node->index, node->nodeInfo.NodeGUID, portp->index, sm_GetLogPortName(portp), n2p->index, n2p->nodeInfo.NodeGUID, n2portp->index, sm_GetLogPortName(n2portp), 
+															   n3p->index, n3p->nodeInfo.NodeGUID, n3portp->index, sm_GetLogPortName(n3portp), n4p->index, n4p->nodeInfo.NodeGUID, n4portp->index, sm_GetLogPortName(n4portp));
 													}
                                                     if ((status = buildPathList(top, node, portp, nodeIdx, path)) != VSTATUS_OK) {
                                                         IB_LOG_ERRORLX("can't allocate space for loop Path from node ", node->nodeInfo.NodeGUID);
@@ -993,7 +998,7 @@ loopTest_userexit_findPaths(Topology_t *top) {
                 continue;
 			if (smDebugPerf) {
 				IB_LOG_INFO_FMT(__func__,
-					   "checking for paths from node %d:"FMT_U64":%d",node->index, node->nodeInfo.NodeGUID, portp->index);
+					   "checking for paths from node %d:"FMT_U64":%d"FMT_PN,node->index, node->nodeInfo.NodeGUID, portp->index, sm_GetLogPortName(portp));
 			}
             if (portp->nodeno == thisNodeIndex) {
                 // build up the path list
@@ -1018,8 +1023,8 @@ loopTest_userexit_findPaths(Topology_t *top) {
                             continue;
 						if (smDebugPerf) {
 							IB_LOG_INFO_FMT(__func__,
-								   "checking for 2 link paths from node %d:"FMT_U64":%d through %d:"FMT_U64":%d",
-								   node->index, node->nodeInfo.NodeGUID, portp->index, n2p->index, n2p->nodeInfo.NodeGUID, n2portp->index);
+								   "checking for 2 link paths from node %d:"FMT_U64":%d"FMT_PN" through %d:"FMT_U64":%d"FMT_PN,
+								   node->index, node->nodeInfo.NodeGUID, portp->index, sm_GetLogPortName(portp), n2p->index, n2p->nodeInfo.NodeGUID, n2portp->index, sm_GetLogPortName(n2portp));
 						}
                         if (n2portp->nodeno == thisNodeIndex) {
                             nodeIdx[0] = path[0] = 2;
@@ -1029,8 +1034,8 @@ loopTest_userexit_findPaths(Topology_t *top) {
                             nodeIdx[2] = n2p->index;
 							if (smDebugPerf) {
 								IB_LOG_INFO_FMT(__func__,
-									   "found 2 link loop through %d:"FMT_U64":%d and %d:"FMT_U64":%d", 
-									   node->index, node->nodeInfo.NodeGUID, portp->index, n2p->index, n2p->nodeInfo.NodeGUID, n2portp->index);
+									   "found 2 link loop through %d:"FMT_U64":%d"FMT_PN" and %d:"FMT_U64":%d"FMT_PN, 
+									   node->index, node->nodeInfo.NodeGUID, portp->index, sm_GetLogPortName(portp), n2p->index, n2p->nodeInfo.NodeGUID, n2portp->index, sm_GetLogPortName(n2portp));
 							}
                             if ((status = buildPathList(top, node, portp, nodeIdx, path)) != VSTATUS_OK) {
                                 IB_LOG_ERRORLX("can't allocate space for loop Path from node ", node->nodeInfo.NodeGUID);
@@ -1051,9 +1056,9 @@ loopTest_userexit_findPaths(Topology_t *top) {
                                         (n2portp->portno == n3portp->index)) continue;
 									if (smDebugPerf) {
 										IB_LOG_INFO_FMT(__func__,
-											   "checking for 3 link paths from node %d:"FMT_U64":%d through %d:"FMT_U64":%d and %d:"FMT_U64":%d",
-											   node->index, node->nodeInfo.NodeGUID, portp->index, n2p->index, n2p->nodeInfo.NodeGUID, n2portp->index, 
-											   n3p->index, n3p->nodeInfo.NodeGUID, n3portp->index);
+											   "checking for 3 link paths from node %d:"FMT_U64":%d"FMT_PN" through %d:"FMT_U64":%d"FMT_PN" and %d:"FMT_U64":%d"FMT_PN,
+											   node->index, node->nodeInfo.NodeGUID, portp->index, sm_GetLogPortName(portp), n2p->index, n2p->nodeInfo.NodeGUID, n2portp->index, sm_GetLogPortName(n2portp), 
+											   n3p->index, n3p->nodeInfo.NodeGUID, n3portp->index, sm_GetLogPortName(n3portp));
 									}
                                     if (n3portp->nodeno == thisNodeIndex) {
                                         nodeIdx[0] = path[0] = 3;
@@ -1065,10 +1070,10 @@ loopTest_userexit_findPaths(Topology_t *top) {
                                         nodeIdx[3] = n3p->index;
 										if (smDebugPerf) {
 											IB_LOG_INFO_FMT(__func__,
-												   "found 3 link loop through %d:"FMT_U64":%d and %d:"FMT_U64":%d and %d:"FMT_U64":%d", 
-												   node->index, node->nodeInfo.NodeGUID, portp->index,
-												   n2p->index, n2p->nodeInfo.NodeGUID, n2portp->index, 
-												   n3p->index, n3p->nodeInfo.NodeGUID, n3portp->index);
+												   "found 3 link loop through %d:"FMT_U64":%d"FMT_PN" and %d:"FMT_U64":%d"FMT_PN" and %d:"FMT_U64":%d"FMT_PN, 
+												   node->index, node->nodeInfo.NodeGUID, portp->index, sm_GetLogPortName(portp),
+												   n2p->index, n2p->nodeInfo.NodeGUID, n2portp->index, sm_GetLogPortName(n2portp), 
+												   n3p->index, n3p->nodeInfo.NodeGUID, n3portp->index, sm_GetLogPortName(n3portp));
 										}
                                         if ((status = buildPathList(top, node, portp, nodeIdx, path)) != VSTATUS_OK) {
                                             IB_LOG_ERRORLX("can't allocate space for loop Path from node ", node->nodeInfo.NodeGUID);
@@ -1099,9 +1104,9 @@ loopTest_userexit_findPaths(Topology_t *top) {
                                                     nodeIdx[4] = n4p->index;
 													if (smDebugPerf) {
 														IB_LOG_INFO_FMT(__func__,
-															   "found 4 link loop through %d:"FMT_U64":%d and %d:"FMT_U64":%d and %d:"FMT_U64":%d and %d:"FMT_U64":%d", 
-															   node->index, node->nodeInfo.NodeGUID, portp->index, n2p->index, n2p->nodeInfo.NodeGUID, n2portp->index, 
-															   n3p->index, n3p->nodeInfo.NodeGUID, n3portp->index, n4p->index, n4p->nodeInfo.NodeGUID, n4portp->index);
+															   "found 4 link loop through %d:"FMT_U64":%d"FMT_PN" and %d:"FMT_U64":%d"FMT_PN" and %d:"FMT_U64":%d"FMT_PN" and %d:"FMT_U64":%d"FMT_PN, 
+															   node->index, node->nodeInfo.NodeGUID, portp->index, sm_GetLogPortName(portp), n2p->index, n2p->nodeInfo.NodeGUID, n2portp->index, sm_GetLogPortName(n2portp), 
+															   n3p->index, n3p->nodeInfo.NodeGUID, n3portp->index, sm_GetLogPortName(n3portp), n4p->index, n4p->nodeInfo.NodeGUID, n4portp->index, sm_GetLogPortName(n4portp));
 													}
                                                     if ((status = buildPathList(top, node, portp, nodeIdx, path)) != VSTATUS_OK) {
                                                         IB_LOG_ERRORLX("can't allocate space for loop Path from node ", node->nodeInfo.NodeGUID);

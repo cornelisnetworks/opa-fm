@@ -1,6 +1,7 @@
 /* BEGIN_ICS_COPYRIGHT4 ****************************************
 
 Copyright (c) 2015, Intel Corporation
+Copyright (c) 2021-2026, Cornelis Networks
 
 Redistribution and use in source and binary forms, with or without
 modification, are permitted provided that the following conditions are met:
@@ -10,7 +11,7 @@ modification, are permitted provided that the following conditions are met:
     * Redistributions in binary form must reproduce the above copyright
       notice, this list of conditions and the following disclaimer in the
      documentation and/or other materials provided with the distribution.
-    * Neither the name of Intel Corporation nor the names of its contributors
+    * Neither the name of Cornelis Networks nor the names of its contributors
       may be used to endorse or promote products derived from this software
       without specific prior written permission.
 
@@ -48,7 +49,7 @@ OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 // subscribe/unsubsribe operation outstanding at the SM at a time.
 // This way we can be assured of the order they are processed (if there
 // were more than 1 queued to SD, SD retries could result in them being
-// processed by the SM in an unpredicatable order).
+// processed by the SM in an unpredictable order).
 //
 // A TRAP_REFERENCE is retained for each trap on a given port which has a
 // request outstanding or has local clients registered.  Only once there is no
@@ -93,7 +94,7 @@ static SPIN_LOCK     SubscribedTrapsListLock;
 // Delays used when queuing a timer to issue subscribe/unsubscribe later
 #define RETRY_DELAY 	1000	// 1 second in ms, retry a failure
 #define PORT_DOWN_DELAY 60000 	// 1 minute in ms, retry a send/down failure
-#define DEFER_DELAY 	1000 	// 1 second in ms, defer to releave SA
+#define DEFER_DELAY 	1000 	// 1 second in ms, defer to relieve SA
 
 static int           SubscribeInitialized = 0;
 
@@ -450,7 +451,7 @@ IncrementTrapUsageCount(uint16 TrapNumber, EUI64 PortGuid)
 	}
 
 process:
-	// Subscribe as needed, defer since its likely we are just starting
+	// Subscribe as needed, defer since it's likely we are just starting
 	// the drivers and SA may not yet be ready for operations
 	ProcessTrapStateChange(pTrapReference, DEFER_DELAY);
 	SpinLockRelease(&SubscribedTrapsListLock);

@@ -1,6 +1,7 @@
 /* BEGIN_ICS_COPYRIGHT2 ****************************************
 
 Copyright (c) 2015-2020, Intel Corporation
+Copyright (c) 2021-2026, Cornelis Networks
 
 Redistribution and use in source and binary forms, with or without
 modification, are permitted provided that the following conditions are met:
@@ -10,7 +11,7 @@ modification, are permitted provided that the following conditions are met:
     * Redistributions in binary form must reproduce the above copyright
       notice, this list of conditions and the following disclaimer in the
       documentation and/or other materials provided with the distribution.
-    * Neither the name of Intel Corporation nor the names of its contributors
+    * Neither the name of Cornelis Networks nor the names of its contributors
       may be used to endorse or promote products derived from this software
       without specific prior written permission.
 
@@ -96,10 +97,10 @@ static int g_if3_ssl_x509_store_inited=0;
 static X509_STORE *g_if3_ssl_x509_store = NULL;
 
 #ifdef __VXWORKS__
-static Lock_t * g_if3_thread_mutexs = NULL;
+static Lock_t * g_if3_thread_mutexes = NULL;
 #else
 static int g_if3_ssl_ec_inited = 0;
-static pthread_mutex_t * g_if3_thread_mutexs = NULL;
+static pthread_mutex_t * g_if3_thread_mutexes = NULL;
 #endif
 
 void if3_ssl_print_ciphers(SSL *ssl)
@@ -156,15 +157,15 @@ static void if3_ssl_locking_callback(int mode, int type, const char *file, int l
 { 
 #ifdef __LINUX__
     if (mode & CRYPTO_LOCK) {
-        pthread_mutex_lock(&g_if3_thread_mutexs[type]);
+        pthread_mutex_lock(&g_if3_thread_mutexes[type]);
     } else {
-        pthread_mutex_unlock(&g_if3_thread_mutexs[type]);
+        pthread_mutex_unlock(&g_if3_thread_mutexes[type]);
     }
 #else
     if (mode & CRYPTO_LOCK) {
-        vs_lock(&g_if3_thread_mutexs[type]);
+        vs_lock(&g_if3_thread_mutexes[type]);
     } else {
-        vs_unlock(&g_if3_thread_mutexs[type]);
+        vs_unlock(&g_if3_thread_mutexes[type]);
     }
 #endif
 }
@@ -173,7 +174,7 @@ static void if3_ssl_locking_callback(int mode, int type, const char *file, int l
 static Status_t if3_ssl_thread_setup(Pool_t *pool)
 {
     Status_t status = VSTATUS_OK; 
-    int rc, mutex, mutexsLength;
+    int rc, mutex, mutexesLength;
     int totalMutexs = CRYPTO_num_locks();     
 
     // allocate and initialize the mutex table required by OpenSSL to support
@@ -187,34 +188,34 @@ static Status_t if3_ssl_thread_setup(Pool_t *pool)
     g_if3_ssl_thread_pool = pool;
 
 #ifdef __LINUX__
-    mutexsLength = totalMutexs * sizeof(pthread_mutex_t);
+    mutexesLength = totalMutexs * sizeof(pthread_mutex_t);
 #else
-    mutexsLength = totalMutexs * sizeof(Lock_t);
+    mutexesLength = totalMutexs * sizeof(Lock_t);
 #endif
 
-    rc = vs_pool_alloc(g_if3_ssl_thread_pool, mutexsLength, (void *)&g_if3_thread_mutexs); 
+    rc = vs_pool_alloc(g_if3_ssl_thread_pool, mutexesLength, (void *)&g_if3_thread_mutexes); 
     if (rc != VSTATUS_OK) {
         status = VSTATUS_NOMEM; 
         IB_LOG_ERROR_FMT(__func__, "Failed to allocate SSL/TLS mutex table: rc %d", rc);
     } else {
-        // initialize the mutexs
+        // initialize the mutexes
         for (mutex = 0; mutex < totalMutexs; mutex++) {
 #ifdef __LINUX__
-            pthread_mutex_init(&g_if3_thread_mutexs[mutex], NULL);
+            pthread_mutex_init(&g_if3_thread_mutexes[mutex], NULL);
 #else
-            status = vs_lock_init(&g_if3_thread_mutexs[mutex], VLOCK_FREE, VLOCK_THREAD);
+            status = vs_lock_init(&g_if3_thread_mutexes[mutex], VLOCK_FREE, VLOCK_THREAD);
             if (status != VSTATUS_OK) {
                 IB_LOG_ERROR_FMT(__func__, "Failed to initialize SSL/TLS mutex table");
-                // deallocate the mutexs table
-                vs_pool_free(g_if3_ssl_thread_pool, (void *)g_if3_thread_mutexs);
-                g_if3_thread_mutexs = NULL;
+                // deallocate the mutexes table
+                vs_pool_free(g_if3_ssl_thread_pool, (void *)g_if3_thread_mutexes);
+                g_if3_thread_mutexes = NULL;
                 break;
             }
 #endif
         }
 
         // set the callback routines that are used by OpenSSL to interface with
-        // the mutexs
+        // the mutexes
         if (!status) {
 #if (OPENSSL_VERSION_NUMBER < 0x10100000L) || defined(__VXWORKS__)
 #if defined(__LINUX__) || (defined(__VXWORKS__) && !defined(OPENSSL_NO_ENGINE))
@@ -231,7 +232,7 @@ static Status_t if3_ssl_thread_setup(Pool_t *pool)
 static void if3_ssl_seed_prng_init(void)
 {
     // FIXME: cjking - Implement this routine that will be responsible for
-    // initalizing the Pseudorandom Number Generator (PRNG).
+    // initializing the Pseudorandom Number Generator (PRNG).
 }
 
 static DH * if3_ssl_tmp_dh_callback(SSL *ssl, int is_export, int keylength)
@@ -286,7 +287,7 @@ static Status_t if3_ssl_post_connection_cert_check(X509 *cert)
 
 #ifdef IF3_SSL_VALIDATE_CERT_DNS_FIELD
     // check for the fully qualified domain name (DNS name) specified in
-    // the certificate. Fist check the dNSName field of the subjectAltName
+    // the certificate. First check the dNSName field of the subjectAltName
     // extension.
     if ((cnt = X509_get_ext_count(cert)) > 0) {
         for (i = 0; i < cnt; i++) {
@@ -350,25 +351,25 @@ void if3_ssl_thread_cleanup(void)
          
     if (g_if3_ssl_thread_pool) {
         // reset the callback routines that are used by OpenSSL to interface with
-        // the mutexs
+        // the mutexes
 #if defined(__LINUX__) || (defined(__VXWORKS__) && !defined(OPENSSL_NO_ENGINE))
         CRYPTO_set_id_callback(NULL);
 #endif
         CRYPTO_set_locking_callback(NULL);
 
-        if (g_if3_thread_mutexs) {
-            // deallocating the mutexs
+        if (g_if3_thread_mutexes) {
+            // deallocating the mutexes
             for (mutex = 0; mutex < totalMutexs; mutex++) {
 #ifdef __LINUX__
-                pthread_mutex_destroy(&g_if3_thread_mutexs[mutex]);
+                pthread_mutex_destroy(&g_if3_thread_mutexes[mutex]);
 #else
-                vs_lock_delete(&g_if3_thread_mutexs[mutex]);
+                vs_lock_delete(&g_if3_thread_mutexes[mutex]);
 #endif
             }
         }
-        // deallocate the mutexs table
-        vs_pool_free(g_if3_ssl_thread_pool, (void *)g_if3_thread_mutexs);
-        g_if3_thread_mutexs = NULL;
+        // deallocate the mutexes table
+        vs_pool_free(g_if3_ssl_thread_pool, (void *)g_if3_thread_mutexes);
+        g_if3_thread_mutexes = NULL;
         g_if3_ssl_inited = 0;
     }
 }
@@ -377,7 +378,7 @@ Status_t if3_ssl_init(Pool_t *pool)
 {
     Status_t status = VSTATUS_OK;
     
-    // FIXME: cjking - Determine whether a mutex semiphore is needed.
+    // FIXME: cjking - Determine whether a mutex semaphore is needed.
     // OpenSSL already provides mutex handling for multi-threading
     // applications.
     if (!g_if3_ssl_inited) {
@@ -493,7 +494,7 @@ void* if3_ssl_srvr_open(const char *fmDir,
         goto bail; 
     }
     
-    // Certificate Revocation Lists (CRL).  CRLs are an addtional mechanism
+    // Certificate Revocation Lists (CRL).  CRLs are an additional mechanism
     // used to verify certificates, in order to ensure that they have not
     // expired or been revoked.
     if (fmCaCrlEnabled && !g_if3_ssl_x509_store_inited) {
@@ -544,23 +545,23 @@ void* if3_ssl_srvr_open(const char *fmDir,
     SSL_CTX_set_verify_depth(context, fmCertChainDepth);
     SSL_CTX_set_options(context, IF3_SSL_OPTIONS);
 
-    // initialize Diffie-Hillmen parameters
+    // initialize Diffie-Hellman parameters
     if (!g_if3_ssl_dh_params_inited) {
         FILE *dhParmsFile;
 
-        // set the location and name of the Diffie-Hillmen parameters file to be used
+        // set the location and name of the Diffie-Hellman parameters file to be used
         // by the context.
         IF3_SSL_GET_FN(fmDir, fmDHParameters, fileName);
 
         dhParmsFile = fopen(fileName, "r");
         if (!dhParmsFile) {
-            IB_LOG_ERROR_FMT(__func__, "failed to open Diffie-Hillmen parameters PEM file: %s", fileName);
+            IB_LOG_ERROR_FMT(__func__, "failed to open Diffie-Hellman parameters PEM file: %s", fileName);
             goto bail; 
         } else {
             g_if3_ssl_dh_parms = PEM_read_DHparams(dhParmsFile, NULL, NULL, NULL);
             if (!g_if3_ssl_dh_parms) {
                 fclose(dhParmsFile);
-                IB_LOG_ERROR_FMT(__func__, "failed to read Diffie-Hillmen parameters PEM file");
+                IB_LOG_ERROR_FMT(__func__, "failed to read Diffie-Hellman parameters PEM file");
                 goto bail; 
             } else {
                 g_if3_ssl_dh_params_inited = 1;
@@ -583,7 +584,7 @@ void* if3_ssl_srvr_open(const char *fmDir,
     if (!g_if3_ssl_ec_inited) {
         ecdhPrime256v1 = EC_KEY_new_by_curve_name(NID_X9_62_prime256v1); 
         if (ecdhPrime256v1 == NULL) {
-            IB_LOG_ERROR_FMT(__func__, "Failed to to create curve: prime256v1");
+            IB_LOG_ERROR_FMT(__func__, "Failed to create curve: prime256v1");
             goto bail; 
         }
         
@@ -639,7 +640,7 @@ void * if3_ssl_accept(void *context, int clientfd)
         // optional for a client to present a certificate.  If strict security
         // enforcement is to be done for the STL FM, then the client should be
         // required to present a certificate.  For now, strict security
-        // enforement is not enforced. 
+        // enforcement is not enforced. 
         if (!(cert = SSL_get_peer_certificate(session))) {
             IB_LOG_INFINI_INFO_FMT(__func__, "Client has no certificate to verify");
         } else {

@@ -1,6 +1,7 @@
 /* BEGIN_ICS_COPYRIGHT5 ****************************************
 
 Copyright (c) 2015-2017, Intel Corporation
+Copyright (c) 2021-2026, Cornelis Networks
 
 Redistribution and use in source and binary forms, with or without
 modification, are permitted provided that the following conditions are met:
@@ -10,7 +11,7 @@ modification, are permitted provided that the following conditions are met:
     * Redistributions in binary form must reproduce the above copyright
       notice, this list of conditions and the following disclaimer in the
       documentation and/or other materials provided with the distribution.
-    * Neither the name of Intel Corporation nor the names of its contributors
+    * Neither the name of Cornelis Networks nor the names of its contributors
       may be used to endorse or promote products derived from this software
       without specific prior written permission.
 
@@ -34,7 +35,7 @@ OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
  * This file contains some socket creation routines for server and client
  * AF_UNIX type sockets.
  * The routines are supposed to be used on both Unix and Vxworks but the
- * structure of the socket addresss strings passed to the routines differs
+ * structure of the socket address strings passed to the routines differs
  * between the operating systems.
  * In UNIX the structure of the strings is supposed to be generally of the
  * form "/var/tmp/<unique file name>" and in VXWORKS the string should
@@ -73,7 +74,7 @@ OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
  *
  * @param[in] name	pointer to unique socket address string
  *
- * @return *  socket descriptor on sucess or (-1) on failure
+ * @return *  socket descriptor on success or (-1) on failure
  *
  * NOTE: For VxWorks socket support, please refer to the WindRiver Network Stack
  * Programmer's Guide 6.9 (Section 5.3 - Working with Local Domain Sockets)
@@ -140,14 +141,14 @@ errout:
  * cs_local_comm_accept --
  *
  * This function takes a socket descriptor as an argument and waits for
- * a client connectio to arrive on it. It accepts the new connection
+ * a client connection to arrive on it. It accepts the new connection
  * checks for to see if the connection is via a socket and whether it
- * is writeable and returns with the new socket descriptor if everything
+ * is writable and returns with the new socket descriptor if everything
  * is successful
  *
  * @param[in] listenfd	socket to listen for a connection on
  *
- * @return    socket descriptor on sucess or (-1) on failure
+ * @return    socket descriptor on success or (-1) on failure
  *
  */
 int
@@ -221,7 +222,7 @@ errout:
  * @param[in] srvaddr   Server socket address string
  * @param[in] claddr    Client socket address string
  *
- * @return    socket descriptor on sucess or (-1) on failure
+ * @return    socket descriptor on success or (-1) on failure
  *
  * NOTE: For VxWorks socket support, please refer to the WindRiver Network Stack
  * Programmer's Guide 6.9 (Section 5.3 - Working with Local Domain Sockets)

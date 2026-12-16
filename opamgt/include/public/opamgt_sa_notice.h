@@ -1,6 +1,7 @@
 /* BEGIN_ICS_COPYRIGHT2 ****************************************
 
 Copyright (c) 2015-2017, Intel Corporation
+Copyright (c) 2021-2026, Cornelis Networks
 
 Redistribution and use in source and binary forms, with or without
 modification, are permitted provided that the following conditions are met:
@@ -10,7 +11,7 @@ modification, are permitted provided that the following conditions are met:
     * Redistributions in binary form must reproduce the above copyright
       notice, this list of conditions and the following disclaimer in the
       documentation and/or other materials provided with the distribution.
-    * Neither the name of Intel Corporation nor the names of its contributors
+    * Neither the name of Cornelis Networks nor the names of its contributors
       may be used to endorse or promote products derived from this software
       without specific prior written permission.
 
@@ -44,8 +45,8 @@ extern "C" {
  *
  * @param port      Previously initialized port object for an in-band
  *  				connection.
- * @param trap_num  Trap Number to resgister for.
- * @param context   optional opaque info to be retruned when trap is recieved.
+ * @param trap_num  Trap Number to register for.
+ * @param context   optional opaque info to be returned when trap is received.
  *
  * @return OMGT_STATUS_T
  */
@@ -57,7 +58,7 @@ OMGT_STATUS_T omgt_sa_register_trap(struct omgt_port *port, uint16_t trap_num,
  *
  * @param port      Previously initialized port object for an in-band
  *  				connection.
- * @param trap_num  Trap Number to unresgister.
+ * @param trap_num  Trap Number to unregister.
  *
  * @return OMGT_STATUS_T
  */
@@ -72,7 +73,7 @@ OMGT_STATUS_T omgt_sa_unregister_trap(struct omgt_port *port, uint16_t trap_num)
  *  					   returned. Must be freed by user.
  * @param notice_len       pointer to length of Notice structure to be returned.
  *  					   Length should always be greater than or equal to the
- *  					   sizeof(STL_NOTICE). All bytes that exist greather
+ *  					   sizeof(STL_NOTICE). All bytes that exist greater
  *  					   than sizeof(STL_NOTICE) are for ClassData (i.e.
  *  					   ClassData Length = notice_len - sizeof(STL_NOTICE)).
  * @param context          pointer to registration context value returned.

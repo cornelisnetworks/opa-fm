@@ -1,6 +1,7 @@
 /* BEGIN_ICS_COPYRIGHT7 ****************************************
 
 Copyright (c) 2015-2020, Intel Corporation
+Copyright (c) 2021-2026, Cornelis Networks
 
 Redistribution and use in source and binary forms, with or without
 modification, are permitted provided that the following conditions are met:
@@ -10,7 +11,7 @@ modification, are permitted provided that the following conditions are met:
     * Redistributions in binary form must reproduce the above copyright
       notice, this list of conditions and the following disclaimer in the
       documentation and/or other materials provided with the distribution.
-    * Neither the name of Intel Corporation nor the names of its contributors
+    * Neither the name of Cornelis Networks nor the names of its contributors
       may be used to endorse or promote products derived from this software
       without specific prior written permission.
 
@@ -50,12 +51,14 @@ extern "C" {
 
 /*
  * STL defines an algorithmic relationship between NodeGUID and PortGUID
- * Bit 30-31 of the NodeGUID always has 0
- * Bit 30-31 of the PortGUID has 0 for switch port 0, or the HFI port number - 1
- * These functions help translate from one to the other
+ * Bit 34:32	For HFI or Switch NodeGUID: 1
+ *				For HFI Port GUID: port number starting at 1 (max of 7)
+ *				For Switch Port 0’s PortGUID: 1
+ *
+ *	These functions help translate from one to the other
  */
-#define PORTGUID_PNUM_SHIFT 30		// low bit number
-#define PORTGUID_PNUM_MASK (0x3ull << PORTGUID_PNUM_SHIFT)	// bit field mask
+#define PORTGUID_PNUM_SHIFT 32		// low bit number
+#define PORTGUID_PNUM_MASK (0x7ull << PORTGUID_PNUM_SHIFT)	// bit field mask
 
 static __inline EUI64 PortGUIDtoNodeGUID(EUI64 portGUID)
 {
@@ -64,11 +67,6 @@ static __inline EUI64 PortGUIDtoNodeGUID(EUI64 portGUID)
 
 static __inline EUI64 NodeGUIDtoPortGUID(EUI64 nodeGUID, uint8 portnum)
 {
-	// assume portnum is valid, in which case it must be zero for switches
-	// or 1-4 (which we must convert to 0 relative) for HFIs
-	// hence avoiding the need for a NodeType argument to this function
-	if (portnum) portnum--;
-
 	return (nodeGUID & ~PORTGUID_PNUM_MASK)
 			| (((EUI64)portnum << PORTGUID_PNUM_SHIFT) & PORTGUID_PNUM_MASK);
 }
@@ -141,8 +139,22 @@ static __inline uint32 StlMbpsToStaticRate(uint32 rate_mbps)
 		return IB_STATIC_RATE_80G;
 	else if (rate_mbps <= 103125)
 		return IB_STATIC_RATE_100G;
+	else if (rate_mbps <= 112500)
+	    return IB_STATIC_RATE_112G;
+	else if (rate_mbps <= 120000)
+	    return IB_STATIC_RATE_120G;
+	else if (rate_mbps <= 154687)
+	    return IB_STATIC_RATE_168G;// STL_STATIC_RATE_150G
+	else if (rate_mbps <= 168750)
+	    return IB_STATIC_RATE_168G;
+	else if (rate_mbps <= 206250)
+	    return IB_STATIC_RATE_200G;
+	else if (rate_mbps <= 309375)
+		return IB_STATIC_RATE_300G;
+	else if (rate_mbps <= 412500)
+		return IB_STATIC_RATE_400G;
 	else
-	  return IB_STATIC_RATE_100G;
+		return IB_STATIC_RATE_400G;
 #if 0
 	// future
 	else if (rate_mbps <= 225000)
@@ -195,9 +207,11 @@ StlStaticRateToText(uint32 rate)
 		case IB_STATIC_RATE_200G:
 			return "200g";				// 206.25g
 		case IB_STATIC_RATE_168G:
-			return "168g";				// 168.75g
+			return "150g";				// STL_STATIC_RATE_150G;
 		case IB_STATIC_RATE_300G:
 			return "300g";				// 309.375g
+		case IB_STATIC_RATE_400G:
+			return "400g";				// 412.500g
 		default:
 			return "???";
 	}
@@ -209,6 +223,8 @@ static __inline uint32 StlLinkSpeedToMbps(uint32 speed)
 	default:
 	case STL_LINK_SPEED_12_5G: return 12500;
 	case STL_LINK_SPEED_25G: return 25781;
+	case STL_LINK_SPEED_50G: return 51562;
+	case STL_LINK_SPEED_100G: return 103125;
 	}
 }
 
@@ -239,10 +255,14 @@ static __inline uint32 StlStaticRateToMbps(IB_STATIC_RATE rate)
 		return 77343;
 	case IB_STATIC_RATE_100G:
 		return 103125;
+	case IB_STATIC_RATE_168G: // STL_STATIC_RATE_150G
+		return 154686;
 	case IB_STATIC_RATE_200G:
 		return 206250;
 	case IB_STATIC_RATE_300G:
 		return 309375;
+	case IB_STATIC_RATE_400G:
+		return 412500;
 	}
 }
 /* convert data Mbps to wire MBps for stl
@@ -263,6 +283,10 @@ StlStaticRateToMBps(IB_STATIC_RATE rate)
 static __inline uint32
 StlExpectedLinkSpeed(uint32 a, uint32 b)
 {
+    if ((STL_LINK_SPEED_100G & a) && (STL_LINK_SPEED_100G & b))
+        return STL_LINK_SPEED_100G;
+    if ((STL_LINK_SPEED_50G & a) && (STL_LINK_SPEED_50G & b))
+        return STL_LINK_SPEED_50G;
     if ((STL_LINK_SPEED_25G & a) && (STL_LINK_SPEED_25G & b))
         return STL_LINK_SPEED_25G;
     else if ((IB_LINK_SPEED_25G & a) && (IB_LINK_SPEED_25G & b))
@@ -285,7 +309,11 @@ StlExpectedLinkSpeed(uint32 a, uint32 b)
 static __inline uint32
 StlBestLinkSpeed(uint32 speed)
 {
-    if (STL_LINK_SPEED_25G & speed)
+    if (STL_LINK_SPEED_100G & speed)
+        return STL_LINK_SPEED_100G;
+    if (STL_LINK_SPEED_50G & speed)
+        return STL_LINK_SPEED_50G;
+    else if (STL_LINK_SPEED_25G & speed)
         return STL_LINK_SPEED_25G;
     else if (IB_LINK_SPEED_25G & speed)
         return IB_LINK_SPEED_25G;
@@ -419,6 +447,14 @@ StlLinkSpeedToText(uint16_t speed, char *str, size_t len)
 	if (speed & STL_LINK_SPEED_25G) {
 		PRINT_OR_OUT(str, len, "25Gb,");
 		speed = speed ^ STL_LINK_SPEED_25G;
+	}
+	if (speed & STL_LINK_SPEED_50G) {
+		PRINT_OR_OUT(str, len, "50Gb,");
+		speed = speed ^ STL_LINK_SPEED_50G;
+	}
+	if (speed & STL_LINK_SPEED_100G) {
+		PRINT_OR_OUT(str, len, "100Gb,");
+		speed = speed ^ STL_LINK_SPEED_100G;
 	}
 	if (speed) {
 		i = snprintf(str+n, len-n, "Unk(0x%04X),", speed);
@@ -652,6 +688,12 @@ StlPortOfflineDisabledReasonToText(uint8 offlineReason)
 static __inline const char*
 StlRoutingModeToText(uint8 rmode) 
 {
+	if (rmode & STL_ROUTE_HIERARCHICAL) {
+		if (rmode & STL_ROUTE_LINEAR)
+			return "Linear/Hierarchical";
+		else
+			return "Hierarchical";
+	}
 	if (rmode & STL_ROUTE_LINEAR)
 		return "Linear";
 	return "Unknown";
@@ -661,12 +703,14 @@ static __inline const char*
 StlVLSchedulingConfigToText(STL_CAPABILITY_MASK3 cmask)
 {
 	// Note, this will change output for existing users when mode == VLArb
-	if (cmask.AsReg16) {
-		if (cmask.s.VLSchedulingConfig == STL_VL_SCHED_MODE_VLARB)
-			return "VLArb";
-		else if (cmask.s.VLSchedulingConfig == STL_VL_SCHED_MODE_AUTOMATIC)
-			return "Automatic";
-	}
+	
+	if (cmask.s.VLSchedulingConfig == STL_VL_SCHED_MODE_VLARB)
+		return "VLArb";
+	else if (cmask.s.VLSchedulingConfig == STL_VL_SCHED_MODE_BW_METER)
+		return "BwMeter";
+	else if (cmask.s.VLSchedulingConfig == STL_VL_SCHED_MODE_AUTOMATIC)
+		return "Automatic";
+	
 	return "";
 }
 
@@ -688,6 +732,8 @@ const char *FormatStlVLSchedulingMode(uint8_t mode)
 	switch (mode) {
 		case VL_SCHED_MODE_VLARB:
 			return "VLARB ";
+		case VL_SCHED_MODE_BW_METER:
+			return "BW ";
 		case VL_SCHED_MODE_AUTOMATIC:
 			return "Auto ";
 	}
@@ -722,6 +768,54 @@ void FormatStlCapabilityMask3(char *buf, STL_CAPABILITY_MASK3 cmask, int buflen)
 	}
 }
 
+static __inline
+void FormatStlCapabilityMask2(char *buf, STL_CAPABILITY_MASK2 cmask, int buflen)
+{
+	if (cmask.AsReg16) {
+		snprintf(buf, buflen, "%s%s%s%s%s%s%s%s%s%s",
+			cmask.s.IsSetNodeDescriptionSupported?"ND ":"",
+			cmask.s.IsPortInfoExtendedSupported?"PIE ":"",
+			cmask.s.IsVirtualizationSupported?"VIRT ":"",
+			cmask.s.IsSwitchPortStateTableSupported?"PST ":"",
+			cmask.s.IsLinkWidth2xSupported?"2X ":"",
+			cmask.s.IsLinkSpeedHDRSupported?"HDR ":"",
+			cmask.s.IsMKeyProtectBitsExtSupported?"MKP ":"",
+			cmask.s.IsEnhancedTrap128Supported?"T128 ":"",
+			cmask.s.IsPartitionTopSupported?"PT2 ":"",
+			cmask.s.IsEnhancedQoSArbiterSupported?"EQA":"");
+		buf[buflen-1] = '\0';
+	}
+	else {
+		StringCopy(buf,"-",buflen);
+	}
+}
+
+/*
+ * TRUE when the port advertises PortInfoExtension.VirtualLIDSubfields: either
+ * CapabilityMask2.IsPortInfoExtendedSupported (the port implements the
+ * PortInfoExtension MAD) or CapabilityMask4.IsVirtualLIDSupported.  This holds
+ * for HFI ports as well as switch ports.
+ */
+static __inline
+int StlPortHasVirtualLIDSubfields(const STL_PORT_INFO *pPortInfo)
+{
+	return pPortInfo->CapabilityMask2.s.IsPortInfoExtendedSupported ||
+		pPortInfo->CapabilityMask4.s.IsVirtualLIDSupported;
+}
+
+static __inline
+void FormatStlCapabilityMask4(char *buf, STL_CAPABILITY_MASK4 cmask, int buflen)
+{
+	snprintf(buf, buflen, "%s%s%s%s%s%s",
+
+		cmask.s.IsSitSCVLtSupported?"SSV ":"",
+		cmask.s.IsVirtualLIDSupported?"VLL ":"",
+		cmask.s.IsPortSubdivisionSupported?"PSD ":"",
+		cmask.s.IsSRIOVEnabled?"SRIOV":"",
+		"",
+		cmask.AsReg32?"":"-");
+	buf[buflen-1] = '\0';
+}
 
 static __inline
 void FormatStlPortErrorAction(char *buf, const STL_PORT_INFO *pPortInfo, int buflen)
@@ -807,14 +901,26 @@ StlQPServiceTypeToText(uint8_t code)
 
 #define STL_CIB_INDENT						6
 
-#define STL_CIB_LINE1_FIELD1				(0 + STL_CIB_INDENT)
-#define STL_CIB_LINE1_FIELD2				(19 + STL_CIB_INDENT)
-#define STL_CIB_LINE1_FIELD3				(23 + STL_CIB_INDENT)
-#define STL_CIB_LINE1_FIELD4				(41 + STL_CIB_INDENT)
-#define STL_CIB_LINE1_FIELD5				(45 + STL_CIB_INDENT)
-#define STL_CIB_LINE1_FIELD6				(63 + STL_CIB_INDENT)
-#define STL_CIB_LINE1_FIELD7				(67 + STL_CIB_INDENT)
-#define STL_CIB_LINE1_FIELD8				(69 + STL_CIB_INDENT)
+// FIELD3 onward are intentionally shifted +2 vs. the original contiguous
+// layout (23, 41, 45, 63, 67, 69) to guarantee at least one separator space
+// after the Length field regardless of the length string's width:
+//   - StlCableInfoOM4LengthToText() (legacy QSFP path): "%um", up to 4 chars
+//     (e.g. "510m").
+//   - StlCableInfoDDCableLengthToText() (QSFP-DD path): "%.1fm" for <=6.3m
+//     (always 4 chars, e.g. "0.5m", "1.0m"), or "%dm" for >6.3m, up to 5
+//     chars (e.g. "6300m", the max length representable by the
+//     exponent/baseLen encoding).
+// Do NOT collapse this gap back to a contiguous layout - doing so silently
+// reintroduces STL-76111 (Length and Vendor Name printed with no separator)
+// for max-width length strings.
+#define STL_CIB_LINE1_FIELD1				(0 + STL_CIB_INDENT)		/* Cable type */
+#define STL_CIB_LINE1_FIELD2				(19 + STL_CIB_INDENT)		/* Length */
+#define STL_CIB_LINE1_FIELD3				(25 + STL_CIB_INDENT)		/* Vendor name */
+#define STL_CIB_LINE1_FIELD4				(43 + STL_CIB_INDENT)		/* "P/N " label */
+#define STL_CIB_LINE1_FIELD5				(47 + STL_CIB_INDENT)		/* Vendor PN */
+#define STL_CIB_LINE1_FIELD6				(65 + STL_CIB_INDENT)		/* "Rev " label */
+#define STL_CIB_LINE1_FIELD7				(69 + STL_CIB_INDENT)		/* Vendor rev */
+#define STL_CIB_LINE1_FIELD8				(71 + STL_CIB_INDENT)		/* NUL terminator position */
 
 #define STL_CIB_LINE2_FIELD1				(0 + STL_CIB_INDENT)
 #define STL_CIB_LINE2_FIELD2				(30 + STL_CIB_INDENT)
@@ -871,12 +977,69 @@ void StlCableInfoDecodeConnType(uint8_t connType, char *connTypeDesc)
 		case STL_CIB_STD_QSFP_DD:
 			StringCopy(connTypeDesc, "QSFP-DD", 8);
 			break;
+		case STL_CIB_STD_CMIS:
+			StringCopy(connTypeDesc, "QSFP+", 6);
+			break;
 		default:
 			StringCopy(connTypeDesc, "Unknown", 8);
 			break;
 	}
 	return;
 } // End of StlCableInfoDecodeConnType
+
+static __inline
+void CmisDecodeModuleState(uint8_t moduleState, char *moduleStateDesc)
+{
+	// 001b ModuleLowPwr
+	// 010b ModulePwrUp
+	// 011b ModuleReady This is the only state reported by flat memory modules
+	// 100b ModulePwrDn
+	// 101b ModuleFault
+	switch (moduleState) {
+		case 0x01:
+			StringCopy(moduleStateDesc, "ModuleLowPwr", 13);
+			break;
+		case 0x02:
+			StringCopy(moduleStateDesc, "ModulePwrUp", 12);
+			break;
+		case 0x03:
+			StringCopy(moduleStateDesc, "ModuleReady", 11);
+			break;
+		case 0x04:
+			StringCopy(moduleStateDesc, "ModulePwrDn", 12);
+			break;
+		case 0x05:
+			StringCopy(moduleStateDesc, "ModuleFault", 12);
+			break;
+		default:
+			StringCopy(moduleStateDesc, "Unknown", 8);
+			break;
+	}
+	return;
+}
+
+static __inline
+void CmisDecodeModuleFault(uint8_t moduleFault, char *moduleFaultDesc)
+{
+	switch (moduleFault) {
+		case 0x00:
+			StringCopy(moduleFaultDesc, "No Fault", 9);
+			break;
+		case 0x01:
+			StringCopy(moduleFaultDesc, "TEC runaway", 12);
+			break;
+		case 0x02:
+			StringCopy(moduleFaultDesc, "Data memory corrupted", 22);
+			break;
+		case 0x03:
+			StringCopy(moduleFaultDesc, "Program memory corrupted", 25);
+			break;
+		default:
+			StringCopy(moduleFaultDesc, "Unknown", 8);
+			break;
+	}
+	return;
+}
 
 typedef struct {
 	boolean activeCable;
@@ -1299,7 +1462,7 @@ static __inline uint8 StlBytesToSmallPktLimit(uint32 bytes)
 
 static __inline uint32 StlPreemptionLimitToBytes(uint8 limit)
 {
-	// no ideal return for NONE, so use largest uint8 (can't fo uint32 as it would overflow buf[6]
+	// no ideal return for NONE, so use largest uint8 (can't do uint32 as it would overflow buf[6]
 	if (limit == STL_PORT_PREEMPTION_LIMIT_NONE) return IB_UINT8_MAX;
 	return ((uint32)limit*256);
 }
@@ -1374,6 +1537,71 @@ StlLinkQualToText(uint8 linkQual)
 	}
 }
 
+/* convert Port Subdivision Type to text */
+static __inline const char*
+StlPortSubdivisionPortTypeToText(STL_PORT_SUBDIVISION_PORT_TYPE type)
+{
+	return (type == STL_PORT_SUBDIVISION_NATIVE) ? "NTV " :
+		(type == STL_PORT_SUBDIVISION_ATOMIC) ? "ATMC": "????";
+}
+
+// Number of rotating buffers used by StlGetPortName()'s fallback path below to
+// avoid aliasing when multiple calls are resolved within a single statement.
+// Audited worst-case concurrent calls/statement in the tree today is 4
+// (sm_userexits.c "found 4 link loop..." messages); headroom for future call sites.
+#define STL_GET_PORT_NAME_BUF_COUNT 8
+
+static __inline const char*
+StlGetPortName(STL_PORT_INFO * pPortInfo, uint8_t portIndex)
+{
+	if (strlen((char *)pPortInfo->PortName.NameString) != 0) {
+		return ((char *)pPortInfo->PortName.NameString);
+	}
+	// The PortName field is a new field introduced in CN5K.  To avoid unnecessary
+	// requests to set this field for opa100 devices, this field will be treated
+	// as an optional field.  The setting of this field on the device (and in the
+	// SM's live topology PortInfo) is handled elsewhere when other mandatory
+	// PortInfo fields are set.
+	//
+	// This function must remain a pure/non-mutating getter: it is called from
+	// many places purely for logging/display purposes (e.g. sm_GetLogPortName()
+	// in sm_l.h, opareport.c) against the SM's *live* portData->portInfo. It must
+	// NOT write a synthesized default name back into the caller's PortInfo - that
+	// would silently mutate live topology state as a side effect of a log message.
+	// Instead, synthesize the default "P<index>" name into a local buffer and
+	// return that, leaving the caller's PortInfo untouched.
+	//
+	// Reviewer finding (patch-review-copilot.txt, Linus P1 correctness_risk):
+	// a single shared static/thread-local buffer aliases when a caller resolves
+	// TWO OR MORE port names in one statement before the args are consumed
+	// (e.g. printf-style calls where each sm_GetLogPortName() call overwrites
+	// the previous one's buffer before the format string is rendered) - all
+	// such names would incorrectly print as the LAST-resolved name. A repo
+	// audit of every multi-arg call site (sm_df.c, sm_userexits.c, sm_qos.c,
+	// sm_discovery.c, sm_topology.c, sm_routing_funcs.c, sa_McMemberRecord.c,
+	// sm_update_fields.c) found a worst case of 4 sm_GetLogPortName() calls
+	// within a single log statement (sm_userexits.c "found 4 link loop..."
+	// messages). Fix: rotate through a small pool of buffers per call, sized
+	// with headroom above that worst case, so distinct calls in the same
+	// statement land in distinct buffers and cannot alias each other.
+#if defined(VXWORKS)
+	static char defaultNamePool[STL_GET_PORT_NAME_BUF_COUNT][STL_PORT_NAME_ARRAY_SIZE];
+	// Explicit = 0 for clarity; static storage duration guarantees zero-init
+	// (C11 6.7.9p10) even without it, but this makes the starting index visible.
+	static unsigned int defaultNameIdx = 0;
+#else
+	static __thread char defaultNamePool[STL_GET_PORT_NAME_BUF_COUNT][STL_PORT_NAME_ARRAY_SIZE];	// thread-local: this
+	// Explicit = 0 for clarity; each thread's copy is zero-init on first touch
+	// per the same static-storage-duration guarantee (applies to __thread too).
+	static __thread unsigned int defaultNameIdx = 0;	// getter may be called concurrently from
+									// parallel sweep worker threads (see __thread
+									// usage precedent in sm_parallelsweep.c)
+#endif
+	char *defaultName = defaultNamePool[defaultNameIdx % STL_GET_PORT_NAME_BUF_COUNT];
+	defaultNameIdx++;
+	snprintf(defaultName, STL_PORT_NAME_ARRAY_SIZE, "P%d", portIndex);
+	return defaultName;
+}
 
 
 /* convert Neighbor node Type to text */
@@ -1428,7 +1656,100 @@ StlVlarbSecToText (uint8 sec) {
 	}
 }
 
+static __inline const char*
+StlBwPriorityToText (uint8 priority) {
 
+   switch (priority)
+   {
+	   case STL_VL_PRIORITY_LOW:
+			   return "Low";
+	   case STL_VL_PRIORITY_MEDIUM:
+			   return "Medium";
+	   case STL_VL_PRIORITY_HIGH:
+			   return "High";
+	   default:
+			   return "Unknown";
+   }
+}
+
+static __inline int
+StlBwArbUnder100(STL_BW_ARB_TABLE *bwp, int blkCount)
+{
+	int allUnder100 = 1;
+	int i;
+	for (i = 0; i < blkCount; ++i) {
+		int bwTotals[3] = {0};
+		int j;
+		for (j = 0; j < STL_MAX_BW_GROUPS; ++j) {
+			STL_BW_ELEMENT *e = &bwp[i].BwGroup[j];
+			if (!e->VLMask) {
+				if (e->BwPercentage)
+					fprintf(stderr, "Warning-%s: %s-priority BW entry"
+						" VL mask is empty but BwPercentage is"
+						" non-zero (%d%%)\n", __func__,
+						StlBwPriorityToText(e->Priority),
+						e->BwPercentage);
+				continue;
+			}
+			DEBUG_ASSERT(e->Priority < 3);
+			bwTotals[e->Priority] += e->BwPercentage;
+		}
+
+		for (j = 0; j < 3; ++j) {
+			if (bwTotals[j] > 100) {
+				fprintf(stderr, "Error-%s: %s-priority BW total in block"
+					" %d is over 100%% (%d%%)\n", __func__,
+					StlBwPriorityToText(j), i, bwTotals[j]);
+				allUnder100 = 0;
+			}
+		}
+	}
+	return allUnder100;
+}
+
+static __inline const char *
+StlPortPersonalityToText(STL_PORT_PERSONALITIES personality)
+{
+	return (personality == PP_NONE) ? "NONE" :
+		(personality == PP_TIER_TREE_HFI_PORT) ? "HFI PORT" :
+		(personality == PP_TIER_TREE_EDGE_AGG_PORT) ? "EDGE AGG PORT" :
+		(personality == PP_TIER_TREE_EDGE_PORT) ? "EDGE PORT" :
+		(personality == PP_TIER_TREE_CORE_PORT) ? "CORE PORT" :
+		(personality == PP_TIER_TREE_CORE_AGG_PORT) ? "CORE AGG PORT" :
+		(personality == PP_MEGAFLY_HFI_PORT) ? "HFI PORT" :
+		(personality == PP_MEGAFLY_AGG_LINK_PORT) ? "AGG LINK PORT" :
+		(personality == PP_MEGAFLY_EDGE_PORT) ? "EDGE PORT" :
+		(personality == PP_MEGAFLY_GLOBAL_PORT) ? "GLOBAL PORT" :
+		(personality == PP_DRAGONFLY_HFI_PORT) ? "HFI PORT" :
+		(personality == PP_DRAGONFLY_LOCAL_PORT) ? "LOCAL PORT" :
+		(personality == PP_DRAGONFLY_GLOBAL_PORT) ? "GLOBAL PORT" :
+		(personality == PP_HYPERX_HFI_PORT) ? "HFI PORT" :
+		(personality == PP_HYPERX_X_PORT) ? "X PORT" :
+		(personality == PP_HYPERX_Y_PORT) ? "Y PORT" :
+		(personality == PP_HYPERX_Z_PORT) ? "Z PORT" :
+		"???";
+}
+
+static __inline const char *
+StlChipPersonalityToText(STL_CHIP_PERSONALITIES personality)
+{
+	return (personality == CP_NONE) ? "NONE" :
+		(personality == CP_TIER_TREE_EDGE_SWITCH) ? "EDGE SW" :
+		(personality == CP_TIER_TREE_AGG_SWITCH) ? "AGG SW" :
+		(personality == CP_TIER_TREE_CORE_SWITCH) ? "CORE SW" :
+		(personality == CP_MEGAFLY_EDGE_SWITCH) ? "EDGE SW" :
+		(personality == CP_MEGAFLY_AGG_SWITCH) ? "AGG SW" :
+		(personality == CP_DRAGONFLY_SWITCH) ? "DRAGONFLY SWITCH" :
+		(personality == CP_HYPERX_SWITCH) ? "HYPERX SWITCH" :
+		"???";
+}
+
+// Hierarchical routing control field
+static __inline int
+StlIsVLLevelInUse(HFT_SELECT_DATA oportSelMask)
+{
+	return (oportSelMask.s.VLLevel ? 1 : 0);
+}
 
 static __inline int
 StlNumVLsSetInVLSelectMask(const uint32 VLSelectMask)
@@ -1581,10 +1902,13 @@ void FormatStlPortMask(char *buf, const STL_PORTMASK *portSelectMask, uint8_t nu
 	uint64_t pmask;
 	int last=-1;
 	int first=0;
+
+	if (buflen <= 10)
+		return;
  
 	l += snprintf(&buf[l], buflen - l, "ports: ");
 
-	for (i=0; i <= numPorts; i++) {
+	for (i=0; (i <= numPorts && l < buflen); i++) {
 		pmask = (uint64_t)(1) << (i % 64);
 		if ((portSelectMask[3-(i/64)] & pmask) == 0) continue;
 		if (last == -1) {
@@ -1603,7 +1927,9 @@ void FormatStlPortMask(char *buf, const STL_PORTMASK *portSelectMask, uint8_t nu
 		}
 	}
 
-	if (first != last && last != -1)
+	// Leave enough buffer space to account for port display layout to
+	// avoid buffer overrun.  
+	if ((l < buflen - 10) && (first != last && last != -1))
 		l += snprintf(&buf[l], buflen - l, "-%d", last);
 
 	if (l >= buflen)
@@ -1686,7 +2012,7 @@ void FormatStlVLMask(char *buf, const uint32 vlmask, int buflen)
 
 static __inline void
 FormatStlCounterSelectMask(char buf[128], CounterSelectMask_t mask) {
-	snprintf(buf, 128, "%s%s%s%s%s%s%s%s%s%s%s%s%s%s%s%s%s%s%s%s%s%s%s%s%s%s%s",
+	snprintf(buf, 128, "%s%s%s%s%s%s%s%s%s%s%s%s%s%s%s%s%s%s%s%s%s%s%s%s%s%s%s%s%s%s",
 		(mask.s.PortXmitData                ? "TxD ": ""),
 		(mask.s.PortRcvData                 ? "RxD ": ""),
 		(mask.s.PortXmitPkts                ? "TxP ": ""),
@@ -1714,7 +2040,11 @@ FormatStlCounterSelectMask(char buf[128], CounterSelectMask_t mask) {
 		(mask.s.FMConfigErrors              ? "FMC ": ""),
 		(mask.s.LinkErrorRecovery           ? "LER ": ""),
 		(mask.s.LinkDowned                  ? "LD ": ""),
-		(mask.s.UncorrectableErrors         ? "Unc": ""));
+		(mask.s.UncorrectableErrors         ? "Unc": ""),
+		/* New Gen2 Counters */
+		(mask.s.PortXmitReliableLTPs        ? "TxLP": ""),
+		(mask.s.PortRcvReliableLTPs         ? "RxLP": ""),
+		(mask.s.NodeClocks                  ? "NClk": ""));
 }
 
 /**
@@ -1769,6 +2099,65 @@ static __inline CounterSelectMask_t DiffPACounters(STL_PORT_COUNTERS_DATA * data
 	GET_DELTA_COUNTER(uncorrectableErrors, UncorrectableErrors);
 	result->lq.s.numLanesDown = MAX(data1->lq.s.numLanesDown, data2->lq.s.numLanesDown);
 	result->lq.s.linkQualityIndicator = MIN(data1->lq.s.linkQualityIndicator, data2->lq.s.linkQualityIndicator);
+
+#undef GET_DELTA_COUNTER
+	return mask;
+}
+/**
+ * Compute difference of two sets of Port Counters G2
+ *
+ * @param data1 - pointer to later set of STL2_PORT_COUNTERS_DATA counters
+ * @param data2 - pointer to earlier set of STL2_PORT_COUNTERS_G2 counters
+ * @param result - pointer to where result of data1 - data2 will be stored
+ *
+ * Note: data1 should be >= data2. If this is not the case, result will be
+ *   	 value for data1
+*/
+static __inline CounterSelectMask_t DiffPACountersG2(STL2_PORT_COUNTERS_G2 * data1, STL2_PORT_COUNTERS_G2 * data2, STL2_PORT_COUNTERS_G2 * result)
+{
+	CounterSelectMask_t mask = {0};
+
+#define GET_DELTA_COUNTER(cntr, name) do { \
+	if (data1->cntr < data2->cntr) { \
+		mask.s.name = 1; \
+		result->cntr = data1->cntr; \
+	} else { \
+		result->cntr = data1->cntr - data2->cntr; \
+	} } while (0)
+
+	GET_DELTA_COUNTER(linkErrorRecovery, LinkErrorRecovery);
+	GET_DELTA_COUNTER(linkDowned, LinkDowned);
+	GET_DELTA_COUNTER(portRcvErrors, PortRcvErrors);
+	GET_DELTA_COUNTER(portRcvRemotePhysicalErrors, PortRcvRemotePhysicalErrors);
+	GET_DELTA_COUNTER(portRcvSwitchRelayErrors, PortRcvSwitchRelayErrors);
+	GET_DELTA_COUNTER(portXmitDiscards, PortXmitDiscards);
+	GET_DELTA_COUNTER(portXmitConstraintErrors, PortXmitConstraintErrors);
+	GET_DELTA_COUNTER(portRcvConstraintErrors, PortRcvConstraintErrors);
+	GET_DELTA_COUNTER(localLinkIntegrityErrors, LocalLinkIntegrityErrors);
+	GET_DELTA_COUNTER(excessiveBufferOverruns, ExcessiveBufferOverruns);
+	GET_DELTA_COUNTER(portXmitData, PortXmitData);
+	GET_DELTA_COUNTER(portRcvData, PortRcvData);
+	GET_DELTA_COUNTER(portXmitPkts, PortXmitPkts);
+	GET_DELTA_COUNTER(portRcvPkts, PortRcvPkts);
+	GET_DELTA_COUNTER(portMulticastXmitPkts, PortMulticastXmitPkts);
+	GET_DELTA_COUNTER(portMulticastRcvPkts, PortMulticastRcvPkts);
+	GET_DELTA_COUNTER(portXmitWait, PortXmitWait);
+	GET_DELTA_COUNTER(swPortCongestion, SwPortCongestion);
+	GET_DELTA_COUNTER(portRcvFECN, PortRcvFECN);
+	GET_DELTA_COUNTER(portRcvBECN, PortRcvBECN);
+	GET_DELTA_COUNTER(portXmitTimeCong, PortXmitTimeCong);
+	GET_DELTA_COUNTER(portXmitWastedBW, PortXmitWastedBW);
+	GET_DELTA_COUNTER(portXmitWaitData, PortXmitWaitData);
+	GET_DELTA_COUNTER(portRcvBubble, PortRcvBubble);
+	GET_DELTA_COUNTER(portMarkFECN, PortMarkFECN);
+	GET_DELTA_COUNTER(fmConfigErrors, FMConfigErrors);
+	GET_DELTA_COUNTER(uncorrectableErrors, UncorrectableErrors);
+	result->lq.s.numLanesDown = MAX(data1->lq.s.numLanesDown, data2->lq.s.numLanesDown);
+	result->lq.s.linkQualityIndicator = MIN(data1->lq.s.linkQualityIndicator, data2->lq.s.linkQualityIndicator);
+
+	GET_DELTA_COUNTER(nodeClocks, NodeClocks);
+	GET_DELTA_COUNTER(portXmitReliableLTPs, PortXmitReliableLTPs);
+	GET_DELTA_COUNTER(portRcvReliableLTPs, PortRcvReliableLTPs);
 
 #undef GET_DELTA_COUNTER
 	return mask;
@@ -1829,6 +2218,8 @@ static __inline CounterSelectMask_t DiffPAVFCounters(STL_PA_VF_PORT_COUNTERS_DAT
 #define STL_PGFT_PORT_BLOCK(PgftTable, i) \
     PgftTable[i/NUM_PGFT_ELEMENTS_BLOCK].PgftBlock[i%NUM_PGFT_ELEMENTS_BLOCK]
 
+#define STL_HFT_BLOCKS(size, entriesPerBlk) \
+	(size/entriesPerBlk + (size%entriesPerBlk ? 1 : 0))
 
 static __inline uint8
 StlGetNumLanesDown(STL_PORT_INFO *portInfo) {

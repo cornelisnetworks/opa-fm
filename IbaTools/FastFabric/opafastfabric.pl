@@ -2,6 +2,7 @@
 # BEGIN_ICS_COPYRIGHT8 ****************************************
 #
 # Copyright (c) 2015-2020, Intel Corporation
+# Copyright (c) 2021-2026, Cornelis Networks
 #
 # Redistribution and use in source and binary forms, with or without
 # modification, are permitted provided that the following conditions are met:
@@ -11,7 +12,7 @@
 #     * Redistributions in binary form must reproduce the above copyright
 #       notice, this list of conditions and the following disclaimer in the
 #       documentation and/or other materials provided with the distribution.
-#     * Neither the name of Intel Corporation nor the names of its contributors
+#     * Neither the name of Cornelis Networks nor the names of its contributors
 #       may be used to endorse or promote products derived from this software
 #       without specific prior written permission.
 #
@@ -1085,7 +1086,7 @@ sub fabricsetup_install
 			print "An upgrade/reinstall requires an existing installation of OPA software\non the selected nodes and will upgrade or reinstall the existing packages.\n\n";
 			print "An initial installation will first uninstall any existing OPA software.\n";
 
-			my $choice = GetChoice("Would you like to do a fresh [i]nstall, an [u]pgrade or [s]kip this step?", 
+			my $choice = GetChoice("Would you like to do a fresh install, an [u]pgrade or [s]kip this step?", 
 				"u", ("i", "u", "s"));
 
 			if ("$choice" eq "u") {
@@ -1165,9 +1166,9 @@ sub fabricsetup_buildmpi
 	my $mpi_apps_dir = "/usr/src/opa/mpi_apps";
 	my $build_dir = read_ffconfig_param("FF_MPI_APPS_DIR");
 	if (! -e "$mpi_apps_dir/Makefile") {
-		# the makefile and some of apps are part of opa-fastfabric package
+		# the makefile and apps are part of opa-mpi-apps package
 		print "$mpi_apps_dir/Makefile: not found\n";
-		print "Make sure opa-fastfabric is properly installed\n";
+		print "Make sure opa-mpi-apps is properly installed\n";
 		HitKeyCont;
 		return 1;
 	}
@@ -1590,7 +1591,7 @@ sub fabricadmin_singlehost
 	#If HPL test is to be run, make sure mpi-tests package is installed
 	if (index($verifyhosts_tests,"hpl") != -1) {
 		if (!installed_mpiapps()) {
-			print "Package $ComponentName{mpiapps} not installed. Cannot hun HPL test.\n";
+			print "Package $ComponentName{mpiapps} not installed. Cannot run HPL test.\n";
         	HitKeyCont;
 			return 1;
 		}

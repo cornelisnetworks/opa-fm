@@ -1,6 +1,7 @@
 /* BEGIN_ICS_COPYRIGHT7 ****************************************
 
 Copyright (c) 2015-2020, Intel Corporation
+Copyright (c) 2021-2026, Cornelis Networks
 
 Redistribution and use in source and binary forms, with or without
 modification, are permitted provided that the following conditions are met:
@@ -10,7 +11,7 @@ modification, are permitted provided that the following conditions are met:
     * Redistributions in binary form must reproduce the above copyright
       notice, this list of conditions and the following disclaimer in the
       documentation and/or other materials provided with the distribution.
-    * Neither the name of Intel Corporation nor the names of its contributors
+    * Neither the name of Cornelis Networks nor the names of its contributors
       may be used to endorse or promote products derived from this software
       without specific prior written permission.
 
@@ -142,6 +143,7 @@ BSWAP_STL_PORTINFO_RECORD(STL_PORTINFO_RECORD  *Dest)
 
     Dest->RID.EndPortLID = ntoh32(Dest->RID.EndPortLID);
     BSWAP_STL_PORT_INFO(&Dest->PortInfo);
+    BSWAP_STL_PORT_INFO_EXTENSION(&Dest->PortInfoExt);
 
 	for(i = 0; i < STL_NUM_LINKDOWN_REASONS; i++){
 		Dest->LinkDownReasons[i].Timestamp = ntoh64(Dest->LinkDownReasons[i].Timestamp);
@@ -217,6 +219,19 @@ BSWAPCOPY_STL_SC2VL_R_MAPPING_TABLE_RECORD(STL_SC2VL_R_MAPPING_TABLE_RECORD *Src
 }
 
 static __inline void
+BSWAP_STL_SIT_SC2VLT_MAPPING_TABLE_RECORD(STL_SIT_SC2VLT_MAPPING_TABLE_RECORD *Dest)
+{
+	Dest->RID.LID=ntoh32(Dest->RID.LID);
+}
+
+static __inline void
+BSWAPCOPY_STL_SIT_SC2VLT_MAPPING_TABLE_RECORD(STL_SIT_SC2VLT_MAPPING_TABLE_RECORD *Src, STL_SIT_SC2VLT_MAPPING_TABLE_RECORD *Dest)
+{
+	memcpy(Dest, Src, sizeof(STL_SIT_SC2VLT_MAPPING_TABLE_RECORD));
+	BSWAP_STL_SIT_SC2VLT_MAPPING_TABLE_RECORD(Dest);
+}
+
+static __inline void
 BSWAPCOPY_STL_SWITCHINFO_RECORD(STL_SWITCHINFO_RECORD *Src, STL_SWITCHINFO_RECORD *Dest)
 {
 	Dest->RID.LID = ntoh32(Src->RID.LID);
@@ -243,6 +258,101 @@ BSWAPCOPY_STL_LINEAR_FORWARDING_TABLE_RECORD(STL_LINEAR_FORWARDING_TABLE_RECORD 
 {
 	memcpy(Dest, Src, sizeof(STL_LINEAR_FORWARDING_TABLE_RECORD));
 	BSWAP_STL_LINEAR_FORWARDING_TABLE_RECORD(Dest);
+}
+
+
+static __inline void
+BSWAP_STL_HIERARCHICAL_CONTROL_RECORD(STL_HIERARCHICAL_CONTROL_RECORD *Dest)
+{
+	Dest->RID.LID = ntoh32(Dest->RID.LID);
+	BSWAP_STL_HIERARCHICAL_CONTROL((STL_HIERARCHICAL_CONTROL *)&Dest->HftControl);
+}
+
+static __inline void
+BSWAPCOPY_STL_HIERARCHICAL_CONTROL_RECORD(STL_HIERARCHICAL_CONTROL_RECORD *Src, STL_HIERARCHICAL_CONTROL_RECORD *Dest)
+{
+	memcpy(Dest, Src, sizeof(STL_HIERARCHICAL_CONTROL_RECORD));
+	BSWAP_STL_HIERARCHICAL_CONTROL_RECORD(Dest);
+}
+
+static __inline void
+BSWAP_STL_HIERARCHICAL_TABLE_SELECT_RECORD(STL_HIERARCHICAL_TABLE_SELECT_RECORD *Dest)
+{
+	Dest->RID.LID = ntoh32(Dest->RID.LID);
+	(*(uint16*)((char *)Dest + sizeof(uint32))) = ntoh16(*(uint16*)((char *)Dest + sizeof(uint32)));
+	BSWAP_STL_HIERARCHICAL_TABLE_SELECT((STL_HIERARCHICAL_TABLE_SELECT *)&Dest->HftSelect, 1);
+}
+
+static __inline void
+BSWAPCOPY_STL_HIERARCHICAL_TABLE_SELECT_RECORD(STL_HIERARCHICAL_TABLE_SELECT_RECORD *Src, STL_HIERARCHICAL_TABLE_SELECT_RECORD *Dest)
+{
+	memcpy(Dest, Src, sizeof(STL_HIERARCHICAL_TABLE_SELECT_RECORD));
+	BSWAP_STL_HIERARCHICAL_TABLE_SELECT_RECORD(Dest);
+}
+
+static __inline void
+BSWAP_STL_HIERARCHICAL_TABLE_CONTROL_RECORD(STL_HIERARCHICAL_TABLE_CONTROL_RECORD *Dest)
+{
+	Dest->RID.LID = ntoh32(Dest->RID.LID);
+	BSWAP_STL_HIERARCHICAL_TABLE_CONTROL((STL_HIERARCHICAL_TABLE_CONTROL *)&Dest->HftTableControl);
+}
+
+static __inline void
+BSWAPCOPY_STL_HIERARCHICAL_TABLE_CONTROL_RECORD(STL_HIERARCHICAL_TABLE_CONTROL_RECORD *Src, STL_HIERARCHICAL_TABLE_CONTROL_RECORD *Dest)
+{
+	memcpy(Dest, Src, sizeof(STL_HIERARCHICAL_TABLE_CONTROL_RECORD));
+	BSWAP_STL_HIERARCHICAL_TABLE_CONTROL_RECORD(Dest);
+}
+
+static __inline void
+BSWAP_STL_HIERARCHICAL_FORWARDING_TABLE_RECORD(STL_HIERARCHICAL_FORWARDING_TABLE_RECORD *Dest)
+{
+	Dest->RID.LID = ntoh32(Dest->RID.LID);
+	(*(uint16*)((char *)Dest + sizeof(uint32) + 2*sizeof(uint8))) = ntoh16(*(uint16*)((char *)Dest + sizeof(uint32) + 2*sizeof(uint8)));
+	BSWAP_STL_HIERARCHICAL_FORWARDING_TABLE((STL_HIERARCHICAL_FORWARDING_TABLE *)&Dest->PortSelectMask, Dest->RID.Blocks);
+}
+
+static __inline void
+BSWAPCOPY_STL_HIERARCHICAL_FORWARDING_TABLE_RECORD(STL_HIERARCHICAL_FORWARDING_TABLE_RECORD *Src, STL_HIERARCHICAL_FORWARDING_TABLE_RECORD *Dest)
+{
+	memcpy(Dest, Src, sizeof(STL_HIERARCHICAL_FORWARDING_TABLE_RECORD));
+	BSWAP_STL_HIERARCHICAL_FORWARDING_TABLE_RECORD(Dest);
+}
+
+static __inline void
+BSWAP_STL_HIERARCHICAL_OVERRIDE_RECORD(STL_HIERARCHICAL_OVERRIDE_RECORD *Dest, boolean hton)
+{
+	Dest->RID.LID = ntoh32(Dest->RID.LID);
+	if (!hton)
+		Dest->RID.Entries = ntoh16(Dest->RID.Entries);
+	BSWAP_STL_HIERARCHICAL_OVERRIDE((STL_HIERARCHICAL_OVERRIDE *)&Dest->PortSelectMask, Dest->RID.Entries);
+	if (hton)
+		Dest->RID.Entries = ntoh16(Dest->RID.Entries);
+}
+
+static __inline void
+BSWAPCOPY_STL_HIERARCHICAL_OVERRIDE_RECORD(STL_HIERARCHICAL_OVERRIDE_RECORD *Src, STL_HIERARCHICAL_OVERRIDE_RECORD *Dest, boolean hton)
+{
+	memcpy(Dest, Src, sizeof(STL_HIERARCHICAL_OVERRIDE_RECORD));
+	BSWAP_STL_HIERARCHICAL_OVERRIDE_RECORD(Dest, hton);
+}
+
+static __inline void
+BSWAP_STL_HIERARCHICAL_BCAM_OVERRIDE_RECORD(STL_HIERARCHICAL_BCAM_OVERRIDE_RECORD *Dest, boolean hton)
+{
+	Dest->RID.LID = ntoh32(Dest->RID.LID);
+	if (!hton)
+		Dest->RID.Entries = ntoh16(Dest->RID.Entries);
+	BSWAP_STL_HIERARCHICAL_BCAM_OVERRIDE((STL_HIERARCHICAL_BCAM_OVERRIDE *)&Dest->PortSelectMask, Dest->RID.Entries);
+	if (hton)
+		Dest->RID.Entries = ntoh16(Dest->RID.Entries);
+}
+
+static __inline void
+BSWAPCOPY_STL_HIERARCHICAL_BCAM_OVERRIDE_RECORD(STL_HIERARCHICAL_BCAM_OVERRIDE_RECORD *Src, STL_HIERARCHICAL_BCAM_OVERRIDE_RECORD *Dest, boolean hton)
+{
+	memcpy(Dest, Src, sizeof(STL_HIERARCHICAL_BCAM_OVERRIDE_RECORD));
+	BSWAP_STL_HIERARCHICAL_BCAM_OVERRIDE_RECORD(Dest, hton);
 }
 
 
@@ -303,6 +413,23 @@ BSWAPCOPY_STL_VLARBTABLE_RECORD(STL_VLARBTABLE_RECORD *Src, STL_VLARBTABLE_RECOR
 {
 	memcpy(Dest, Src, sizeof(STL_VLARBTABLE_RECORD));
 	BSWAP_STL_VLARBTABLE_RECORD(Dest);
+}
+
+
+static __inline
+void
+BSWAP_STL_BW_ARBTABLE_RECORD(STL_BW_ARBTABLE_RECORD *Dest)
+{
+	Dest->RID.LID = ntoh32(Dest->RID.LID);
+	BSWAP_STL_BW_ARB_TABLE(&Dest->BwArbTable, Dest->RID.BlockNum);
+}
+
+static __inline
+void
+BSWAPCOPY_STL_BW_ARBTABLE_RECORD(STL_BW_ARBTABLE_RECORD *Src, STL_BW_ARBTABLE_RECORD *Dest)
+{
+	memcpy(Dest, Src, sizeof(STL_BW_ARBTABLE_RECORD));
+	BSWAP_STL_BW_ARBTABLE_RECORD(Dest);
 }
 
 
@@ -477,6 +604,8 @@ BSWAP_STL_LINK_RECORD(STL_LINK_RECORD *Dest)
 {
 	Dest->RID.FromLID = ntoh32(Dest->RID.FromLID);
 	Dest->ToLID = ntoh32(Dest->ToLID);
+	Dest->LinkCondition = ntoh16(Dest->LinkCondition);
+	Dest->ErrorMask = ntoh32(Dest->ErrorMask);
 }
 
 static __inline void
@@ -715,6 +844,55 @@ BSWAP_STL_FABRICINFO_RECORD(
 }
 
 
+static __inline
+void
+BSWAP_STL_HFI_CONGESTION_CONTROL_EXCHANGE_RECORD(STL_HFI_CONGESTION_CONTROL_EXCHANGE_RECORD *Dest)
+{
+	Dest->RID.LID = ntoh32(Dest->RID.LID);
+	BSWAP_STL_HFI_CONGESTION_CONTROL_EXCHANGE(&Dest->hfiCongestionControlExchangeData);
+}
+
+static __inline
+void
+BSWAPCOPY_STL_HFI_CONGESTION_CONTROL_EXCHANGE_RECORD(STL_HFI_CONGESTION_CONTROL_EXCHANGE_RECORD *Src, STL_HFI_CONGESTION_CONTROL_EXCHANGE_RECORD *Dest)
+{
+	memcpy(Dest, Src, sizeof(STL_HFI_CONGESTION_CONTROL_EXCHANGE_RECORD));
+	BSWAP_STL_HFI_CONGESTION_CONTROL_EXCHANGE_RECORD(Dest);
+}
+
+static __inline
+void
+BSWAP_STL_SWITCH_CONGESTION_EXCHANGE_RECORD(STL_SWITCH_CONGESTION_EXCHANGE_RECORD *Dest)
+{
+	Dest->RID.LID = ntoh32(Dest->RID.LID);
+	BSWAP_STL_SWITCH_CONG_EXG_BLK(&Dest->CongestionExchange);
+}
+
+static __inline
+void
+BSWAPCOPY_STL_SWITCH_CONGESTION_EXCHANGE_RECORD(STL_SWITCH_CONGESTION_EXCHANGE_RECORD *Src, STL_SWITCH_CONGESTION_EXCHANGE_RECORD *Dest)
+{
+	memcpy(Dest, Src, sizeof(STL_SWITCH_CONGESTION_EXCHANGE_RECORD));
+	BSWAP_STL_SWITCH_CONGESTION_EXCHANGE_RECORD(Dest);
+}
+
+static __inline
+void
+BSWAP_STL_SWITCH_TELEMETRY_EXCHANGE_RECORD(STL_SWITCH_TELEMETRY_EXCHANGE_RECORD *Dest)
+{
+	Dest->RID.LID = ntoh32(Dest->RID.LID);
+	BSWAP_STL_SWITCH_TELEM_EXG_CONFIG(&Dest->TelemetryConfig);
+	BSWAP_STL_SWITCH_TELEM_EXG_MONITOR(&Dest->TelemetryMonitor);
+	BSWAP_STL_SWITCH_TELEM_EXG_TX_PORT_BLK(&Dest->TelemetryExchange);
+}
+
+static __inline
+void
+BSWAPCOPY_STL_SWITCH_TELEMETRY_EXCHANGE_RECORD(STL_SWITCH_TELEMETRY_EXCHANGE_RECORD *Src, STL_SWITCH_TELEMETRY_EXCHANGE_RECORD *Dest)
+{
+	memcpy(Dest, Src, sizeof(STL_SWITCH_TELEMETRY_EXCHANGE_RECORD));
+	BSWAP_STL_SWITCH_TELEMETRY_EXCHANGE_RECORD(Dest);
+}
 
 static __inline
 void
@@ -799,6 +977,74 @@ BSWAP_STL_SWITCH_COST_RECORD(STL_SWITCH_COST_RECORD *record)
 	for (i = 0; i < STL_SWITCH_COST_NUM_ENTRIES; ++i) {
 		BSWAP_STL_SWITCH_COST(record->Cost);
 	}
+}
+
+static __inline void
+BSWAPCOPY_STL_VIRTUALIZATION_INFO_RECORD(STL_VIRTUALIZATION_INFO_RECORD *Src, STL_VIRTUALIZATION_INFO_RECORD *Dest)
+{
+	if (Src != Dest) memcpy(Dest, Src, sizeof(STL_VIRTUALIZATION_INFO_RECORD));
+#if CPU_LE
+	Dest->RID.LID = ntoh32(Dest->RID.LID);
+#endif
+	/* Zero reserved fields on all CPU types, not only little-endian. */
+	Dest->Reserved = 0;
+	BSWAP_STL_VIRTUALIZATION_INFO(&Dest->VirtualizationInfo);
+}
+
+static __inline void
+BSWAPCOPY_STL_VNODE_RECORD(STL_VNODE_RECORD *Src, STL_VNODE_RECORD *Dest)
+{
+	if (Src != Dest) memcpy(Dest, Src, sizeof(STL_VNODE_RECORD));
+#if CPU_LE
+	Dest->RID.VPortGUID = ntoh64(Dest->RID.VPortGUID);
+	Dest->RID.VPortLID = ntoh32(Dest->RID.VPortLID);
+	Dest->RID.VPortIndex = ntoh16(Dest->RID.VPortIndex);
+#endif
+	/* Zero reserved fields on all CPU types, not only little-endian. */
+	Dest->RID.Reserved = 0;
+	BSWAP_STL_VNODE_INFO(&Dest->VNodeInfo);
+	BSWAP_STL_VNODE_DESCRIPTION(&Dest->VNodeDescription);
+}
+
+static __inline void
+BSWAPCOPY_STL_VPORT_INFO_RECORD(STL_VPORT_INFO_RECORD *Src, STL_VPORT_INFO_RECORD *Dest)
+{
+	if (Src != Dest) memcpy(Dest, Src, sizeof(STL_VPORT_INFO_RECORD));
+#if CPU_LE
+	Dest->RID.VPortGUID = ntoh64(Dest->RID.VPortGUID);
+	Dest->RID.VPortLID = ntoh32(Dest->RID.VPortLID);
+	Dest->RID.VPortIndex = ntoh16(Dest->RID.VPortIndex);
+#endif
+	/* Zero reserved fields on all CPU types, not only little-endian. */
+	Dest->RID.Reserved = 0;
+	BSWAP_STL_VPORT_INFO(&Dest->VPortInfo);
+}
+
+static __inline void
+BSWAPCOPY_STL_VPORT_GUID_INFO_RECORD(STL_VPORT_GUID_INFO_RECORD *Src, STL_VPORT_GUID_INFO_RECORD *Dest)
+{
+	if (Src != Dest) memcpy(Dest, Src, sizeof(STL_VPORT_GUID_INFO_RECORD));
+#if CPU_LE
+	Dest->RID.VPortGUID = ntoh64(Dest->RID.VPortGUID);
+	Dest->RID.VPortLID = ntoh32(Dest->RID.VPortLID);
+	Dest->RID.VPortIndex = ntoh16(Dest->RID.VPortIndex);
+#endif
+	/* Zero reserved fields on all CPU types, not only little-endian. */
+	Dest->RID.Reserved = 0;
+	BSWAP_STL_VPORT_GUID_INFO(&Dest->VPortGUIDInfo);
+}
+
+static __inline void
+BSWAPCOPY_STL_VPORT_PARTITION_TABLE_RECORD(STL_VPORT_PARTITION_TABLE_RECORD *Src, STL_VPORT_PARTITION_TABLE_RECORD *Dest)
+{
+	if (Src != Dest) memcpy(Dest, Src, sizeof(STL_VPORT_PARTITION_TABLE_RECORD));
+#if CPU_LE
+	Dest->RID.VPortGUID = ntoh64(Dest->RID.VPortGUID);
+	Dest->RID.VPortLID = ntoh32(Dest->RID.VPortLID);
+	Dest->RID.VPortIndex = ntoh16(Dest->RID.VPortIndex);
+	Dest->RID.BlockNum = ntoh16(Dest->RID.BlockNum);
+#endif
+	BSWAP_STL_VPORT_PARTITION_TABLE(&Dest->VPortPartitionTable);
 }
 
 //

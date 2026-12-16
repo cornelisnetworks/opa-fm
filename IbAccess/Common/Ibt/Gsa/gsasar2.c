@@ -1,6 +1,7 @@
 /* BEGIN_ICS_COPYRIGHT4 ****************************************
 
 Copyright (c) 2015, Intel Corporation
+Copyright (c) 2021-2026, Cornelis Networks
 
 Redistribution and use in source and binary forms, with or without
 modification, are permitted provided that the following conditions are met:
@@ -10,7 +11,7 @@ modification, are permitted provided that the following conditions are met:
     * Redistributions in binary form must reproduce the above copyright
       notice, this list of conditions and the following disclaimer in the
      documentation and/or other materials provided with the distribution.
-    * Neither the name of Intel Corporation nor the names of its contributors
+    * Neither the name of Cornelis Networks nor the names of its contributors
       may be used to endorse or promote products derived from this software
       without specific prior written permission.
 
@@ -46,7 +47,7 @@ ATOMIC_UINT SarContexts;
 ATOMIC_UINT ActiveSarContexts;
 #endif
 
-// 1.1 RMPP protocal Segmentation And Reassembly
+// 1.1 RMPP protocol Segmentation And Reassembly
 
 // TBD -	when to print Atomic_Read(&g_GsaGlobalInfo->SARRecvDropped )
 
@@ -64,9 +65,9 @@ ATOMIC_UINT ActiveSarContexts;
 extern uint32	RmppRecvDiscardFreq; // enables discard for testing of retries/resend
 extern uint32	RmppSendDiscardFreq; // enables discard for testing of retries/resend
 #endif
-// we advertize at most RmppWindowSize
-// when window we have advertized reaches RmppWindowLowWater
-// we readvertize RmppWindowSize
+// we advertise at most RmppWindowSize
+// when window we have advertised reaches RmppWindowLowWater
+// we readvertise RmppWindowSize
 // if equal, there is no low water effect
 // if both 1, we ack every packet
 // Depending on design of sender, the RmppWindowLowWater may have no effect
@@ -167,7 +168,7 @@ typedef enum {
 
 // RMPP Sender/Receiver context
 // for Segmentation and Reassembly of IBTA 1.1 RMPP messages
-// Lock Heirachy (in order they can be acquired):
+// Lock Hierarchy (in order they can be acquired):
 // 		Global Context List Lock
 // 		SarContext.Lock
 // 		Qp1Lock
@@ -233,7 +234,7 @@ typedef struct _GSA_SAR_CONTEXT {
 	// Sender Context Info
 		// sender determines Qp and builds a WorkRequest during GsiPostSend
 		// a single MAD is on SendQ at a time and the WorkRequest
-		// is re-used on send completion
+		// is reused on send completion
 		// User will have provided a single send image as:
 		// 		MAD HEADER
 		// 		RMPP HEADER
@@ -995,7 +996,7 @@ STATIC void AssertInvariants( GSA_SAR_CONTEXT* pSarContext )
 // sender - is this a sender or receiver context
 // 		BUGBUG - gsamain.h has separate lists and locks for send/recv
 // 		worse yet if a peer to peer RMPP protocol has requests initiated
-// 		from both nodes at eachother with same TID at same time
+// 		from both nodes at each other with same TID at same time
 // 		Context needs an additional aspect to its key.  Since peer to peer
 // 		protocol could be bi-directional, may really need to key off of
 // 		R bit and who initiated connection.  For now sender indicates if
@@ -1670,7 +1671,7 @@ RmppReceiverGotLast(
 	ASSERT(pSarContext->RecvHead);
 	*ppDgrm = pSarContext->RecvHead;
 
-	// delink from SAR Context so termination won't affect
+	// unlink from SAR Context so termination won't affect
 	pSarContext->RecvHead = pSarContext->RecvTail = NULL;
 
 	// ReceiverTerminate releases lock
@@ -2197,7 +2198,7 @@ DoSARSend(
 	or is DoubleSided, in either case we want to create the SarContext now
 	so its ready when receive comes in.  We can create it as a receiver
 	or a sender context depending on whether this send needs RMPP
-	or just reponse needs RMPP
+	or just response needs RMPP
 	as part of creating context we need to verify the TID is unique.
 	if the TID is not unique, its OK, we need to enter a wait for the
 	context to complete its prior transaction then create a new context
@@ -2751,7 +2752,7 @@ AckReqSARSend(
 //
 // Close SAR send created
 //
-//	+ Destoy retry timer
+//	+ Destroy retry timer
 //	+ Destroy AV
 //	+ Destroy Syscallback
 //	+ Call user or dump Dgrm
@@ -2841,7 +2842,7 @@ SARCloseSend(
 // Callback invoked on SAR sends
 //
 //	+ There are no retires for send.
-//	+ Completions for ISR callbacks trigger next send of segement.
+//	+ Completions for ISR callbacks trigger next send of segment.
 //	+ Timer is fired after last send
 //
 void

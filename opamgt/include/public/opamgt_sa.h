@@ -1,6 +1,7 @@
 /* BEGIN_ICS_COPYRIGHT2 ****************************************
 
 Copyright (c) 2015-2020, Intel Corporation
+Copyright (c) 2021-2026, Cornelis Networks
 
 Redistribution and use in source and binary forms, with or without
 modification, are permitted provided that the following conditions are met:
@@ -10,7 +11,7 @@ modification, are permitted provided that the following conditions are met:
     * Redistributions in binary form must reproduce the above copyright
       notice, this list of conditions and the following disclaimer in the
       documentation and/or other materials provided with the distribution.
-    * Neither the name of Intel Corporation nor the names of its contributors
+    * Neither the name of Cornelis Networks nor the names of its contributors
       may be used to endorse or promote products derived from this software
       without specific prior written permission.
 
@@ -696,6 +697,28 @@ omgt_sa_get_vlarb_records(
 	);
 
 
+/**
+ * @brief Query SA for BW Arbitration Table Records
+ *
+ * @param port			 port opened by omgt_open_port_*
+ * @param selector		 Criteria to select records.
+ *                		 Valid InputType values:
+ *                		 	NoInput, Lid
+ * @param num_records	 Output: The number of records returned in query
+ * @param records		 Output: Pointer to records.
+ *								 Must be freed by calling omgt_sa_free_records
+ * @note
+ * If no node supports BW Arbitration, will return 0 records
+ *
+ *@return		   OMGT_STATUS_SUCCESS if success, else error code
+ */
+OMGT_STATUS_T
+omgt_sa_get_bwarb_records(
+	struct omgt_port *port,
+	omgt_sa_selector_t *selector,
+	int32_t *num_records,
+	STL_BW_ARBTABLE_RECORD **records
+	);
 
 
 /**
@@ -1011,6 +1034,216 @@ omgt_sa_get_switchcost_records(
 	omgt_sa_selector_t *selector,
 	int32_t *num_records,
 	STL_SWITCH_COST_RECORD **records
+	);
+
+
+
+/**
+ * @brief Query SA for HFI Congestion Control Exchange Records
+ *
+ * @param port			 port opened by omgt_open_port_*
+ * @param selector		 Criteria to select records. NULL == all records
+ * @param num_records	 Output: The number of records returned in query
+ * @param records		 Output: Pointer to records.
+ *								 Must be freed by calling omgt_free_query_result_buffer
+ *
+ *@return		   OMGT_STATUS_SUCCESS if success, else error code
+ */
+OMGT_STATUS_T
+omgt_sa_get_hficongctrlexch_records(
+	struct omgt_port *port,
+	omgt_sa_selector_t *selector,
+	int32_t *num_records,
+	STL_HFI_CONGESTION_CONTROL_EXCHANGE_RECORD **records
+	);
+
+
+
+/**
+ * @brief Query SA for Switch Congestion Exchange Records
+ *
+ * @param port			 port opened by omgt_open_port_*
+ * @param selector		 Criteria to select records. NULL == all records
+ * @param num_records	 Output: The number of records returned in query
+ * @param records		 Output: Pointer to records.
+ *								 Must be freed by calling omgt_free_query_result_buffer
+ *
+ *@return		   OMGT_STATUS_SUCCESS if success, else error code
+ */
+OMGT_STATUS_T
+omgt_sa_get_swcongexch_records(
+	struct omgt_port *port,
+	omgt_sa_selector_t *selector,
+	int32_t *num_records,
+	STL_SWITCH_CONGESTION_EXCHANGE_RECORD **records
+	);
+
+
+/**
+ * @brief Query SA for Switch Telemetry Exchange Records
+ *
+ * @param port			 port opened by omgt_open_port_*
+ * @param selector		 Criteria to select records. NULL == all records
+ * @param num_records	 Output: The number of records returned in query
+ * @param records		 Output: Pointer to records.
+ *								 Must be freed by calling omgt_free_query_result_buffer
+ *
+ *@return		   OMGT_STATUS_SUCCESS if success, else error code
+ */
+OMGT_STATUS_T
+omgt_sa_get_swtelemexch_records(
+	struct omgt_port *port,
+	omgt_sa_selector_t *selector,
+	int32_t *num_records,
+	STL_SWITCH_TELEMETRY_EXCHANGE_RECORD **records
+	);
+
+
+
+/**
+ * @brief Query SA for Hierarchical FDB Records
+ *
+ * @param port			 port opened by omgt_open_port_*
+ * @param selector		 Criteria to select records. NULL == all records
+ * @param num_records	 Output: The number of records returned in query
+ * @param records		 Output: Pointer to records.
+ *								 Must be freed by calling omgt_free_query_result_buffer
+ *
+ *@return		   OMGT_STATUS_SUCCESS if success, else error code
+ */
+ OMGT_STATUS_T
+ omgt_sa_get_hierfdb_records(
+	 struct omgt_port *port,
+	 omgt_sa_selector_t *selector,
+	 int32_t *num_records,
+	 STL_HIERARCHICAL_FORWARDING_TABLE_RECORD **records
+	 );
+
+
+	 
+/**
+ * @brief Query SA for Hierarchical Control Records
+ *
+ * @param port			 port opened by omgt_open_port_*
+ * @param selector		 Criteria to select records. NULL == all records
+ * @param num_records	 Output: The number of records returned in query
+ * @param records		 Output: Pointer to records.
+ *								 Must be freed by calling omgt_free_query_result_buffer
+ *
+ *@return		   OMGT_STATUS_SUCCESS if success, else error code
+ */
+OMGT_STATUS_T
+omgt_sa_get_hiercont_records(
+	struct omgt_port *port,
+	omgt_sa_selector_t *selector,
+	int32_t *num_records,
+	STL_HIERARCHICAL_CONTROL_RECORD **records
+	);
+
+
+
+/**
+ * @brief Query SA for Hierarchical Table Select Records
+ *
+ * @param port			 port opened by omgt_open_port_*
+ * @param selector		 Criteria to select records. NULL == all records
+ * @param num_records	 Output: The number of records returned in query
+ * @param records		 Output: Pointer to records.
+ *								 Must be freed by calling omgt_free_query_result_buffer
+ *
+ *@return		   OMGT_STATUS_SUCCESS if success, else error code
+ */
+OMGT_STATUS_T
+omgt_sa_get_hiertabsel_records(
+	struct omgt_port *port,
+	omgt_sa_selector_t *selector,
+	int32_t *num_records,
+	STL_HIERARCHICAL_TABLE_SELECT_RECORD **records
+	);
+
+
+
+/**
+ * @brief Query SA for Hierarchical Table Control Records
+ *
+ * @param port			 port opened by omgt_open_port_*
+ * @param selector		 Criteria to select records. NULL == all records
+ * @param num_records	 Output: The number of records returned in query
+ * @param records		 Output: Pointer to records.
+ *								 Must be freed by calling omgt_free_query_result_buffer
+ *
+ *@return		   OMGT_STATUS_SUCCESS if success, else error code
+ */
+OMGT_STATUS_T
+omgt_sa_get_hiertabcont_records(
+	struct omgt_port *port,
+	omgt_sa_selector_t *selector,
+	int32_t *num_records,
+	STL_HIERARCHICAL_TABLE_CONTROL_RECORD **records
+	);
+
+
+
+/**
+ * @brief Query SA for Hierarchical Override Records
+ *
+ * @param port			 port opened by omgt_open_port_*
+ * @param selector		 Criteria to select records. NULL == all records
+ * @param num_records	 Output: The number of records returned in query
+ * @param records		 Output: Pointer to records.
+ *								 Must be freed by calling omgt_free_query_result_buffer
+ *
+ *@return		   OMGT_STATUS_SUCCESS if success, else error code
+ */
+OMGT_STATUS_T
+omgt_sa_get_hieroverride_records(
+	struct omgt_port *port,
+	omgt_sa_selector_t *selector,
+	int32_t *num_records,
+	STL_HIERARCHICAL_OVERRIDE_RECORD **records
+	);
+
+
+
+/**
+ * @brief Query SA for Hierarchical BCAM Override Records
+ *
+ * @param port			 port opened by omgt_open_port_*
+ * @param selector		 Criteria to select records. NULL == all records
+ * @param num_records	 Output: The number of records returned in query
+ * @param records		 Output: Pointer to records.
+ *								 Must be freed by calling omgt_free_query_result_buffer
+ *
+ *@return		   OMGT_STATUS_SUCCESS if success, else error code
+ */
+OMGT_STATUS_T
+omgt_sa_get_hierboverride_records(
+	struct omgt_port *port,
+	omgt_sa_selector_t *selector,
+	int32_t *num_records,
+	STL_HIERARCHICAL_BCAM_OVERRIDE_RECORD **records
+	);
+
+
+
+
+/**
+ * @brief Query SA for Sit to SC to VLt Table Records
+ *
+ * @param port			 port opened by omgt_open_port_*
+ * @param selector		 Criteria to select records. NULL == all records
+ * @param num_records	 Output: The number of records returned in query
+ * @param records		 Output: Pointer to records.
+ *								 Must be freed by calling omgt_free_query_result_buffer
+ *
+ *@return		   OMGT_STATUS_SUCCESS if success, else error code
+ */
+OMGT_STATUS_T
+omgt_sa_get_sitscvlt_records(
+	struct omgt_port *port,
+	omgt_sa_selector_t *selector,
+	int32_t *num_records,
+	STL_SIT_SC2VLT_MAPPING_TABLE_RECORD **records
 	);
 
 

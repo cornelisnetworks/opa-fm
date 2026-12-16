@@ -1,475 +1,570 @@
-.\" .\" *********************************************************************
-.\" .\" *                                                                   *
-.\" .\" *             Copyright 2015-2019, Intel Corporation                *
-.\" .\" *                                                                   *
-.\" .\" *                       All Rights Reserved.                        *
-.\" .\" *                                                                   *
-.\" .\" *********************************************************************
-
-.TH opafmcmd 8 "Intel Corporation" "Copyright(C) 2015\-2019" "IFSFFCLIRG (Man Page)"
-.SH NAME
-opafmcmd
-
-
+'\" t
+.\"     Title: opafmcmd
+.\"    Author: [FIXME: author] [see http://docbook.sf.net/el/author]
+.\" Generator: DocBook XSL Stylesheets v1.79.1 <http://docbook.sf.net/>
+.\"      Date: October 2026
+.\"    Manual: CLI Man Pages
+.\"    Source: Cornelis Omni-Path
+.\"  Language: English
+.\"
+.TH "OPAFMCMD" "8" "October 2026" "Cornelis Omni-Path" "CLI Man Pages"
+.\" -----------------------------------------------------------------
+.\" * Define some portability stuff
+.\" -----------------------------------------------------------------
+.\" ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+.\" http://bugs.debian.org/507673
+.\" http://lists.gnu.org/archive/html/groff/2009-02/msg00013.html
+.\" ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+.ie \n(.g .ds Aq \(aq
+.el       .ds Aq '
+.\" -----------------------------------------------------------------
+.\" * set default formatting
+.\" -----------------------------------------------------------------
+.\" disable hyphenation
+.nh
+.\" disable justification (adjust text to left margin only)
+.ad l
+.\" -----------------------------------------------------------------
+.\" * MAIN CONTENT STARTS HERE *
+.\" -----------------------------------------------------------------
+.SH "NAME"
+opafmcmd \- Executes a command to a specific instance of the Fabric Manager (FM)\&.
+.SH "SYNTAX"
+.HP \w'\fBopafmcmd\fR\ 'u
+\fBopafmcmd\fR [\-i\ \fIfm_instance\fR] \fIcmd\fR [\fIargs\fR]
+.SH "DESCRIPTION"
 .PP
-Executes a command to a specific instance of the Fabric Manager (FM). This command can be used, for example, to query the configuration attributes of a particular instance of an FM as well as issue subnet management commands.
-.SH Syntax
-opafmcmd [-i  \fIfm\(ulinstance\fR] cmd [ \fIargs\fR]
-.SH Options
-
-.TP 10
---help
-
-Produces full help text.
-
-.TP 10
--i \fIfm\(ulinstance\fR
-
-Specifies the number of the FM instance to act on.
-
-.IP
-Range is 0 to 7. Default is 0.
-.TP 10
-cmd [args]
-
-Specifies the commands and arguments (if applicable) to be run. Values include:
-
-.RS
-.TP 10
-
+This command can be used to query the configuration attributes of a particular instance of an FM as well as issue subnet management commands\&.
+.SH "OPTIONS"
+.PP
+\-\-help
+.RS 4
+Produces full help text\&.
+.RE
+.PP
+\-i \fIfm_instance\fR
+.RS 4
+Specifies the number of the FM instance to act on\&.
 .sp
+Range is 0 to 7\&. Default is 0\&.
+.RE
+.PP
+cmd [\fIargs\fR]
+.RS 4
+Specifies the commands and arguments (if applicable) to be run\&. Values include:
+.PP
 smForceSweep
-Makes the Subnet Manager (SM) sweep now.
-
+.RS 4
+Makes the Subnet Manager (SM) sweep now\&.
 .RE
-
-.RS
-.TP 10
-
-.sp
+.PP
 smRestorePriority
-Restores the normal priority of the SM, if it is currently elevated.
-
+.RS 4
+Restores the normal priority of the SM if it is currently elevated\&.
 .RE
-
-.RS
-.TP 10
-
-.sp
+.PP
 smShowCounters
-Gets statistics and performance counters from the SM.
-
+.RS 4
+Gets statistics and performance counters from the SM\&.
 .RE
-
-.RS
-.TP 10
-
-.sp
+.PP
 smResetCounters
-Resets SM statistics and performance counters.
-
+.RS 4
+Resets
+SM
+statistics and performance counters\&.
 .RE
-
-.RS
-.TP 10
-
-.sp
+.PP
 smStateDump
-Dumps internal SM state into specified directory.
-
+.RS 4
+Dumps internal SM state into specified directory\&.
 .RE
-
-.RS
-.TP 10
-
-.sp
+.PP
 smLogLevel
-Sets the SM logging level. Values include:
-.RS
-
-.IP \(bu
-0=NONE+
-.IP \(bu
-1=WARN+
-.IP \(bu
-2=NOTICE+
-.IP \(bu
-3=INFO+
-.IP \(bu
-4=VERBOSE+
-.IP \(bu
-5=DEBUG2+
-.IP \(bu
-6=DEBUG4+
-.IP \(bu
-7=TRACE+
-
-.RE
-
-
-.RE
-
-.RS
-.TP 10
-
+.RS 4
+Sets the SM logging level\&. Values include:
 .sp
+.RS 4
+.ie n \{\
+\h'-04'\(bu\h'+03'\c
+.\}
+.el \{\
+.sp -1
+.IP \(bu 2.3
+.\}
+0=NONE+
+.RE
+.sp
+.RS 4
+.ie n \{\
+\h'-04'\(bu\h'+03'\c
+.\}
+.el \{\
+.sp -1
+.IP \(bu 2.3
+.\}
+1=WARN+
+.RE
+.sp
+.RS 4
+.ie n \{\
+\h'-04'\(bu\h'+03'\c
+.\}
+.el \{\
+.sp -1
+.IP \(bu 2.3
+.\}
+2=NOTICE+
+.RE
+.sp
+.RS 4
+.ie n \{\
+\h'-04'\(bu\h'+03'\c
+.\}
+.el \{\
+.sp -1
+.IP \(bu 2.3
+.\}
+3=INFO+
+.RE
+.sp
+.RS 4
+.ie n \{\
+\h'-04'\(bu\h'+03'\c
+.\}
+.el \{\
+.sp -1
+.IP \(bu 2.3
+.\}
+4=VERBOSE+
+.RE
+.sp
+.RS 4
+.ie n \{\
+\h'-04'\(bu\h'+03'\c
+.\}
+.el \{\
+.sp -1
+.IP \(bu 2.3
+.\}
+5=DEBUG2+
+.RE
+.sp
+.RS 4
+.ie n \{\
+\h'-04'\(bu\h'+03'\c
+.\}
+.el \{\
+.sp -1
+.IP \(bu 2.3
+.\}
+6=DEBUG4+
+.RE
+.sp
+.RS 4
+.ie n \{\
+\h'-04'\(bu\h'+03'\c
+.\}
+.el \{\
+.sp -1
+.IP \(bu 2.3
+.\}
+7=TRACE+
+.RE
+.RE
+.PP
 smLogMode
-Sets the SM log mode flags. Values include:
-.RS
-
-.IP \(bu
-0/1 1=downgrade non-actionable
-.IP \(bu
-0/2 2=logfile only
-
-.RE
-
-
-.RE
-
-.RS
-.TP 10
-
+.RS 4
+Sets the SM log mode flags\&. Values include:
 .sp
+.RS 4
+.ie n \{\
+\h'-04'\(bu\h'+03'\c
+.\}
+.el \{\
+.sp -1
+.IP \(bu 2.3
+.\}
+0/1 1=downgrade non\-actionable
+.RE
+.sp
+.RS 4
+.ie n \{\
+\h'-04'\(bu\h'+03'\c
+.\}
+.el \{\
+.sp -1
+.IP \(bu 2.3
+.\}
+0/2 2=logfile only
+.RE
+.RE
+.PP
 smLogMask
-Sets the SM log mask for a specific subsystem to the value given. For a list of subsystems and mask bit meanings, see the files /etc/opa-fm/opafm.xml or /usr/share/opa-fm/opafm.xml.
-
+.RS 4
+Sets the SM log mask for a specific subsystem to the value given\&. For a list of subsystems and mask bit meanings, see the files
+/etc/opa\-fm/opafm\&.xml
+or
+/usr/share/opa\-fm/opafm\&.xml\&.
 .RE
-
-.RS
-.TP 10
-
-.sp
+.PP
 smPerfDebug
-Toggles performance debug output for SM.
-
+.RS 4
+Toggles performance debug output for SM\&.
 .RE
-
-.RS
-.TP 10
-
-.sp
+.PP
 saPerfDebug
-Toggles performance debug output for Subnet Administration (SA).
-
+.RS 4
+Toggles performance debug output for Subnet Administration (SA)\&.
 .RE
-
-.RS
-.TP 10
-
-.sp
+.PP
 saRmppDebug
-Toggles Reliable Message Passing Protocol (RMPP) debug output for SA.
-
+.RS 4
+Toggles Reliable Message Passing Protocol (RMPP) debug output for SA\&.
 .RE
-
-.RS
-.TP 10
-
-.sp
+.PP
 pmShowCounters
-Gets statistics and performance counters for the Performance Manager (PM).
-
+.RS 4
+Gets statistics and performance counters for the Performance Manager (PM)\&.
 .RE
-
-.RS
-.TP 10
-
-.sp
+.PP
 pmResetCounters
-Resets statistics and performance counters for the PM.
-
+.RS 4
+Resets statistics and performance counters for the PM\&.
 .RE
-
-.RS
-.TP 10
-
-.sp
+.PP
 pmDebug
-Toggles debug output for PM.
-
+.RS 4
+Toggles debug output for PM\&.
 .RE
-
-.RS
-.TP 10
-
-.sp
+.PP
 pmRmppDebug
-Toggles RMPP debug output for PM.
-
+.RS 4
+Toggles RMPP debug output for PM\&.
 .RE
-
-.RS
-.TP 10
-
-.sp
+.PP
 feLogLevel
-Sets the Fabric Executive (FE) logging level. Values include:
-.RS
-
-.IP \(bu
+.RS 4
+Sets the Fabric Executive (FE) logging level\&. Values include:
+.sp
+.RS 4
+.ie n \{\
+\h'-04'\(bu\h'+03'\c
+.\}
+.el \{\
+.sp -1
+.IP \(bu 2.3
+.\}
 0=NONE+
-.IP \(bu
+.RE
+.sp
+.RS 4
+.ie n \{\
+\h'-04'\(bu\h'+03'\c
+.\}
+.el \{\
+.sp -1
+.IP \(bu 2.3
+.\}
 1=WARN+
-.IP \(bu
+.RE
+.sp
+.RS 4
+.ie n \{\
+\h'-04'\(bu\h'+03'\c
+.\}
+.el \{\
+.sp -1
+.IP \(bu 2.3
+.\}
 2=NOTICE+
-.IP \(bu
+.RE
+.sp
+.RS 4
+.ie n \{\
+\h'-04'\(bu\h'+03'\c
+.\}
+.el \{\
+.sp -1
+.IP \(bu 2.3
+.\}
 3=INFO+
-.IP \(bu
+.RE
+.sp
+.RS 4
+.ie n \{\
+\h'-04'\(bu\h'+03'\c
+.\}
+.el \{\
+.sp -1
+.IP \(bu 2.3
+.\}
 4=VERBOSE+
-.IP \(bu
+.RE
+.sp
+.RS 4
+.ie n \{\
+\h'-04'\(bu\h'+03'\c
+.\}
+.el \{\
+.sp -1
+.IP \(bu 2.3
+.\}
 5=DEBUG2+
-.IP \(bu
+.RE
+.sp
+.RS 4
+.ie n \{\
+\h'-04'\(bu\h'+03'\c
+.\}
+.el \{\
+.sp -1
+.IP \(bu 2.3
+.\}
 6=DEBUG4+
-.IP \(bu
+.RE
+.sp
+.RS 4
+.ie n \{\
+\h'-04'\(bu\h'+03'\c
+.\}
+.el \{\
+.sp -1
+.IP \(bu 2.3
+.\}
 7=TRACE+
-
 .RE
-
-
 .RE
-
-.RS
-.TP 10
-
-.sp
+.PP
 feLogMode
-Sets the FE log mode flags.
-.RS
-
-.IP \(bu
-0/1 1=downgrade non-actionable
-.IP \(bu
+.RS 4
+Sets the FE log mode flags\&.
+.sp
+.RS 4
+.ie n \{\
+\h'-04'\(bu\h'+03'\c
+.\}
+.el \{\
+.sp -1
+.IP \(bu 2.3
+.\}
+0/1 1=downgrade non\-actionable
+.RE
+.sp
+.RS 4
+.ie n \{\
+\h'-04'\(bu\h'+03'\c
+.\}
+.el \{\
+.sp -1
+.IP \(bu 2.3
+.\}
 0/2 2=logfile only
-
 .RE
-
-
 .RE
-
-.RS
-.TP 10
-
-.sp
+.PP
 feLogMask
-Sets the FE log mask for a specific subsystem to the value given. For a list of subsystems and mask bit meanings, see the files /etc/opa-fm/opafm.xml or /usr/share/opa-fm/opafm.xml
-
+.RS 4
+Sets the FE log mask for a specific subsystem to the value given\&. For a list of subsystems and mask bit meanings, see the files
+/etc/opa\-fm/opafm\&.xml
+or
+/usr/share/opa\-fm/opafm\&.xml\&.
 .RE
-
-.RS
-.TP 10
-
-.sp
+.PP
 feDebug
-Toggles debug output for FE.
-
+.RS 4
+Toggles debug output for FE\&.
 .RE
-
-.RS
-.TP 10
-
-.sp
+.PP
 feRmppDebug
-Toggles RMPP debug output for FE.
-
+.RS 4
+Toggles RMPP debug output for FE\&.
 .RE
-
-.RS
-.TP 10
-
-.sp
+.PP
 smLooptestStart
-Starts loop test in normal mode. Specify the number of 256 byte packets. Default is 0.
-
+.RS 4
+Starts loop test in normal mode\&. Specify the number of 256 byte packets\&. Default is 0\&.
 .RE
-
-.RS
-.TP 10
-
-.sp
+.PP
 smLooptestFastModeStart
-Starts loop test in fast mode. Specify the number of 256 byte packets. Default is 5.
-
+.RS 4
+Starts loop test in fast mode\&. Specify the number of 256 byte packets\&. Default is 5\&.
 .RE
-
-.RS
-.TP 10
-
-.sp
+.PP
 smLooptestStop
-Stops loop test. Returns switch LFTs back to normal.
-
+.RS 4
+Stops loop test\&. Returns switch
+LFTs back to normal\&.
 .RE
-
-.RS
-.TP 10
-
-.sp
+.PP
 smLooptestInjectPackets
-Enter \fInumPkts\fR to send to all switch loops. Default is 1.
-
+.RS 4
+Enter
+\fInumPkts\fR
+to send to all switch loops\&. Default is 1\&.
 .RE
-
-.RS
-.TP 10
-
-.sp
+.PP
 smLooptestInjectAtNode
-Enter the switch node index to inject loop packets. Default is 0.
-
+.RS 4
+Enter the switch node index to inject loop packets\&. Default is 0\&.
 .RE
-
-.RS
-.TP 10
-
-.sp
+.PP
 smLooptestInjectEachSweep
-Sets whether to inject or stop injecting packets each sweep.
-.RS
-
-.IP \(bu
-Enter 1 to inject packets each sweep.
-.IP \(bu
-Enter 0 to stop injecting each sweep.
-
-.RE
-
-
-.RE
-
-.RS
-.TP 10
-
+.RS 4
+Sets whether to inject or stop injecting packets each sweep\&.
 .sp
+.RS 4
+.ie n \{\
+\h'-04'\(bu\h'+03'\c
+.\}
+.el \{\
+.sp -1
+.IP \(bu 2.3
+.\}
+Enter
+1
+to inject packets each sweep\&.
+.RE
+.sp
+.RS 4
+.ie n \{\
+\h'-04'\(bu\h'+03'\c
+.\}
+.el \{\
+.sp -1
+.IP \(bu 2.3
+.\}
+Enter
+0
+to stop injecting each sweep\&.
+.RE
+.RE
+.PP
 smLooptestPathLength
-Sets the loop path length. Range is 2 - 4. Default is 3.
-
+.RS 4
+Sets the loop path length\&. Range is 2 \- 4\&. Default is 3\&.
 .RE
-
-.RS
-.TP 10
-
-.sp
+.PP
 smLooptestMinISLRedundancy
-Sets the minimum number of loops in which to include each ISL. Default is 4.
-
+.RS 4
+Sets the minimum number of loops in which to include each
+ISL\&. Default is 4\&.
 .RE
-
-.RS
-.TP 10
-
-.sp
+.PP
 smLooptestShowLoopPaths
-Displays the loop paths given node index or all loop paths. Default is all.
-
+.RS 4
+Displays the loop paths given node index or all loop paths\&. Default is all\&.
 .RE
-
-.RS
-.TP 10
-
-.sp
+.PP
 smLooptestShowSwitchLft
-Displays a switch LFT given node index or all switches LFTs. Default is all.
-
+.RS 4
+Displays a switch LFT given node index or all switches
+LFTs\&. Default is all\&.
 .RE
-
-.RS
-.TP 10
-
-.sp
+.PP
 smLooptestShowTopology
-Displays the topology for the SM Loop Test.
-
+.RS 4
+Displays the topology for the SM Loop Test\&.
 .RE
-
-.RS
-.TP 10
-
-.sp
+.PP
 smLooptestShowConfig
-Displays the current active loop configuration.
-
+.RS 4
+Displays the current active loop configuration\&.
 .RE
-
-.RS
-.TP 10
-
-.sp
+.PP
 smForceRebalance
-Toggles Force Rebalance setting for SM.
-
+.RS 4
+Toggles Force Rebalance setting for SM\&.
 .RE
-
-.RS
-.TP 10
-
-.sp
+.PP
 smAdaptiveRouting
-Displays or modifies Adaptive Routing setting for SM.
-
-.IP
-If no arguments are entered, displays current setting.
-.IP
-Enter 0 to Disable.
-.IP
-Enter 1 to Enable.
-.IP
+.RS 4
+Displays or modifies Adaptive Routing setting for SM\&.
+.sp
+If no arguments are entered, displays current setting\&.
+.sp
+Enter
+0
+to Disable\&.
+.sp
+Enter
+1
+to Enable\&.
+.sp
 Additional arguments after the first argument can be used to update frequency and threshold while enabling Adaptive Routing:
-.IP
-Enter -f \fIvalue\fR to update frequency. Valid values are 0 - 7.
-.IP
-Enter -t \fIvalue\fR to update threshold. Valid values are 0 - 7.
-.IP
-If frequency or threshold are not provided, they will be reset to default.
-.RE
-
-.RS
-.TP 10
-
 .sp
+Enter
+\-f \fIvalue\fR
+to update frequency\&. Valid values are 0 \- 7\&.
+.sp
+Enter
+\-t \fIvalue\fR
+to update threshold\&. Valid values are 0 \- 7\&.
+.sp
+If frequency or threshold are not provided, they will be reset to default\&.
+.RE
+.PP
 smForceAttributeRewrite
-Sets rewriting of all attributes upon resweeping.
-.RS
-
-.IP \(bu
-Enter 0 to Disable.
-.IP \(bu
-Enter 1 to Enable.
-
-.RE
-
-
-.RE
-
-.RS
-.TP 10
-
+.RS 4
+Sets rewriting of all attributes upon resweeping\&.
 .sp
+.RS 4
+.ie n \{\
+\h'-04'\(bu\h'+03'\c
+.\}
+.el \{\
+.sp -1
+.IP \(bu 2.3
+.\}
+Enter
+0
+to Disable\&.
+.RE
+.sp
+.RS 4
+.ie n \{\
+\h'-04'\(bu\h'+03'\c
+.\}
+.el \{\
+.sp -1
+.IP \(bu 2.3
+.\}
+Enter
+1
+to Enable\&.
+.RE
+.RE
+.PP
 smSkipAttrWrite
-Specifies the bitmask of attributes to be skipped (not written) during sweeps. Enter -help for list of options.
-
+.RS 4
+Specifies the bitmask of attributes to be skipped (not written) during sweeps\&. Enter
+\-help
+for list of options\&.
 .RE
-
-.RS
-.TP 10
-
-.sp
+.PP
 smPauseSweeps
-Pauses SM sweeps.
-
+.RS 4
+Pauses SM sweeps\&.
 .RE
-
-.RS
-.TP 10
-
-.sp
+.PP
 smResumeSweeps
-Resumes SM sweeps.
-
+.RS 4
+Resumes SM sweeps\&.
 .RE
-
-.SH Example
+.RE
+.SH "EXAMPLES"
+.sp
+.if n \{\
+.RS 4
+.\}
+.nf
 opafmcmd smForceSweep
+opafmcmd \(eni 2 smLogLevel 3
+.fi
+.if n \{\
+.RE
+.\}
+.SH "COPYRIGHT"
 .br
-
-opafmcmd -i 2 smLogLevel 3
+Copyright \(co 2026 Cornelis Networks, Inc. All rights reserved.
+.br

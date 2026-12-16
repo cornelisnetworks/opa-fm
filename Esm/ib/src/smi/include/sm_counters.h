@@ -1,6 +1,7 @@
 /* BEGIN_ICS_COPYRIGHT2 ****************************************
 
 Copyright (c) 2015-2020, Intel Corporation
+Copyright (c) 2021-2026, Cornelis Networks
 
 Redistribution and use in source and binary forms, with or without
 modification, are permitted provided that the following conditions are met:
@@ -10,7 +11,7 @@ modification, are permitted provided that the following conditions are met:
     * Redistributions in binary form must reproduce the above copyright
       notice, this list of conditions and the following disclaimer in the
       documentation and/or other materials provided with the distribution.
-    * Neither the name of Intel Corporation nor the names of its contributors
+    * Neither the name of Cornelis Networks nor the names of its contributors
       may be used to endorse or promote products derived from this software
       without specific prior written permission.
 
@@ -98,6 +99,11 @@ typedef enum _smCounters {
 	smCounterTrapBadPKeySwPort,	// Trap 259
 	smCounterTrapLinkWidthDowngrade, // Trap 2048
 	smCounterTrapCostMatrixChange, // Trap 2049
+	/* IBTA Volume 1, Release 1.4, Annex A18.4.2.1 - Virtualization Traps */
+	smCounterTrapVPortLocalChg,	// Trap 1144
+	smCounterTrapVPortStateChg,	// Trap 1146
+	smCounterTrapVPortBadPKey,	// Trap 1257
+	smCounterTrapVPortBadQKey,	// Trap 1258
 
 	smCounterTrapsRepressed, 
 	smCounterGetNodeDescription, // No set
@@ -106,6 +112,8 @@ typedef enum _smCounters {
 	smCounterSetSwitchInfo,
 	smCounterGetPortInfo,
 	smCounterSetPortInfo,
+	smCounterGetPortInfoExtension,
+	smCounterSetPortInfoExtension,
 	smCounterGetPortStateInfo,
 	smCounterSetPortStateInfo,
 	smCounterGetPKeyTable,
@@ -125,8 +133,38 @@ typedef enum _smCounters {
 	smCounterSetSC2SCMultiSet,
 	smCounterGetVLArbitrationTable,
 	smCounterSetVLArbitrationTable,
+	smCounterGetSitSC2VLtMappingTable,
+	smCounterSetSitSC2VLtMappingTable,
+	smCounterSetSitSC2VLtMappingTableMultiSet,
+	/* IBTA Volume 1, Release 1.4, Annex A18.4 - Virtualization Attributes */
+	smCounterGetVirtualizationInfo,
+	smCounterSetVirtualizationInfo,
+	smCounterGetVNodeInfo, // No set
+	smCounterGetVNodeDescription,
+	smCounterSetVNodeDescription,
+	smCounterGetVPortInfo,
+	smCounterSetVPortInfo,
+	smCounterGetVPortGUIDInfo,
+	smCounterSetVPortGUIDInfo,
+	smCounterGetVPortPartitionTable,
+	smCounterSetVPortPartitionTable,
+	smCounterGetVPortState, // No set
+	smCounterGetBwArbitrationTable,
+	smCounterSetBwArbitrationTable,
 	smCounterGetLft,
 	smCounterSetLft,
+	smCounterGetHft,
+	smCounterSetHft,
+	smCounterGetHftControl,
+	smCounterSetHftControl,
+	smCounterGetHftTabSel,
+	smCounterSetHftTabSel,
+	smCounterGetHftTabCtrl,
+	smCounterSetHftTabCtrl,
+	smCounterGetHftOverride,
+	smCounterSetHftOverride,
+	smCounterGetHftBcamOverride,
+	smCounterSetHftBcamOverride,
 	smCounterGetMft,
 	smCounterSetMft,
 	smCounterGetAggregate,
@@ -147,16 +185,24 @@ typedef enum _smCounters {
 	smCounterSetBufferControlTable,
 	smCounterGetARLidMask,
 	smCounterSetARLidMask,
+	smCounterGetSwCongestExchange,
+	smCounterSetSwCongestExchange,
 
 	// CCA SMA Counters
 	smCounterGetCongestionInfo,
 	smCounterGetHfiCongestionSetting,
 	smCounterSetHfiCongestionSetting,
+
+	smCounterGetHfiCongestionControlExchange,
+	smCounterSetHfiCongestionControlExchange,
+
 	smCounterGetHfiCongestionControl,
 	smCounterSetHfiCongestionControl,
 	smCounterGetSwitchCongestionSetting,
 	smCounterSetSwitchCongestionSetting,
 	smCounterGetSwitchPortCongestionSetting,
+	smCounterGetSwTelemetryExchange,
+	smCounterSetSwTelemetryExchange,
 
 	smCounterRxGetResp,
 
@@ -178,6 +224,17 @@ typedef enum _smCounters {
 	smCounterSaRxGetPortInfoRecord,
 	smCounterSaRxGetTblPortInfoRecord,
 
+	smCounterSaRxGetVirtInfoRecord,
+	smCounterSaRxGetTblVirtInfoRecord,
+	smCounterSaRxGetVNodeRecord,
+	smCounterSaRxGetTblVNodeRecord,
+	smCounterSaRxGetVPortInfoRecord,
+	smCounterSaRxGetTblVPortInfoRecord,
+	smCounterSaRxGetVPortGUIDInfoRecord,
+	smCounterSaRxGetTblVPortGUIDInfoRecord,
+	smCounterSaRxGetVPortPartitionTableRecord,
+	smCounterSaRxGetTblVPortPartitionTableRecord,
+
 	smCounterSaRxGetSc2ScMappingRecord,
 	smCounterSaRxGetTblSc2ScMappingRecord,
 	smCounterSaRxGetSl2ScMappingRecord,
@@ -190,16 +247,32 @@ typedef enum _smCounters {
 	smCounterSaRxGetTblSc2VlntMappingRecord,
 	smCounterSaRxGetSc2VlrMappingRecord,
 	smCounterSaRxGetTblSc2VlrMappingRecord,
+	smCounterSaRxGetSitScVltMappingRecord,
+	smCounterSaRxGetTblSitScVltMappingRecord,
 
 	smCounterSaRxGetSwitchInfoRecord,
 	smCounterSaRxGetTblSwitchInfoRecord,
 	smCounterSaRxGetLftRecord,
 	smCounterSaRxGetTblLftRecord,
+	smCounterSaRxGetHftRecord,
+	smCounterSaRxGetTblHftRecord,
+	smCounterSaRxGetHftControlRecord,
+	smCounterSaRxGetTblHftControlRecord,
+	smCounterSaRxGetHftTabSelRecord,
+	smCounterSaRxGetTblHftTabSelRecord,
+	smCounterSaRxGetHftTabCtrlRecord,
+	smCounterSaRxGetTblHftTabCtrlRecord,
+	smCounterSaRxGetHftOverrideRecord,
+	smCounterSaRxGetTblHftOverrideRecord,
+	smCounterSaRxGetHftBcamOverrideRecord,
+	smCounterSaRxGetTblHftBcamOverrideRecord,
 	smCounterSaRxGetMftRecord,
 	smCounterSaRxGetTblMftRecord,
 
 	smCounterSaRxGetVlArbTableRecord,
 	smCounterSaRxGetTblVlArbTableRecord,
+	smCounterSaRxGetBwArbTableRecord,
+	smCounterSaRxGetTblBwArbTableRecord,
 	smCounterSaRxGetSmInfoRecord,
 	smCounterSaRxGetTblSmInfoRecord,
 	smCounterSaRxGetInformInfoRecord,
@@ -232,6 +305,8 @@ typedef enum _smCounters {
     smCounterSaRxGetTblCongInfoRecord,
     smCounterSaRxGetSwitchCongRecord,
     smCounterSaRxGetTblSwitchCongRecord,
+    smCounterSaRxGetSwitchExchRecord,
+    smCounterSaRxGetTblSwitchExchRecord,
     smCounterSaRxGetSwitchPortCongRecord,
     smCounterSaRxGetTblSwitchPortCongRecord,
     smCounterSaRxGetHFICongRecord,

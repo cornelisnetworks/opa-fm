@@ -1,6 +1,7 @@
 /* BEGIN_ICS_COPYRIGHT2 ****************************************
 
 Copyright (c) 2015-2020, Intel Corporation
+Copyright (c) 2021-2026, Cornelis Networks
 
 Redistribution and use in source and binary forms, with or without
 modification, are permitted provided that the following conditions are met:
@@ -10,7 +11,7 @@ modification, are permitted provided that the following conditions are met:
     * Redistributions in binary form must reproduce the above copyright
       notice, this list of conditions and the following disclaimer in the
       documentation and/or other materials provided with the distribution.
-    * Neither the name of Intel Corporation nor the names of its contributors
+    * Neither the name of Cornelis Networks nor the names of its contributors
       may be used to endorse or promote products derived from this software
       without specific prior written permission.
 
@@ -62,7 +63,7 @@ FieldMask_t 	StlNodeRecordFieldMask[] = {
 	{    88,     8 },	// NumPorts
 	{    96,    32 },	// Reserved
 	{   128,    64 },	// SysGuid
-	{   196,    64 },	// NodeGuid
+	{   192,    64 },	// NodeGuid
 	{   256,    64 },	// PortGuid
 	{   320,    16 },	// PartCap
 	{   336,    16 },	// DeviceID
@@ -170,6 +171,10 @@ FieldMask_t	StlSwitchInfoRecordFieldMask[] = {
 	{   288,    32 },	// Reserved
 	{   320,   128 },	// IPAddrPrimary (v6)
 	{   448,    32 },	// IPAddrSecondary (v4)
+	{   544,    16 },	// HFDB Cap
+	{   560,    16 },	// HFT Override Cap
+	{   576,    16 },	// HFT Select Cap
+	{   592,     8 },	// HFT Route Table Cap
 	{   605,     1 },	// Port State Change
 	{   600,     5 },	// Lifetime
 	{   624,    16 },	// PartitionEnforcementCap
@@ -205,6 +210,48 @@ FieldMask_t	StlLFTRecordFieldMask[] = {
 	{   000,    00 },
 };
 
+FieldMask_t	StlHFTRecordFieldMask[] = {
+	{   000,    32 },	// RID LID
+	{    32,     4 },	// Reserved1
+	{    36,     4 },	// Table
+	{    40,     8 },	// Blocks
+	{    48,     6 },	// Reserved2
+	{    54,    10 },	// BlockNum
+	{   000,    00 },
+};
+
+FieldMask_t	StlHFTControlRecordFieldMask[] = {
+	{   000,    32 },	// RID LID
+	{   000,    00 },
+};
+
+FieldMask_t	StlHFTableSelectRecordFieldMask[] = {
+	{   000,    32 },	// RID LID
+	{    32,     6 },	// Reserved1
+	{    38,    10 },	// BlockNum
+	{   000,    00 },
+};
+
+FieldMask_t	StlHFTableControlRecordFieldMask[] = {
+	{   000,    32 },	// RID LID
+	{    32,     4 },	// Reserved1
+	{    36,     4 },	// Table
+	{   000,    00 },
+};
+
+FieldMask_t	StlHFTOverrideRecordFieldMask[] = {
+	{   000,    32 },	// RID LID
+	{    32,    16 },	// Entries
+	{    48,     8 },	// EntrySize
+	{   000,    00 },
+};
+
+FieldMask_t	StlHFTBcamOverrideRecordFieldMask[] = {
+	{   000,    32 },	// RID LID
+	{    32,    16 },	// Entries
+	{    48,     8 },	// EntrySize
+	{   000,    00 },
+};
 
 FieldMask_t	StlMFTRecordFieldMask[] = {
 	{   000,    32 },	// RID LID
@@ -405,6 +452,15 @@ FieldMask_t	StlVLArbTableRecordFieldMask[] = {
 	{     0,     0 },	// Can't select individual blocks of vlarb table.
 };
 
+FieldMask_t	StlBwArbTableRecordFieldMask[] = {
+	{     0,    32 },	// LID
+	{    32,     8 },	// Output Port Number
+	{    40,     8 },	// Block Number
+	{    48,     1 },	// Internal
+	{    49,     7 },	// Reserved
+	{    56,     8 },	// Reserved
+	{     0,     0 },	// Can't select individual blocks of bwarb table.
+};
 
 FieldMask_t	StlDgNameRecordFieldMask[] = {
 	{     0,    512}, 	// Device Group
@@ -425,7 +481,7 @@ FieldMask_t	StlDtMemberRecordFieldMask[] = {
 	{     0,    32 }, 	// LID
 	{    32,     8 },	// NumPorts
 	{    40,     8 },	// NodeType
-	{    48,    16 },	// Reserverd
+	{    48,    16 },	// Reserved
 	{    64,   256 },	// PortMaskAct
 	{   320,   256 },	// PortMaskEth
 	{   576,    64 },	// GUID
@@ -511,3 +567,58 @@ FieldMask_t	StlVfInfoRecordFieldMask[] = {
 	{   771,     5 },	// SL
 	{     0,     0 },	// No other fields are searchable at this time.
 };
+FieldMask_t	StlHfiCongCtrlExchRecordFieldMask[] = {
+	{   000,    32 },	// RID LID
+	{    32,    16 },	// Entries
+	{    48,     8 },	// EntrySize
+	{   000,    00 },
+};
+
+FieldMask_t	StlVirtInfoRecordFieldMask[] = {
+	{     0,    32 },	// RID.LID (32-bit STL_LID)
+	{    32,    32 },	// RID.Reserved
+	{    64,   512 },	// VirtualizationInfo
+	{     0,     0 },
+};
+
+FieldMask_t	StlVNodeRecordFieldMask[] = {
+	{     0,    64 },	// RID.VPortGUID
+	{    64,    32 },	// RID.VPortLID (32-bit STL_LID)
+	{    96,    16 },	// RID.VPortIndex
+	{   112,    16 },	// RID.Reserved
+	{   128,   512 },	// VNodeInfo
+	{   640,   512 },	// VNodeDescription
+	{     0,     0 },
+};
+
+FieldMask_t	StlVPortInfoRecordFieldMask[] = {
+	{     0,    64 },	// RID.VPortGUID
+	{    64,    32 },	// RID.VPortLID (32-bit STL_LID)
+	{    96,    16 },	// RID.VPortIndex
+	{   112,    16 },	// RID.Reserved
+	{   128,   512 },	// VPortInfo
+	{     0,     0 },
+};
+
+FieldMask_t	StlVPortGUIDInfoRecordFieldMask[] = {
+	{     0,    64 },	// RID.VPortGUID
+	{    64,    32 },	// RID.VPortLID (32-bit STL_LID)
+	{    96,    16 },	// RID.VPortIndex
+	{   112,     8 },	// RID.BlockNum
+	{   120,     8 },	// RID.Reserved
+	{   128,   512 },	// VPortGUIDInfo
+	{     0,     0 },
+};
+
+FieldMask_t	StlVPortPartitionTableRecordFieldMask[] = {
+	{     0,    64 },	// RID.VPortGUID
+	{    64,    32 },	// RID.VPortLID (32-bit STL_LID)
+	{    96,    16 },	// RID.VPortIndex
+	{   112,    16 },	// RID.BlockNum
+	{   128,   512 },	// VPortPartitionTable
+	{     0,     0 },
+};
+
+
+
+

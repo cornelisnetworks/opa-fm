@@ -1,6 +1,7 @@
 /* BEGIN_ICS_COPYRIGHT7 ****************************************
 
 Copyright (c) 2015-2020, Intel Corporation
+Copyright (c) 2021-2026, Cornelis Networks
 
 Redistribution and use in source and binary forms, with or without
 modification, are permitted provided that the following conditions are met:
@@ -10,7 +11,7 @@ modification, are permitted provided that the following conditions are met:
     * Redistributions in binary form must reproduce the above copyright
       notice, this list of conditions and the following disclaimer in the
       documentation and/or other materials provided with the distribution.
-    * Neither the name of Intel Corporation nor the names of its contributors
+    * Neither the name of Cornelis Networks nor the names of its contributors
       may be used to endorse or promote products derived from this software
       without specific prior written permission.
 
@@ -138,9 +139,24 @@ typedef union _OMGT_QUERY_INPUT_VALUE {
 	union _LidOnly SlScTableRecord;
 	union _LidOnly ScSlTableRecord;
 	union _LidOnly ScVlxTableRecord;
+	union _LidOnly SitScVltTableRecord;
+	/* IBTA Annex A18.5.3 Virtualization records: InputTypeLid filters by
+	 * RID.LID for VirtInfoRecord, or by RID.VPortLID for the other 4 (see
+	 * opamgt_sa.c's per-record InputTypeLid handling). */
+	union _LidOnly VirtInfoRecord;
+	union _LidOnly VNodeRecord;
+	union _LidOnly VPortInfoRecord;
+	union _LidOnly VPortGUIDInfoRecord;
+	union _LidOnly VPortPartitionTableRecord;
 	union _LidOnly VlArbTableRecord;
+	union _LidOnly BwArbTableRecord; /* Also LidInternal InputType */
 	union _LidOnly PKeyTableRecord;
 	union _LidOnly LinFdbTableRecord;
+	union _LidOnly HftRecord;
+	union _LidOnly HftCtrlRecord;
+	union _LidOnly HftTblSelRecord;
+	union _LidOnly HftTblCtrlRecord;
+	union _LidOnly HftOverrideRecord;
 	union _LidOnly McFdbTableRecord;
 	union _VfInfoRecord {
 		uint16 PKey;
@@ -152,6 +168,9 @@ typedef union _OMGT_QUERY_INPUT_VALUE {
 	} VfInfoRecord;
 	union _LidOnly CongInfoRecord;
 	union _LidOnly SwCongRecord;
+	union _LidOnly SwCongExcgRecord;
+	union _LidOnly SwTelemExcgRecord;
+	union _LidOnly HFICongControlExchgRecord;
 	union _LidOnly SwPortCongRecord;
 	union _LidOnly HFICongRecord;
 	union _LidOnly HFICongCtrlRecord;
@@ -244,10 +263,69 @@ typedef struct {
 } STL_SC2PVL_R_MAPPING_TABLE_RECORD_RESULTS, *PSTL_SC2PVL_R_MAPPING_TABLE_RECORD_RESULTS;
 
 typedef struct {
+	uint32								NumSitSCVLtTableRecords;
+	STL_SIT_SC2VLT_MAPPING_TABLE_RECORD	SitSCVLtRecords[1];
+} STL_SIT_SC2VLT_MAPPING_TABLE_RECORD_RESULTS, *PSTL_SIT_SC2VLT_MAPPING_TABLE_RECORD_RESULTS;
+
+typedef struct {
+	uint32							NumVirtualizationInfoRecords;
+	STL_VIRTUALIZATION_INFO_RECORD	VirtualizationInfoRecords[1];
+} STL_VIRTUALIZATION_INFO_RECORD_RESULTS, *PSTL_VIRTUALIZATION_INFO_RECORD_RESULTS;
+
+typedef struct {
+	uint32				NumVNodeRecords;
+	STL_VNODE_RECORD	VNodeRecords[1];
+} STL_VNODE_RECORD_RESULTS, *PSTL_VNODE_RECORD_RESULTS;
+
+typedef struct {
+	uint32					NumVPortInfoRecords;
+	STL_VPORT_INFO_RECORD	VPortInfoRecords[1];
+} STL_VPORT_INFO_RECORD_RESULTS, *PSTL_VPORT_INFO_RECORD_RESULTS;
+
+typedef struct {
+	uint32						NumVPortGUIDInfoRecords;
+	STL_VPORT_GUID_INFO_RECORD	VPortGUIDInfoRecords[1];
+} STL_VPORT_GUID_INFO_RECORD_RESULTS, *PSTL_VPORT_GUID_INFO_RECORD_RESULTS;
+
+typedef struct {
+	uint32								NumVPortPartitionTableRecords;
+	STL_VPORT_PARTITION_TABLE_RECORD	VPortPartitionTableRecords[1];
+} STL_VPORT_PARTITION_TABLE_RECORD_RESULTS, *PSTL_VPORT_PARTITION_TABLE_RECORD_RESULTS;
+
+typedef struct {
    uint32					NumLinearFDBRecords;
    STL_LINEAR_FORWARDING_TABLE_RECORD		LinearFDBRecords[1];
 } STL_LINEAR_FDB_RECORD_RESULTS, *PSTL_LINEAR_FDB_RECORD_RESULTS;
 
+typedef struct {
+	uint32					NumHierarchicalFDBRecords;
+	STL_HIERARCHICAL_FORWARDING_TABLE_RECORD	HierarchicalFDBRecords[1];
+} STL_HIERARCHICAL_FDB_RECORD_RESULTS,	*PSTL_HIERARCHICAL_FDB_RECORD_RESULTS;
+
+typedef struct {
+	uint32					NumHierarchicalControlRecords;
+	STL_HIERARCHICAL_CONTROL_RECORD	HierarchicalControlRecords[1];
+} STL_HIERARCHICAL_CONTROL_RECORD_RESULTS,	*PSTL_HIERARCHICAL_CONTROL_RECORD_RESULTS;
+
+typedef struct {
+	uint32					NumHierarchicalTableSelectRecords;
+	STL_HIERARCHICAL_TABLE_SELECT_RECORD	HierarchicalTableSelectRecords[1];
+} STL_HIERARCHICAL_TABLE_SELECT_RECORD_RESULTS,	*PSTL_HIERARCHICAL_TABLE_SELECT_RECORD_RESULTS;
+
+typedef struct {
+	uint32					NumHierarchicalTableControlRecords;
+	STL_HIERARCHICAL_TABLE_CONTROL_RECORD	HierarchicalTableControlRecords[1];
+} STL_HIERARCHICAL_TABLE_CONTROL_RECORD_RESULTS,	*PSTL_HIERARCHICAL_TABLE_CONTROL_RECORD_RESULTS;
+
+typedef struct {
+	uint32					NumHierarchicalOverrideRecords;
+	STL_HIERARCHICAL_OVERRIDE_RECORD	HierarchicalOverrideRecords[1];
+} STL_HIERARCHICAL_OVERRIDE_RECORD_RESULTS,	*PSTL_HIERARCHICAL_OVERRIDE_RECORD_RESULTS;
+
+typedef struct {
+	uint32					NumHierarchicalBcamOverrideRecords;
+	STL_HIERARCHICAL_BCAM_OVERRIDE_RECORD	HierarchicalBcamOverrideRecords[1];
+} STL_HIERARCHICAL_BCAM_OVERRIDE_RECORD_RESULTS,	*PSTL_HIERARCHICAL_BCAM_OVERRIDE_RECORD_RESULTS;
 
 typedef struct {
 	uint32					NumSMInfoRecords;	/* Number of SmInfoRecords returned */
@@ -259,6 +337,10 @@ typedef struct {
 	STL_VLARBTABLE_RECORD			VLArbTableRecords[1];
 } STL_VLARBTABLE_RECORD_RESULTS, *PSTL_VLARBTABLE_RECORD_RESULTS;
 
+typedef struct {
+	uint32							NumBwArbTableRecords;
+	STL_BW_ARBTABLE_RECORD			BwArbTableRecords[1];
+} STL_BW_ARBTABLE_RECORD_RESULTS,	*PSTL_BW_ARBTABLE_RECORD_RESULTS;
 
 typedef struct {
 	uint32					NumMcMemberRecords;
@@ -313,6 +395,21 @@ typedef struct {
 	uint32					NumRecords;
 	STL_SWITCH_CONGESTION_SETTING_RECORD Records[1];
 } STL_SWITCH_CONGESTION_SETTING_RECORD_RESULTS, *PSTL_SWITCH_CONGESTION_SETTING_RECORD_RESULTS;
+typedef struct {
+	uint32					NumRecords;
+	STL_SWITCH_CONGESTION_EXCHANGE_RECORD Records[1];
+} STL_SWITCH_CONGESTION_EXCHANGE_RECORD_RESULTS, *PSTL_SWITCH_CONGESTION_EXCHANGE_RECORD_RESULTS;
+
+typedef struct {
+	uint32					NumRecords;
+	STL_SWITCH_TELEMETRY_EXCHANGE_RECORD Records[1];
+} STL_SWITCH_TELEMETRY_EXCHANGE_RECORD_RESULTS, *PSTL_SWITCH_TELEMETRY_EXCHANGE_RECORD_RESULTS;
+
+typedef struct {
+	uint32					NumHFICongControlExchangeRecords;
+	STL_HFI_CONGESTION_CONTROL_EXCHANGE_RECORD	HFICongestionControlExchangeRecords[1];
+} STL_HFI_CONGESTION_CONTROL_EXCHANGE_RECORD_RESULTS,	*PSTL_HFI_CONGESTION_CONTROL_EXCHANGE_RECORD_RESULTS;
+
 typedef struct {
 	uint32					NumRecords;
 	STL_SWITCH_PORT_CONGESTION_SETTING_RECORD Records[1];

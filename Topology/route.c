@@ -1,6 +1,7 @@
 /* BEGIN_ICS_COPYRIGHT7 ****************************************
 
 Copyright (c) 2015-2020, Intel Corporation
+Copyright (c) 2021-2026, Cornelis Networks
 
 Redistribution and use in source and binary forms, with or without
 modification, are permitted provided that the following conditions are met:
@@ -10,7 +11,7 @@ modification, are permitted provided that the following conditions are met:
     * Redistributions in binary form must reproduce the above copyright
       notice, this list of conditions and the following disclaimer in the
       documentation and/or other materials provided with the distribution.
-    * Neither the name of Intel Corporation nor the names of its contributors
+    * Neither the name of Cornelis Networks nor the names of its contributors
       may be used to endorse or promote products derived from this software
       without specific prior written permission.
 
@@ -49,6 +50,439 @@ OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 // for use in other routines.
 //typedef FSTATUS (RouteCallback_t)(PortData *entryPortp, PortData *exitPortp, void *context);
 
+// The following methods are used to lookup dlid in hierarchical routing table of switch
+static inline
+STL_HFT_DATA* getHierTable(NodeData *nodep, uint8 port, int section)
+{
+	STL_HFT_DATA *hft;
+	for (hft=nodep->switchp->Hft[section]; hft; hft=hft->next) {
+		if (StlIsPortInPortMask(hft->Ports, port))
+			return hft;
+	}
+	return NULL;
+}
+
+static inline
+STL_HFT_DATA* getHierRouteTable(NodeData *nodep, uint8 port, uint8 table)
+{
+	STL_HFT_DATA *hft;
+	for (hft=nodep->switchp->Hft[STL_HFT_ROUTE_DATA]; hft; hft=hft->next) {
+		if (hft->TableNum != table) continue;
+		if (StlIsPortInPortMask(hft->Ports, port))
+			return hft;
+	}
+	return NULL;
+}
+
+static inline
+int tableAction(uint16_t action, int *table)
+{
+	if (action > HFT_SEL_MAX) {
+		int num=0;
+		int i;
+		for (i=0; i<4; i++) {
+			int t = action & (7 << (i*3));
+			if (num == 0) {
+				table[num] = t;
+				if (table[num] != 7)
+					num++;
+			} else if (table[0] != t && t != 7) {
+				table[1] = t;
+				return 2;
+			}
+		}
+		return num;
+
+	} else {
+		switch(action) {
+		case HFT_SEL_1MIN_TBL0:
+		case HFT_SEL_1NMIN_TBL0:
+		case HFT_SEL_2MIN_TBL0:
+		case HFT_SEL_2NMIN_TBL0:
+			table[0] = 0;
+			return 1;
+
+		case HFT_SEL_1MIN_TBL1:
+		case HFT_SEL_1NMIN_TBL1:
+		case HFT_SEL_2MIN_TBL1:
+		case HFT_SEL_2NMIN_TBL1:
+			table[0] = 1;
+			return 1;
+
+		case HFT_SEL_1MIN_TBL2:
+		case HFT_SEL_1NMIN_TBL2:
+		case HFT_SEL_2MIN_TBL2:
+		case HFT_SEL_2NMIN_TBL2:
+			table[0] = 2;
+			return 1;
+
+		case HFT_SEL_1MIN_TBL3:
+		case HFT_SEL_1NMIN_TBL3:
+		case HFT_SEL_2MIN_TBL3:
+		case HFT_SEL_2NMIN_TBL3:
+			table[0] = 3;
+			return 1;
+
+		case HFT_SEL_1MIN_TBL4:
+		case HFT_SEL_1NMIN_TBL4:
+		case HFT_SEL_2MIN_TBL4:
+		case HFT_SEL_2NMIN_TBL4:
+			table[0] = 4;
+			return 1;
+
+		case HFT_SEL_1MIN_TBL5:
+		case HFT_SEL_1NMIN_TBL5:
+		case HFT_SEL_2MIN_TBL5:
+		case HFT_SEL_2NMIN_TBL5:
+			table[0] = 5;
+			return 1;
+
+		case HFT_SEL_2NMIN_TBL0_1:
+		case HFT_SEL_2NMIN_TBL1_0:
+		case HFT_SEL_2MIN0_1NMIN1_1:
+		case HFT_SEL_2MIN0_1NMIN0_1:
+		case HFT_SEL_2MIN0_2NMIN1:
+			table[0] = 0;
+			table[1] = 1;
+			return 2;
+
+		case HFT_SEL_2NMIN_TBL2_1:
+		case HFT_SEL_2NMIN_TBL1_2:
+		case HFT_SEL_2MIN2_1NMIN1_1:
+		case HFT_SEL_2MIN2_1NMIN0_1:
+		case HFT_SEL_2MIN2_2NMIN1:
+		case HFT_SEL_2MIN1_2NMIN2:
+			table[0] = 1;
+			table[1] = 2;
+			return 2;
+
+		case HFT_SEL_2NMIN_TBL4_1:
+		case HFT_SEL_2NMIN_TBL1_4:
+		case HFT_SEL_2MIN4_1NMIN1_1:
+		case HFT_SEL_2MIN4_1NMIN0_1:
+		case HFT_SEL_2MIN4_2NMIN1:
+			table[0] = 1;
+			table[1] = 4;
+			return 2;
+
+		case HFT_SEL_2MIN2_2NMIN3:
+			table[0] = 2;
+			table[1] = 3;
+			return 2;
+
+		case HFT_SEL_2MIN4_2NMIN5:
+			table[0] = 4;
+			table[1] = 5;
+			return 2;
+
+		case HFT_SEL_2MIN4_2NMIN3:
+			table[0] = 3;
+			table[1] = 4;
+			return 2;
+
+		case HFT_SEL_2MIN1_2NMIN3:
+			table[0] = 1;
+			table[1] = 3;
+			return 2;
+		default:
+			break;
+		}
+	}
+	return 0;
+}
+
+static inline int
+oportMatch(HFT_SELECT_DATA* mask, HFT_SELECT_DATA* compare, HFT_SELECT_DATA* val)
+{
+	return ((mask->AsReg32 & val->AsReg32) == compare->AsReg32) ? 1 : 0;
+}
+
+static inline
+int selectRoute(NodeData *nodep, uint8 port, int rc, int vl, uint8 *atTarget, OPORT *oport,
+				int overrideValid, uint8 overrideRoute, uint8 overrideMode)
+{
+	STL_HFT_DATA	*selectHft;
+	STL_HFT_DATA	*controlHft;
+	HFT_SELECT_DATA	inUseMask;
+	int				i, table;
+
+	// Lookup the HFT Control table being used by this port
+	controlHft = getHierTable(nodep, port, STL_HFT_CONTROL_DATA);
+	if (!controlHft) return 0xff;
+
+	// For mgmt traffic, assume RC=0
+	inUseMask.AsReg32 = 0;
+	inUseMask.s.VLLevel = controlHft->Hft.Control->VLLevel[vl];
+	inUseMask.s.RC = rc;
+
+	for (table=0; table< nodep->pSwitchInfo->SwitchInfoData.HierarchicalRouteTableCap; table++) {
+		inUseMask.s.AtTarget |= (atTarget[table] ? (1<<table) : 0);
+		inUseMask.s.XBit0 |= (oport[table].s.Xbit ? (1<<table) : 0);
+	}
+
+	// Lookup the HFT Select table being used by this port
+	selectHft = getHierTable(nodep, port, STL_HFT_SELECT_DATA);
+	if (!selectHft) return 0xff;
+
+	for (i=0; i<=controlHft->Hft.Control->SelectTop; i++) {
+		if (oportMatch(&selectHft->Hft.Select[i].Mask,
+					   &selectHft->Hft.Select[i].Compare,
+					   &inUseMask)) {
+
+			// If select indicates match on replace mode was found, use the override.
+			if (overrideValid &&
+				((overrideMode == HFT_OVERRIDE_REPLACE_ANY &&  
+					(selectHft->Hft.Select[i].Override & STL_OVERRIDE_MINIMAL || 
+					 selectHft->Hft.Select[i].Override & STL_OVERRIDE_NON_MINIMAL)) ||
+				 (overrideMode == HFT_OVERRIDE_REPLACE_MIN &&
+					(selectHft->Hft.Select[i].Override & STL_OVERRIDE_MINIMAL)) ||
+				 (overrideMode == HFT_OVERRIDE_REPLACE_NMIN &&
+					(selectHft->Hft.Select[i].Override & STL_OVERRIDE_NON_MINIMAL))))
+				return overrideRoute;
+
+			int route = 0xff;
+			int table[2] = {0};
+			int numTables = tableAction(selectHft->Hft.Select[i].Action, table);
+			if (numTables == 0)
+				return 0xff;
+
+			if (numTables == 1) {
+				route = oport[table[0]].s.PortNum;
+			} else {
+				// pick a table at random
+				int t= rand() & 1;
+				route = oport[table[t]].s.PortNum;
+				if (route == 0x7f) {
+					route = (t==0) ? oport[table[1]].s.PortNum : oport[table[0]].s.PortNum;
+				}
+			}
+			return (route == 0x7f ? 0xff : route);
+		}
+	}
+
+	return 0xff;
+}
+
+// TBD: implement a hash, currently uses dlid
+static uint64_t
+hash(STL_LID dlid)
+{
+	return (uint64_t) dlid;
+}
+
+static OPORT
+lookupRoute(NodeData *nodep, int port, STL_LID dlid, int rc, int tableNum, STL_HFT_TBL_CONTROL *tcp)
+{
+	STL_HFT_DATA *routeHft;
+	unsigned row, oport, oport2, oport2Mask;
+	unsigned blk, rowInBlk;
+	unsigned i, mod=1;
+	OPORT route;
+
+	// init to "no route"
+	route.AsReg8 = 0x7f;
+
+	routeHft = getHierRouteTable(nodep, port, tableNum);
+	if (!routeHft)
+		return route;
+
+	// Get row in route table using table select
+	row = (rc & STL_RC_ADAPTIVE_BIT ?
+			(tcp->TableSelectAdaptive.DSelect1.s.ShiftLeft ?
+				((tcp->TableSelectAdaptive.DSelect1.Mask & dlid) << tcp->TableSelectAdaptive.DSelect1.Shift) :
+				((tcp->TableSelectAdaptive.DSelect1.Mask & dlid) >> tcp->TableSelectAdaptive.DSelect1.Shift)) :
+			(tcp->TableSelect.DSelect1.s.ShiftLeft ?
+				((tcp->TableSelect.DSelect1.Mask & dlid) << tcp->TableSelect.DSelect1.Shift) :
+				((tcp->TableSelect.DSelect1.Mask & dlid) >> tcp->TableSelect.DSelect1.Shift)));
+
+	row |= (rc & STL_RC_ADAPTIVE_BIT ?
+			(tcp->TableSelectAdaptive.DSelect2.s.ShiftLeft ?
+				((tcp->TableSelectAdaptive.DSelect2.Mask & dlid) << tcp->TableSelectAdaptive.DSelect2.Shift) :
+				((tcp->TableSelectAdaptive.DSelect2.Mask & dlid) >> tcp->TableSelectAdaptive.DSelect2.Shift)) :
+			(tcp->TableSelect.DSelect2.s.ShiftLeft ?
+				((tcp->TableSelect.DSelect2.Mask & dlid) << tcp->TableSelect.DSelect2.Shift) :
+				((tcp->TableSelect.DSelect2.Mask & dlid) >> tcp->TableSelect.DSelect2.Shift)));
+
+	row |= (rc & STL_RC_ADAPTIVE_BIT ?
+			(tcp->TableSelectAdaptive.HashRand.s.ShiftLeft ?
+				((tcp->TableSelectAdaptive.HashRand.Mask & hash(dlid)) << tcp->TableSelectAdaptive.HashRand.Shift) :
+				((tcp->TableSelectAdaptive.HashRand.Mask & hash(dlid)) >> tcp->TableSelectAdaptive.HashRand.Shift)) :
+			(tcp->TableSelect.HashRand.s.ShiftLeft ?
+				((tcp->TableSelect.HashRand.Mask & rand()) << tcp->TableSelect.HashRand.Shift) :
+				((tcp->TableSelect.HashRand.Mask & rand()) >> tcp->TableSelect.HashRand.Shift)));
+
+	if (row > tcp->FDBTop)
+		return route;
+
+	// Find block containing the row
+	blk = row/MAX_HFT_ADDRS_PER_BLOCK;
+	rowInBlk = row%MAX_HFT_ADDRS_PER_BLOCK;
+
+	if (tcp->OportSelect.DSelect2.Mask ||
+		tcp->OportSelectAdaptive.DSelect2.Mask ||
+		tcp->OportSelect.HashRand.Mask ||
+		tcp->OportSelectAdaptive.HashRand.Mask) {
+		// use mod if indicated in oport select
+		if (tcp->FDBEntrySize == FDB_ENTRY_NONE) {
+			mod = 0;
+			for (i=0; i<8; i++) {
+				if (routeHft->Hft.Routes[blk].Oports[(rowInBlk*8)+i].s.PortNum == 0x7f)
+					break;
+				mod = i;
+			}
+		} else {
+			for (i=0; i<tcp->FDBEntrySize-1; i++)
+				mod*=2;
+			mod -= 1;
+		}
+	}
+
+	// Get the oport within the row using the OportSelect
+	oport = (rc & STL_RC_ADAPTIVE_BIT ?
+				(tcp->OportSelectAdaptive.DSelect1.s.ShiftLeft ?
+					((tcp->OportSelectAdaptive.DSelect1.Mask & dlid) << tcp->OportSelectAdaptive.DSelect1.Shift) :
+					((tcp->OportSelectAdaptive.DSelect1.Mask & dlid) >> tcp->OportSelectAdaptive.DSelect1.Shift)) :
+				(tcp->OportSelect.DSelect1.s.ShiftLeft ?
+					((tcp->OportSelect.DSelect1.Mask & dlid) << tcp->OportSelect.DSelect1.Shift) :
+					((tcp->OportSelect.DSelect1.Mask & dlid) >> tcp->OportSelect.DSelect1.Shift)));
+
+	oport2 = (rc & STL_RC_ADAPTIVE_BIT ?
+				(tcp->OportSelectAdaptive.DSelect2.s.ShiftLeft ?
+					((tcp->OportSelectAdaptive.DSelect2.Mask & dlid) << tcp->OportSelectAdaptive.DSelect2.Shift) :
+					((tcp->OportSelectAdaptive.DSelect2.Mask & dlid) >> tcp->OportSelectAdaptive.DSelect2.Shift)) :
+				(tcp->OportSelect.DSelect2.s.ShiftLeft ?
+					((tcp->OportSelect.DSelect2.Mask & dlid) << tcp->OportSelect.DSelect2.Shift) :
+					((tcp->OportSelect.DSelect2.Mask & dlid) >> tcp->OportSelect.DSelect2.Shift)));
+
+	oport2 |= (rc & STL_RC_ADAPTIVE_BIT ?
+				(tcp->OportSelectAdaptive.HashRand.s.ShiftLeft ?
+					((tcp->OportSelectAdaptive.HashRand.Mask & hash(dlid)) << tcp->OportSelectAdaptive.HashRand.Shift) :
+					((tcp->OportSelectAdaptive.HashRand.Mask & hash(dlid)) >> tcp->OportSelectAdaptive.HashRand.Shift)) :
+				(tcp->OportSelect.HashRand.s.ShiftLeft ?
+					((tcp->OportSelect.HashRand.Mask & rand()) << tcp->OportSelect.HashRand.Shift) :
+					((tcp->OportSelect.HashRand.Mask & rand()) >> tcp->OportSelect.HashRand.Shift)));
+
+	// Only returning 1 route, no congestion checks available
+	oport2 %= (mod+1);
+	oport2Mask = (rc & STL_RC_ADAPTIVE_BIT ?
+					~(tcp->OportSelectAdaptive.DSelect1.Mask >> tcp->OportSelectAdaptive.DSelect1.Shift) :
+					~(tcp->OportSelect.DSelect1.Mask >> tcp->OportSelect.DSelect1.Shift));
+
+	oport |= (oport2 & oport2Mask);
+
+	// Lookup the route
+	route = routeHft->Hft.Routes[blk].Oports[(rowInBlk*8)+oport];
+
+	return route;
+}
+
+// Returns whether or not a match was made, if so, value passed back in route.
+static int
+getOverride(NodeData *nodep, uint8 port, STL_LID dlid, uint8 sc, uint8 rc, uint8* route, uint8 *mode)
+{
+	int				i;
+	STL_HFT_DATA	*hft = NULL;
+
+	// Check if override table is in use
+	if (!nodep->switchp->Hft[STL_HFT_CONTROL_DATA] ||
+		!nodep->switchp->Hft[STL_HFT_CONTROL_DATA]->Hft.Control->s.IsOverrideEnabled)
+		return 0;
+
+	if (nodep->pSwitchInfo->SwitchInfoData.CapabilityMask.s.IsBcamOverrideSupported) {
+		// Lookup BCAM override table associated with this port
+		if ((hft = getHierTable(nodep, port, STL_HFT_BCAM_OVERRIDE_DATA)) == NULL)
+			return 0;
+
+		for (i=nodep->pSwitchInfo->SwitchInfoData.HierarchicalOverrideCap-1; i>= 0; i--) {
+			// Is entry valid?
+			if (!hft->Hft.BcamOverrides[i].s.Valid) continue;
+
+			// Does entry match?
+			if ((sc & hft->BcamOverridesMask.u.s.SC) &&
+				(rc & hft->BcamOverridesMask.u.s.RC) &&
+				(dlid & hft->BcamOverridesMask.DLID)) {
+
+				if (hft->Hft.BcamOverrides[i].Mode == HFT_OVERRIDE_REPLACE_NONE ||
+					hft->Hft.BcamOverrides[i].Mode > HFT_OVERRIDE_MODE_MAX) {
+					return 0;
+				}
+
+				// TBD: add variation?
+				*route = hft->Hft.BcamOverrides[i].RouteData.Oports[0].s.PortNum;
+				*mode = hft->Hft.BcamOverrides[i].Mode;
+				return 1;
+			}
+		}
+	} else {
+		// Lookup override table associated with this port
+		if ((hft = getHierTable(nodep, port, STL_HFT_OVERRIDE_DATA)) == NULL)
+			return 0;
+
+		for (i=nodep->pSwitchInfo->SwitchInfoData.HierarchicalOverrideCap-1; i>= 0; i--) {
+			// Is entry valid?
+			if (!hft->Hft.Overrides[i].s.Valid) continue;
+
+			// Does entry match?
+			if ((sc & hft->Hft.Overrides[i].Mask.u.s.SC) == hft->Hft.Overrides[i].Compare.u.s.SC &&
+				(rc & hft->Hft.Overrides[i].Mask.u.s.RC) == hft->Hft.Overrides[i].Compare.u.s.RC &&
+				(dlid & hft->Hft.Overrides[i].Mask.DLID) == hft->Hft.Overrides[i].Compare.DLID) {
+
+				if (hft->Hft.Overrides[i].Mode == HFT_OVERRIDE_REPLACE_NONE ||
+					hft->Hft.Overrides[i].Mode > HFT_OVERRIDE_MODE_MAX) {
+					return 0;
+				}
+
+				// TBD: add variation?
+				*route = hft->Hft.Overrides[i].RouteData.Oports[0].s.PortNum;
+				*mode = hft->Hft.Overrides[i].Mode;
+				return 1;
+			}
+		}
+	}
+
+	return 0;
+}
+
+int getHftRoute(PortData *ingressPort, NodeData *nodep, STL_LID dlid, uint8 vl, uint8 sc, uint8 rc)
+{
+	STL_HFT_DATA	*hft;
+	OPORT		route[8];
+	uint8		atTarget[8] = {0};
+	uint8		overrideRoute = 0xff;
+	uint8		overrideMode = 0;
+	int			i, overrideValid = 0;
+	static int	seeded=0;
+
+	if (dlid > nodep->pSwitchInfo->SwitchInfoData.LinearFDBTop)
+		return 0xff;
+
+	// Seed random with pid for diversity
+	if (!seeded) {
+		srand((int) getpid());
+		seeded = 1;
+	}
+
+	for (i=0; i<8; i++)
+		route[i].AsReg8 = 0x7f;
+
+	// Check for override entry
+	// If override found, other table must allow a replace.
+	overrideValid = getOverride(nodep, ingressPort->PortNum, dlid, sc, rc, &overrideRoute, &overrideMode);
+
+	for (hft=nodep->switchp->Hft[STL_HFT_TABLE_CONTROL_DATA]; hft; hft=hft->next) {
+		if (!StlIsPortInPortMask(hft->Ports, ingressPort->PortNum)) continue;
+
+		// Get AtTarget match if in use on this table.
+		if (hft->Hft.TableControl->AtTargetMask)
+			atTarget[hft->TableNum] = ((hft->Hft.TableControl->AtTargetMask & dlid) == hft->Hft.TableControl->AtTargetCompare);
+
+		// Lookup the route for the given table
+		route[hft->TableNum] = lookupRoute(nodep, ingressPort->PortNum, dlid, rc, hft->TableNum, hft->Hft.TableControl);
+	}
+
+	// Select the route from the options using oport select info
+	return selectRoute(nodep, ingressPort->PortNum, rc, vl, atTarget, route, overrideValid, overrideRoute, overrideMode);
+}
 
 // lookup dlid in routing table of switch and return portp to exit switch
 static PortData *LookupRoute(NodeData *nodep, STL_LID dlid, PortData* inportp, int vl, int sc, int rc)
@@ -67,6 +501,9 @@ static PortData *LookupRoute(NodeData *nodep, STL_LID dlid, PortData* inportp, i
 			return NULL;
 
 		portNum = STL_LFT_PORT_BLOCK(nodep->switchp->LinearFDB, dlid);
+	} else {
+		DEBUG_ASSERT(nodep->switchp->Hft);
+		portNum = getHftRoute(inportp, nodep, dlid, vl, sc, rc);
 	}
 
 	if (portNum == 0xff)
@@ -138,6 +575,10 @@ FSTATUS WalkRoutePort(FabricData_t *fabricp, PortData *portp, STL_LID dlid, uint
 			// TBD - way to check this before start
 			return FUNAVAILABLE;	// no routing tables in snapshot
 
+		if (!switchp->Hft &&
+			 portp->nodep->pSwitchInfo->SwitchInfoData.RoutingMode.Enabled == STL_ROUTE_HIERARCHICAL)
+			// TBD - way to check this before start
+			return FUNAVAILABLE;	// no routing tables in snapshot
 		portp2 = LookupRoute(portp->nodep, dlid, portp, vl, sc, rc);
 		if (! portp2)
 			return FNOT_DONE;	// no route from slid to dlid
@@ -173,8 +614,11 @@ FSTATUS WalkRoutePort(FabricData_t *fabricp, PortData *portp, STL_LID dlid, uint
 	// at destination of dlid: FI or Port 0 of SW
 	if (dlid < portp->PortInfo.LID
 		|| dlid > (portp->PortInfo.LID
-				 | ((1<<portp->PortInfo.s1.LMC)-1)) )
+				 | ((1<<portp->PortInfo.s1.LMC)-1)) ) {
+		// Annex A18: a VPort LID is delivered to the owning physical port
+		if (! PortOwnsVPortLid(portp, dlid))
 		return FNOT_DONE;	// arrived at wrong destination
+	}
 
 	if (portp->nodep->NodeInfo.NodeType != STL_NODE_SW) {
 		// last device in route
@@ -192,6 +636,11 @@ FSTATUS WalkRoute(FabricData_t *fabricp, STL_LID slid, STL_LID dlid,
 	PortData *portp;
 
 	portp = FindLid(fabricp, slid);
+	if (! portp) {
+		VPortData *vp = FindVPortLid(fabricp, slid);
+		if (vp)
+			portp = vp->physPortp;
+	}
 	if (! portp)
 		return FNOT_FOUND;
 
@@ -287,6 +736,12 @@ FSTATUS GenTraceRoute(FabricData_t *fabricp, STL_LID slid, STL_LID dlid, uint8 r
 
 	portp = FindLid(fabricp, slid);
 	if (! portp) {
+		// Annex A18: a VPort source LID is reached through its owning port
+		VPortData *vp = FindVPortLid(fabricp, slid);
+		if (vp)
+			portp = vp->physPortp;
+	}
+	if (! portp) {
 		*ppTraceRecords = NULL;
 		*pNumTraceRecords = 0;
 		return FNOT_FOUND;
@@ -303,7 +758,7 @@ FSTATUS GenTraceRoutePath(FabricData_t *fabricp, IB_PATH_RECORD *pathp, uint8 rc
 				   			ppTraceRecords, pNumTraceRecords);
 }
 
-static FSTATUS GenPath(PortData *portp1, PortData *portp2,
+static FSTATUS GenPath(PortData *portp1, EUI64 sguid, PortData *portp2, EUI64 dguid,
 			   	STL_LID slid, STL_LID dlid,
 			   	IB_PATH_RECORD **ppPathRecords, uint32 *pNumPathRecords)
 {
@@ -328,9 +783,9 @@ static FSTATUS GenPath(PortData *portp1, PortData *portp2,
 	p = &(*ppPathRecords)[*pNumPathRecords-1];
 
 	p->SGID.Type.Global.SubnetPrefix = portp1->PortInfo.SubnetPrefix;
-	p->SGID.Type.Global.InterfaceID = portp1->PortGUID;
+	p->SGID.Type.Global.InterfaceID = sguid;
 	p->DGID.Type.Global.SubnetPrefix = portp2->PortInfo.SubnetPrefix;
-	p->DGID.Type.Global.InterfaceID = portp2->PortGUID;
+	p->DGID.Type.Global.InterfaceID = dguid;
 	p->SLID = slid;
 	p->DLID = dlid;
 	p->Reversible = 1;
@@ -377,7 +832,7 @@ FSTATUS GenPaths(FabricData_t *fabricp, PortData *portp1, PortData *portp2,
 	for (slid_offset=0, dlid_offset=0;
 			slid_offset <= slid_mask && dlid_offset <= dlid_mask;
 	   		slid_offset++, dlid_offset++) {
-		status = GenPath(portp1, portp2,
+		status = GenPath(portp1, portp1->PortGUID, portp2, portp2->PortGUID,
 			   	slid_base | (slid_offset & slid_mask),
 			   	dlid_base | (dlid_offset & dlid_mask),
 			   	ppPathRecords, pNumPathRecords);
@@ -390,6 +845,39 @@ FSTATUS GenPaths(FabricData_t *fabricp, PortData *portp1, PortData *portp2,
 		}
 	}
 	return FSUCCESS;
+}
+
+// Generate the Path record(s) between 2 endpoints, either of which may be an
+// Annex A18 VPort (NULL = the physical port).  A VPort has a single LID (LMC 0)
+// and its own GID, so exactly one path results when either side is a VPort.
+FSTATUS GenPathsVPort(FabricData_t *fabricp, PortData *portp1, VPortData *vp1,
+		PortData *portp2, VPortData *vp2,
+		IB_PATH_RECORD **ppPathRecords, uint32 *pNumPathRecords)
+{
+	FSTATUS status;
+	STL_LID slid, dlid;
+
+	if (! vp1 && ! vp2)
+		return GenPaths(fabricp, portp1, portp2, ppPathRecords, pNumPathRecords);
+
+	*ppPathRecords = NULL;
+	*pNumPathRecords = 0;
+
+	slid = vp1 ? vp1->VPortLID : portp1->PortInfo.LID;
+	dlid = vp2 ? vp2->VPortLID : portp2->PortInfo.LID;
+	if (! slid || ! dlid)
+		return FSUCCESS;	// no path
+
+	status = GenPath(portp1, vp1 ? vp1->VPortGUID : portp1->PortGUID,
+					portp2, vp2 ? vp2->VPortGUID : portp2->PortGUID,
+					slid, dlid, ppPathRecords, pNumPathRecords);
+	if (status != FSUCCESS) {
+		if (*ppPathRecords)
+			MemoryDeallocate(*ppPathRecords);
+		*ppPathRecords = NULL;
+		*pNumPathRecords = 0;
+	}
+	return status;
 }
 
 

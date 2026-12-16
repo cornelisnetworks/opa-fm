@@ -1,6 +1,7 @@
 /* BEGIN_ICS_COPYRIGHT3 ****************************************
 
 Copyright (c) 2015-2020, Intel Corporation
+Copyright (c) 2021-2026, Cornelis Networks
 
 Redistribution and use in source and binary forms, with or without
 modification, are permitted provided that the following conditions are met:
@@ -10,7 +11,7 @@ modification, are permitted provided that the following conditions are met:
     * Redistributions in binary form must reproduce the above copyright
       notice, this list of conditions and the following disclaimer in the
       documentation and/or other materials provided with the distribution.
-    * Neither the name of Intel Corporation nor the names of its contributors
+    * Neither the name of Cornelis Networks nor the names of its contributors
       may be used to endorse or promote products derived from this software
       without specific prior written permission.
 
@@ -265,7 +266,7 @@ FSTATUS paGetGroupLinkInfo(Pm_t *pm, char *groupName, STL_LID inputLID, uint8 in
 
 // get port stats - caller declares Pm_T and PmCompositePortCounters_t
 //                  delta - 1 requests delta counters, 0 gets raw total
-//                  userCntrs - 1 requests PA user controled counters, 0 gets Pm Controlled Image Counters. if 1 delta and ofset must be 0
+//                  userCntrs - 1 requests PA user controlled counters, 0 gets Pm Controlled Image Counters. if 1 delta and offset must be 0
 FSTATUS paGetPortStats(Pm_t *pm, STL_LID lid, uint8 portNum, PmCompositePortCounters_t *portCountersP,
 	uint32 delta, uint32 userCntrs, STL_PA_IMAGE_ID_DATA imageId, uint32 *flagsp,
 	STL_PA_IMAGE_ID_DATA *returnImageId);
@@ -317,7 +318,7 @@ FSTATUS paGetVFInfo(Pm_t *pm, char *vfName, PmVFInfo_t *pmVFInfo, STL_PA_IMAGE_I
 
 // get vf port stats - caller declares Pm_T and PmCompositeVLCounters_t
 //                  delta - 1 requests delta counters, 0 gets raw total
-//                  userCntrs - 1 requests PA user controled counters, 0 gets Pm Controlled Image Counters. if 1 delta and ofset must be 0
+//                  userCntrs - 1 requests PA user controlled counters, 0 gets Pm Controlled Image Counters. if 1 delta and offset must be 0
 FSTATUS paGetVFPortStats(Pm_t *pm, STL_LID lid, uint8 portNum, char *vfName,
 	PmCompositeVLCounters_t *vfPortCountersP, uint32 delta, uint32 userCntrs,
 	STL_PA_IMAGE_ID_DATA imageId, uint32 *flagsp, STL_PA_IMAGE_ID_DATA *returnImageId);
@@ -337,7 +338,7 @@ static inline boolean pa_valid_port(PmPort_t *pmportp, boolean sth) {
 	if (!pmportp ||
 		/* if this is a sth image, the port may be 'empty' but not null
 		   'Empty' ports should be excluded from the count, and can be
-		   indentified by their having a port num and guid of 0 */
+		   identified by their having a port num and guid of 0 */
 		(sth && !pmportp->guid && !pmportp->portNum)) return FALSE;
 	return TRUE;
 }

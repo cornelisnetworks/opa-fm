@@ -1,6 +1,7 @@
 /* BEGIN_ICS_COPYRIGHT5 ****************************************
 
 Copyright (c) 2015-2020, Intel Corporation
+Copyright (c) 2021-2026, Cornelis Networks
 
 Redistribution and use in source and binary forms, with or without
 modification, are permitted provided that the following conditions are met:
@@ -10,7 +11,7 @@ modification, are permitted provided that the following conditions are met:
     * Redistributions in binary form must reproduce the above copyright
       notice, this list of conditions and the following disclaimer in the
       documentation and/or other materials provided with the distribution.
-    * Neither the name of Intel Corporation nor the names of its contributors
+    * Neither the name of Cornelis Networks nor the names of its contributors
       may be used to endorse or promote products derived from this software
       without specific prior written permission.
 
@@ -64,13 +65,44 @@ OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 #include "fm_xml.h"
 
 void		sa_GroupPathRecord_Set(uint8_t * query, uint32_t * records, Port_t *src_portp, McGroup_t *group, uint8_t cversion);
-Status_t	sa_PathRecord_Set(uint8_t*, uint32_t*, uint8_t, uint32_t, Port_t*, STL_LID, Port_t*,
-				  STL_LID, PKey_t, uint64_t, uint8_t, uint8_t);
-Status_t	sa_PathRecord_Wildcard(uint8_t*, Port_t *, uint8_t,  uint32_t, uint32_t *, PKey_t, uint8_t, Node_t*, uint64_t, uint8_t);
+Status_t	sa_PathRecord_Set(uint8_t*, uint32_t*, uint8_t, uint32_t, Port_t*, VPort_t*, STL_LID,
+				  Port_t*, VPort_t*, STL_LID, PKey_t, uint64_t, uint8_t, uint8_t);
+Status_t	sa_PathRecord_Wildcard(uint8_t*, Port_t *, VPort_t *, uint8_t, uint32_t, uint32_t *, PKey_t,
+				  uint8_t, Node_t*, Port_t *, VPort_t *, uint64_t, uint8_t);
 Status_t	sa_PathRecord_Selector_Check(IB_PATH_RECORD *, uint64_t);
 IB_GID		nullGid={.Raw={0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0}};
 
+/*
+ * smGetPortPkey() remains authoritative for physical endpoints.  VPort
+ * responses select the matching entry from VPortPartitionTable; CA18-17
+ * requires an unavailable VPort table to fail closed.
+ */
+static uint16_t
+sa_GetEndpointPkey(uint16_t pkey, Port_t *portp, VPort_t *vport)
+{
+	STL_PKEY_ELEMENT *pkeys;
+	int i;
+
+	if (!vport)
+		return smGetPortPkey(pkey, portp);
+	if (!vport->pkeyValid)
+		return 0;
+
+	pkeys = sm_endpoint_pkeys(portp, vport);
+	if (!pkeys)
+		return 0;
+	if (IB_EXPECT_FALSE(PKEY_VALUE(pkey) == STL_DEFAULT_CLIENT_PKEY) &&
+		pkeys[STL_DEFAULT_FM_PKEY_IDX].AsReg16 == STL_DEFAULT_FM_PKEY)
+		return STL_DEFAULT_FM_PKEY;
+	for (i = 0; i < SM_PKEYS; ++i) {
+		if (PKEY_VALUE(pkeys[i].AsReg16) == PKEY_VALUE(pkey))
+			return pkeys[i].AsReg16;
+	}
+	return 0;
+}
+
 /************ support for dynamic update of switch config parms *************/
+
 extern uint8_t sa_dynamicPlt[];
 
 static STL_LID srcLids[128];
@@ -122,6 +154,9 @@ sa_PathRecord(Mai_t *maip, sa_cntxt_t* sa_cntxt) {
 	uint32_t	dstIsGroup=0;
 	Port_t*		reqPortp;
 	Node_t*		reqNodep;
+	VPort_t		*reqVp = NULL;
+	VPort_t		*srcVp = NULL;
+	VPort_t		*dstVp = NULL;
 	uint64_t	serviceId=0;
 	uint8_t		sl=0xff;
 	uint8_t		cversion = maip->base.cversion;
@@ -273,9 +308,10 @@ sa_PathRecord(Mai_t *maip, sa_cntxt_t* sa_cntxt) {
 	}
 
 	//
-	// Find the requestor
+	// Find the requestor.  IBTA A18.5.2.4 permits the requester SLID to name
+	// a VPort; retain its identity for CA18-17 endpoint P_Key checks below.
 	//
-	reqPortp = sm_find_node_and_port_lid(&old_topology, maip->addrInfo.slid, &reqNodep);
+	reqPortp = sm_find_node_and_port_lid_ex(&old_topology, maip->addrInfo.slid, &reqNodep, &reqVp);
 	if (!sm_valid_port(reqPortp) || reqPortp->state <= IB_PORT_DOWN) {
 		maip->base.status = MAD_STATUS_SA_REQ_INVALID;
 		goto reply_PathRecord;
@@ -299,13 +335,25 @@ sa_PathRecord(Mai_t *maip, sa_cntxt_t* sa_cntxt) {
 			maip->base.status = MAD_STATUS_SA_REQ_INVALID_GID;
 			goto reply_PathRecord;
 		}
-		if ((src_portp = sm_find_active_port_guid(&old_topology, guid)) == NULL) {
+		/* IBTA A18.5.2.4: SGID may identify a VPort endpoint. */
+		if ((src_portp = sm_find_port_guid_ex(&old_topology, guid, 1, &srcVp)) == NULL) {
 			if (saDebugPerf) {
 				IB_LOG_INFINI_INFOLX("sa_PathRecord: requested source GUID not found/active in current topology:", guid);
 			}
 			maip->base.status = activateInProgress ? MAD_STATUS_BUSY : MAD_STATUS_SA_REQ_INVALID_GID;
 			goto reply_PathRecord;
 		}
+		if (srcVp) {
+			if (src_portp->portData->gidPrefix != prefix ||
+				srcVp->vnodeInfo.PortGUID != guid) {
+				IB_LOG_WARN_FMT("sa_PathRecord",
+					"Source VPort Gid "FMT_GID" in request from %s port "FMT_U64" LID 0x%x does not match found VPort GUID "FMT_U64,
+					prefix, guid, sm_nodeDescString(reqNodep), reqPortp->portData->guid,
+					maip->addrInfo.slid, srcVp->vnodeInfo.PortGUID);
+				maip->base.status = MAD_STATUS_SA_REQ_INVALID_GID;
+				goto reply_PathRecord;
+			}
+		} else
 		if (src_portp->portData->gidPrefix != prefix || src_portp->portData->guid != guid) {
 			pf2 = ntoh64(*(uint64_t *)&src_portp->portData->gid[0]);
 			sguid = ntoh64(*(uint64_t *)&src_portp->portData->gid[8]);
@@ -317,7 +365,8 @@ sa_PathRecord(Mai_t *maip, sa_cntxt_t* sa_cntxt) {
 			goto reply_PathRecord;
 		}
 	} else if ((samad.SaHdr.ComponentMask & IB_PATH_RECORD_COMP_SLID) != 0) {
-		if ((src_portp = sm_find_active_port_lid(&old_topology, prp->SLID)) == NULL) {
+		/* IBTA A18.5.2.4: SLID may identify a VPort endpoint. */
+		if ((src_portp = sm_find_port_lid_ex(&old_topology, prp->SLID, 1, &srcVp)) == NULL) {
 			IB_LOG_INFINI_INFOX("sa_PathRecord: requested source Lid not found/active in current topology:", prp->SLID);
 			maip->base.status = activateInProgress ? MAD_STATUS_BUSY : MAD_STATUS_SA_REQ_INVALID;
 			goto reply_PathRecord;
@@ -329,7 +378,9 @@ sa_PathRecord(Mai_t *maip, sa_cntxt_t* sa_cntxt) {
 	}
 
 	if (pkey) {
-		if (smGetPortPkey(pkey, src_portp) == 0) {
+		/* CA18-17: a VPort's own Partition Table governs membership. */
+		if (srcVp ? !smCheckEndpointPKey(pkey, src_portp, srcVp) :
+			smGetPortPkey(pkey, src_portp) == 0) {
 			IB_LOG_INFO_FMT("sa_PathRecord",
 				"Failed pairwise PKey check (pkey= 0x%x) for request for paths from source port "FMT_U64,
 				pkey, src_portp->portData->guid);
@@ -341,11 +392,18 @@ sa_PathRecord(Mai_t *maip, sa_cntxt_t* sa_cntxt) {
 	// if srclid is specified, store it.
 	if ((samad.SaHdr.ComponentMask & IB_PATH_RECORD_COMP_SLID) != 0)
 		slid = prp->SLID;
+	else if (srcVp) {
+		/* IBTA A18.5.2.4: a VPort SGID implies its VPort LID. */
+		slid = srcVp->lid;
+	}
 
 	//
 	// IBTA 1.2 C15-0.1.21 - pairwise pkey check for request/src.
+	// IBTA A18.5.2.4/CA18-17 require VPort table isolation when present.
 	//
-	if (sa_Compare_Node_Port_PKeys(reqNodep, src_portp) != VSTATUS_OK) {
+	if ((reqVp || srcVp) ?
+		sa_Compare_Endpoint_PKeys(reqPortp, reqVp, src_portp, srcVp) != VSTATUS_OK :
+		sa_Compare_Node_Port_PKeys(reqNodep, src_portp) != VSTATUS_OK) {
 		IB_LOG_INFO_FMT( "sa_PathRecord",
 			"Failed pairwise PKey check for request from node "FMT_U64" for req/src port "FMT_U64" ",
 			reqNodep->nodeInfo.NodeGUID, src_portp->portData->guid);
@@ -357,8 +415,8 @@ sa_PathRecord(Mai_t *maip, sa_cntxt_t* sa_cntxt) {
 	//	Find the destination port(s).
 	//
 	if ((samad.SaHdr.ComponentMask & (IB_PATH_RECORD_COMP_DGID|IB_PATH_RECORD_COMP_DLID)) == 0) {
-		if (sa_PathRecord_Wildcard(samad.Data, src_portp, cversion, slid, &records, pkey,
-			prp->NumbPath, reqNodep, serviceId, sl) != VSTATUS_OK) {
+		if (sa_PathRecord_Wildcard(samad.Data, src_portp, srcVp, cversion, slid, &records, pkey,
+			prp->NumbPath, reqNodep, reqPortp, reqVp, serviceId, sl) != VSTATUS_OK) {
 			maip->base.status = MAD_STATUS_SA_NO_RESOURCES;
 		}
 		// Note the short-circuit here - succeed or fail we don't continue.
@@ -380,7 +438,8 @@ sa_PathRecord(Mai_t *maip, sa_cntxt_t* sa_cntxt) {
 			goto reply_PathRecord;
 		}
 
-		if ((dst_portp = sm_find_port_guid(&old_topology, guid)) == NULL) {
+		/* Preserve multicast fallback when this A18.5.2.4 endpoint lookup misses. */
+		if ((dst_portp = sm_find_port_guid_ex(&old_topology, guid, 0, &dstVp)) == NULL) {
 			(void)vs_lock(&sm_McGroups_lock);   /* lock out the multicast group table */
 			if ((mcastGroup = sm_find_multicast_gid(prp->DGID)) == NULL) {
 				(void)vs_unlock(&sm_McGroups_lock);
@@ -402,9 +461,21 @@ sa_PathRecord(Mai_t *maip, sa_cntxt_t* sa_cntxt) {
 			maip->base.status = MAD_STATUS_SA_NO_RECORDS;
 			goto reply_PathRecord;
 		}
+		/*
+		 * The lookup above is activeOnly == 0 (to keep the multicast fallback),
+		 * so a VPort DGID is returned whatever its own state.  Apply the same
+		 * VPort state test the DLID lookup does; the physical port state alone
+		 * says nothing about the VPort (IBTA A18.3.4).
+		 */
+		else if (dstVp && !sm_vport_state_at_least(dstVp, IB_PORT_ARMED)) {
+			if (saDebugPerf) IB_LOG_INFINI_INFOLX("sa_PathRecord: requested destination VPort GUID not armed or active:", guid);
+			maip->base.status = MAD_STATUS_SA_NO_RECORDS;
+			goto reply_PathRecord;
+		}
 
 	} else if ((samad.SaHdr.ComponentMask & IB_PATH_RECORD_COMP_DLID) != 0) {
-		if ((dst_portp = sm_find_active_port_lid(&old_topology, prp->DLID)) == NULL) {
+		/* IBTA A18.5.2.4: DLID may identify a VPort endpoint. */
+		if ((dst_portp = sm_find_port_lid_ex(&old_topology, prp->DLID, 1, &dstVp)) == NULL) {
 			if (saDebugPerf) IB_LOG_INFINI_INFOX("sa_PathRecord: requested destination Lid not found/active:", prp->DLID);
 			maip->base.status = MAD_STATUS_SA_NO_RECORDS;
 			goto reply_PathRecord;
@@ -421,6 +492,10 @@ sa_PathRecord(Mai_t *maip, sa_cntxt_t* sa_cntxt) {
 	//
 	if ((samad.SaHdr.ComponentMask & IB_PATH_RECORD_COMP_DLID) != 0)
 		dlid = prp->DLID;
+	else if (dstVp) {
+		/* IBTA A18.5.2.4: a VPort DGID implies its VPort LID. */
+		dlid = dstVp->lid;
+	}
 
 	//
 	//	Find the requested paths from the source port to the destination port.
@@ -439,7 +514,10 @@ sa_PathRecord(Mai_t *maip, sa_cntxt_t* sa_cntxt) {
 		// IBTA 1.2 C15-0.1.21 - pairwise pkey check for request/dst.
 		//                       pairwise pkey check for src/dst (when pkey not specified).
 		//
-		if (sa_Compare_Node_Port_PKeys(reqNodep, dst_portp) != VSTATUS_OK) {
+		/* IBTA A18.5.2.4/CA18-17 use VPort P_Keys without node bypass. */
+		if ((reqVp || dstVp) ?
+			sa_Compare_Endpoint_PKeys(reqPortp, reqVp, dst_portp, dstVp) != VSTATUS_OK :
+			sa_Compare_Node_Port_PKeys(reqNodep, dst_portp) != VSTATUS_OK) {
 			if (saDebugPerf) {
 				IB_LOG_INFINI_INFO_FMT("sa_PathRecord",
 					"Failed pairwise PKey check for request from node "FMT_U64" for req/dst port "FMT_U64" ",
@@ -451,7 +529,15 @@ sa_PathRecord(Mai_t *maip, sa_cntxt_t* sa_cntxt) {
 
 		if (pkey) {
 			// Does requested pkey match?
-			if (!smCheckPortPKey(pkey, dst_portp) && (src_portp != dst_portp)) {
+			/*
+			 * With a VPort at either end, require both endpoints to hold the
+			 * P_Key in their own tables and at least one to be a Full member:
+			 * two Limited VPorts must not be authorized via their parents.
+			 */
+			if ((srcVp || dstVp) ?
+				!smCheckEndpointPairPKey(pkey, src_portp, srcVp, dst_portp, dstVp) :
+				(!smCheckPortPKey(pkey, dst_portp) &&
+				!sm_same_endpoint(src_portp, srcVp, dst_portp, dstVp))) {
 				if (saDebugPerf) {
 					IB_LOG_WARN_FMT("sa_PathRecord",
 						"Cannot find path to port LID 0x%x (port guid "FMT_U64") from port LID 0x%x (port guid "FMT_U64") with pkey 0x%x",
@@ -460,7 +546,9 @@ sa_PathRecord(Mai_t *maip, sa_cntxt_t* sa_cntxt) {
 				goto reply_PathRecord;
 			}
 
-		} else if (sa_Compare_PKeys(src_portp->portData->pPKey, dst_portp->portData->pPKey) != VSTATUS_OK) {
+		} else if ((srcVp || dstVp) ?
+			sa_Compare_Endpoint_PKeys(src_portp, srcVp, dst_portp, dstVp) != VSTATUS_OK :
+			sa_Compare_PKeys(src_portp->portData->pPKey, dst_portp->portData->pPKey) != VSTATUS_OK) {
 			// Do any pkeys match?
 			if (saDebugPerf) {
 				IB_LOG_INFO_FMT("sa_PathRecord",
@@ -470,8 +558,8 @@ sa_PathRecord(Mai_t *maip, sa_cntxt_t* sa_cntxt) {
 			goto reply_PathRecord;
 		}
 
-		(void)sa_PathRecord_Set(samad.Data, &records, cversion, prp->NumbPath, src_portp, slid, dst_portp, dlid,
-			pkey, serviceId, serviceIdCheck, sl);
+		(void)sa_PathRecord_Set(samad.Data, &records, cversion, prp->NumbPath, src_portp, srcVp, slid,
+			dst_portp, dstVp, dlid, pkey, serviceId, serviceIdCheck, sl);
 
 		if (saDebugRmpp && (records == 0)) {
 			IB_LOG_INFINI_INFO_FMT("sa_PathRecord",
@@ -492,6 +580,7 @@ sa_PathRecord(Mai_t *maip, sa_cntxt_t* sa_cntxt) {
 				src_portp->portData->lid, src_portp->portData->guid, prefix, guid);
 			goto reply_PathRecord;
 		}
+		/* Multicast response remains physical-port scoped in this phase. */
 		sa_GroupPathRecord_Set(samad.Data, &records, src_portp, mcastGroup, cversion);
 	}
 
@@ -536,8 +625,9 @@ reply_PathRecord:
 #define TOO_MANY_RECORDS(cversion, records) (records > sa_max_ib_path_records)
 
 Status_t
-sa_PathRecord_Wildcard(uint8_t * query, Port_t *src_portp, uint8_t cversion, STL_LID slid, uint32_t *records,
-		       PKey_t pkey, uint8_t numPath, Node_t *reqNodep, uint64_t serviceId, uint8_t sl) {
+sa_PathRecord_Wildcard(uint8_t * query, Port_t *src_portp, VPort_t *srcVp, uint8_t cversion, STL_LID slid,
+		       uint32_t *records, PKey_t pkey, uint8_t numPath, Node_t *reqNodep, Port_t *reqPortp,
+		       VPort_t *reqVp, uint64_t serviceId, uint8_t sl) {
 	Node_t		*dst_nodep;
 	Port_t		*dst_portp;
 	uint32_t	pathCount;
@@ -552,15 +642,19 @@ sa_PathRecord_Wildcard(uint8_t * query, Port_t *src_portp, uint8_t cversion, STL
 		for_all_end_ports(dst_nodep, dst_portp) {
 			if (!sm_valid_port(dst_portp)) continue;
 			if (dst_portp->state < IB_PORT_ARMED) continue;
-			if (pkey && !smValidatePortPKey(pkey, dst_portp) && (src_portp != dst_portp)) continue;
-			if (sa_Compare_Node_Port_PKeys(reqNodep, dst_portp) != VSTATUS_OK) continue;
+			if (pkey && !smValidateEndpointPKey(pkey, dst_portp, NULL) &&
+				(srcVp ? !sm_same_endpoint(src_portp, srcVp, dst_portp, NULL) :
+				(src_portp != dst_portp))) continue;
+			if (reqVp ?
+				sa_Compare_Endpoint_PKeys(reqPortp, reqVp, dst_portp, NULL) != VSTATUS_OK :
+				sa_Compare_Node_Port_PKeys(reqNodep, dst_portp) != VSTATUS_OK) continue;
 
             // The path count is specified for each SRCGID-DSTGID pair
             // So reset the local path count for each dst port.
 			pathCount = (*records);
 
-			if ((status = sa_PathRecord_Set(query, records, cversion, pathCount+numPath, src_portp, slid,
-				dst_portp, STL_LID_PERMISSIVE, pkey, serviceId, serviceIdCheck, sl)) == VSTATUS_OK) {
+			if ((status = sa_PathRecord_Set(query, records, cversion, pathCount+numPath, src_portp, srcVp, slid,
+				dst_portp, NULL, STL_LID_PERMISSIVE, pkey, serviceId, serviceIdCheck, sl)) == VSTATUS_OK) {
                	if (TOO_MANY_RECORDS(cversion,(*records))) {
                  	*records = 0;
                    	IB_EXIT("sa_PathRecord_Wildcard", VSTATUS_BAD);
@@ -636,8 +730,9 @@ sa_GroupPathRecord_Set(uint8_t * query, uint32_t * records, Port_t *src_portp, M
 }
 
 void
-sa_FillPathRecord (uint8_t *query, uint32_t* records, Port_t *src_portp, STL_LID slid,
-				Port_t *dst_portp, STL_LID dlid, PKey_t pkey,
+sa_FillPathRecord (uint8_t *query, uint32_t* records, Port_t *src_portp, VPort_t *srcVp, STL_LID slid,
+				Port_t *dst_portp, VPort_t *dstVp, STL_LID dlid, PKey_t pkey,
+
 				uint8_t mtu, uint8_t rate, uint8_t lifeMult,
 				uint32_t hopCount, uint64_t serviceId, uint8_t sl) {
 
@@ -675,8 +770,8 @@ sa_FillPathRecord (uint8_t *query, uint32_t* records, Port_t *src_portp, STL_LID
 		pathRecord.u1.s.HopLimit = 0;
 		pathRecord.DLID = dlid;
 		pathRecord.SLID = slid;
-		(void)memcpy((void *)&DGID, dst_portp->portData->gid, 16);
-		(void)memcpy((void *)&SGID, src_portp->portData->gid, 16);
+		sm_endpoint_gid(dst_portp, dstVp, &DGID);
+		sm_endpoint_gid(src_portp, srcVp, &SGID);
 	}
 
 	pathRecord.ServiceID = serviceId;
@@ -685,7 +780,7 @@ sa_FillPathRecord (uint8_t *query, uint32_t* records, Port_t *src_portp, STL_LID
 	pathRecord.TClass = 0;
 	pathRecord.Reversible = 1;
 	pathRecord.NumbPath = 0;
-	pathRecord.P_Key = smGetPortPkey(pkey, src_portp);
+	pathRecord.P_Key = sa_GetEndpointPkey(pkey, src_portp, srcVp);
 	pathRecord.MtuSelector = IB_SELECTOR_EQ;
 	pathRecord.RateSelector = IB_SELECTOR_EQ;
 	pathRecord.PktLifeTimeSelector = IB_SELECTOR_EQ;
@@ -737,9 +832,10 @@ sa_FillPathRecord (uint8_t *query, uint32_t* records, Port_t *src_portp, STL_LID
 	(*records)++;
 }
 
+
 Status_t
 sa_PathRecord_Set(uint8_t * query, uint32_t* records, uint8_t cversion, uint32_t numPath, Port_t *src_portp,
-				STL_LID slid, Port_t *dst_portp, STL_LID dlid, PKey_t pkey,
+				VPort_t *srcVp, STL_LID slid, Port_t *dst_portp, VPort_t *dstVp, STL_LID dlid, PKey_t pkey,
 				uint64_t serviceId, uint8_t serviceIdChk, uint8_t sl)
 {
 	uint8_t			mtu, vfMtu;
@@ -758,6 +854,7 @@ sa_PathRecord_Set(uint8_t * query, uint32_t* records, uint8_t cversion, uint32_t
 	bitset_t		vfs;
 	Status_t		status=VSTATUS_OK;
 	uint8_t			inPortNum = 0;
+	uint8_t			sc = 0;
 
 	IB_ENTER("sa_PathRecord_Set", src_portp, dst_portp, pkey, cversion);
 
@@ -770,7 +867,7 @@ sa_PathRecord_Set(uint8_t * query, uint32_t* records, uint8_t cversion, uint32_t
 		return(VSTATUS_NOMEM);
 	}
 
-	smGetValidatedVFs(src_portp, dst_portp, pkey, sl, sl, serviceId, serviceIdChk, &vfs);
+	smGetValidatedVFs(src_portp, srcVp, dst_portp, dstVp, pkey, sl, sl, serviceId, serviceIdChk, &vfs);
 	
 	if (vfs.nset_m == 0) {
 		goto done_PathRecordSet;
@@ -792,6 +889,25 @@ sa_PathRecord_Set(uint8_t * query, uint32_t* records, uint8_t cversion, uint32_t
 	next_portp = src_portp;
 	last_portp = dst_portp;
 	inPortNum = src_portp->index;
+
+	if (next_nodep->nodeInfo.NodeType != NI_TYPE_SWITCH) {
+		sc = sm_get_slsc(&old_topology, src_portp, sl);
+	}
+	/*
+	 * IBTA A18.5.2.4 VPort LIDs require LFT coverage.  VPort LFT patching
+	 * deliberately skips LIDs above maxLid, so reject an endpoint whose
+	 * identity LID has no installed entry even for direct and loopback paths.
+	 */
+	if ((srcVp && srcVp->lid > old_topology.maxLid) ||
+		(dstVp && dstVp->lid > old_topology.maxLid)) {
+		IB_LOG_WARN_FMT(__func__,
+			"Cannot route VPort path: source LID 0x%x destination LID 0x%x exceeds topology maxLid 0x%x",
+			srcVp ? srcVp->lid : src_portp->portData->lid,
+			dstVp ? dstVp->lid : dst_portp->portData->lid,
+			old_topology.maxLid);
+		status = VSTATUS_BAD;
+		goto done_PathRecordSet;
+	}
 
 	if (src_portp == dst_portp) {
 		mtu = src_portp->portData->maxVlMtu;
@@ -867,6 +983,14 @@ sa_PathRecord_Set(uint8_t * query, uint32_t* records, uint8_t cversion, uint32_t
 				status = VSTATUS_BAD;
 				goto done_PathRecordSet;
 			}
+			if (next_nodep->switchInfo.RoutingMode.Enabled == STL_ROUTE_HIERARCHICAL &&
+				next_nodep->hft == NULL) {
+				IB_LOG_WARN_FMT("sa_PathRecord_Set",
+					   "INVALID TOPOLOGY, path to portGuid "FMT_U64" from portGuid "FMT_U64" goes through switch [%s] that belongs to another SM", 
+					   dst_portp->portData->guid, src_portp->portData->guid, sm_nodeDescString(next_nodep));
+				status = VSTATUS_BAD;
+				goto done_PathRecordSet;
+			}
 			++hopCount;
 			if (!sm_valid_port(last_portp) || last_portp->portData->lid > next_nodep->switchInfo.LinearFDBTop) {
                 if (!sm_valid_port(last_portp)) {
@@ -884,7 +1008,7 @@ sa_PathRecord_Set(uint8_t * query, uint32_t* records, uint8_t cversion, uint32_t
 				status = VSTATUS_BAD;
 				goto done_PathRecordSet;
 			}
-			portno = sm_get_route(&old_topology, next_nodep, inPortNum, last_portp->portData->lid, 0);
+			portno = sm_get_route(&old_topology, next_nodep, inPortNum, last_portp->portData->lid, &sc);
 			if (portno == 255) {
 				/* PR#101984 - no path from this node for given Lid */
 				IB_LOG_WARN_FMT("sa_PathRecord_Set",
@@ -992,8 +1116,12 @@ sa_PathRecord_Set(uint8_t * query, uint32_t* records, uint8_t cversion, uint32_t
 				! lid_iterator_done(&iter);
 				lid_iterator_next(&iter, &slid_iter, &dlid_iter)) {
 	
-				sa_FillPathRecord(query, records, src_portp, slid_iter, dst_portp, dlid_iter,
+				sa_FillPathRecord(query, records, src_portp, srcVp, slid_iter, dst_portp, dstVp, dlid_iter,
 								pkey, vfMtu, vfRate, lifeMult, hopCount, serviceId, sl);
+
+				if (serviceId != 0 && sm_use_base_lid_path(sm_topop)) {
+            		goto done_PathRecordSet;
+				}
 				if (TOO_MANY_RECORDS(cversion,(*records))) {
             		IB_LOG_WARN("sa_PathRecord_Set: too many records:", (*records));
             		goto done_PathRecordSet;
@@ -1009,8 +1137,12 @@ sa_PathRecord_Set(uint8_t * query, uint32_t* records, uint8_t cversion, uint32_t
 					sm_config.path_selection, &slid_iter);
 				! lid_iterator_done1(&iter);
 				lid_iterator_next1(&iter, &slid_iter)) {
-				sa_FillPathRecord(query, records, src_portp, slid_iter, dst_portp, dlid,
+				sa_FillPathRecord(query, records, src_portp, srcVp, slid_iter, dst_portp, dstVp, dlid,
 								pkey, vfMtu, vfRate, lifeMult, hopCount, serviceId, sl);
+
+				if (serviceId != 0 && sm_use_base_lid_path(sm_topop)) {
+            		goto done_PathRecordSet;
+				}
 				if (TOO_MANY_RECORDS(cversion,(*records))) {
             		IB_LOG_WARN("sa_PathRecord_Set: too many records:", (*records));
             		goto done_PathRecordSet;
@@ -1026,8 +1158,12 @@ sa_PathRecord_Set(uint8_t * query, uint32_t* records, uint8_t cversion, uint32_t
 					sm_config.path_selection, &dlid_iter);
 				! lid_iterator_done1(&iter);
 				lid_iterator_next1(&iter, &dlid_iter)) {
-				sa_FillPathRecord(query, records, src_portp, slid, dst_portp, dlid_iter,
+				sa_FillPathRecord(query, records, src_portp, srcVp, slid, dst_portp, dstVp, dlid_iter,
 								pkey, vfMtu, vfRate, lifeMult, hopCount, serviceId, sl);
+
+				if (serviceId != 0 && sm_use_base_lid_path(sm_topop)) {
+            		goto done_PathRecordSet;
+				}
 				if (TOO_MANY_RECORDS(cversion,(*records))) {
             		IB_LOG_WARN("sa_PathRecord_Set: too many records:", (*records));
             		goto done_PathRecordSet;
@@ -1038,7 +1174,7 @@ sa_PathRecord_Set(uint8_t * query, uint32_t* records, uint8_t cversion, uint32_t
 			}
 	
 		} else {  // LID to LID
-			sa_FillPathRecord(query, records, src_portp, slid, dst_portp, dlid,
+			sa_FillPathRecord(query, records, src_portp, srcVp, slid, dst_portp, dstVp, dlid,
 					  pkey, vfMtu, vfRate, lifeMult, hopCount, serviceId, sl);
 			if (TOO_MANY_RECORDS(cversion,(*records))) {
             	IB_LOG_WARN("sa_PathRecord_Set: too many records:", (*records));

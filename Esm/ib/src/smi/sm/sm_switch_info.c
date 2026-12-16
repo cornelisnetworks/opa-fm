@@ -1,6 +1,7 @@
 /* BEGIN_ICS_COPYRIGHT7 ****************************************
 
 Copyright (c) 2015-2020, Intel Corporation
+Copyright (c) 2021-2026, Cornelis Networks
 
 Redistribution and use in source and binary forms, with or without
 modification, are permitted provided that the following conditions are met:
@@ -10,7 +11,7 @@ modification, are permitted provided that the following conditions are met:
     * Redistributions in binary form must reproduce the above copyright
       notice, this list of conditions and the following disclaimer in the
       documentation and/or other materials provided with the distribution.
-    * Neither the name of Intel Corporation nor the names of its contributors
+    * Neither the name of Cornelis Networks nor the names of its contributors
       may be used to endorse or promote products derived from this software
       without specific prior written permission.
 
@@ -60,12 +61,18 @@ _switch_info_work_item_free(GetSwInfoWorkItem_t *workitem)
 	vs_pool_free(&sm_pool, workitem);
 }
 
-// -Iterate over all switches in the fabric and update the switch info atttribute
+// -Iterate over all switches in the fabric and update the switch info attribute
 // -Retry getting switch info if it had failed earlier during discovery sweep.
 // -Verify RoutingMode and change only when ports are not Active.
+// -Detect and prevent any attempt to switching from linear to hierarchical and
+//     the other way around in a running fabric, since it is highly disruptive.
+//     Presently there is no use case for such a switching in a running fabric.
+//     In future if need be have to revisit the implementation.
 // -Configure set swinfo attibute's routing related components
 //     based on the enabled RoutingMode.
+//     Switch to hierarchical mode from linear mode.
 // -Handle, in linear forwarding mode, the corresponding FDBTop and FDBCap.
+// -Set adaptive routing info including Fine Grained Adaptive Routing.
 // -Set routing pause state during the changes to the routing.
 // -Check if MFTCap is sufficient and set multi-cast FDB Top.
 // -Check for state change in any of switch ports and leave it as is
@@ -133,8 +140,8 @@ _switch_info_worker(ParallelSweepContext_t *psc, ParallelWorkItem_t *pwi)
 			if (status == VSTATUS_TIMEOUT_LIMIT) {
 				IB_LOG_WARN_FMT(__func__, "Timeout limit getting switch info for "
 					"node %s guid "FMT_U64" node index "
-					"%d port index %d", sm_nodeDescString(nodep), nodep->nodeInfo.NodeGUID,
-					nodep->index, portp->index);
+					"%d port index %d"FMT_PN, sm_nodeDescString(nodep), nodep->nodeInfo.NodeGUID,
+					nodep->index, portp->index, sm_GetLogPortName(portp));
 			}
 			goto exit;
 		}
@@ -147,8 +154,66 @@ _switch_info_worker(ParallelSweepContext_t *psc, ParallelWorkItem_t *pwi)
 				   sm_nodeDescString(nodep), nodep->nodeInfo.NodeGUID);
 	}
 
+	if (sm_IsMgarConfigured() && nodep->switchInfo.CapabilityMask.s.IsFineGrainedSupported) {
+		IB_LOG_ERROR_FMT(__func__,
+			"MGAR is not supported on Switch %s guid "FMT_U64,
+			sm_nodeDescString(nodep), nodep->nodeInfo.NodeGUID);
+		status = VSTATUS_UNRECOVERABLE;
+		goto exit;
+	}
 
-	if (nodep->switchInfo.RoutingMode.Enabled != STL_ROUTE_LINEAR) {
+	// Do not allow switching in and out of FGAR in FGAR capable switches in active fabric
+	if (nodep->switchInfo.RoutingMode.Enabled == STL_ROUTE_LINEAR && nodep->switchInfo.CapabilityMask.s.IsFineGrainedSupported) {
+		if (sm_adaptiveRouting.enable && sm_adaptiveRouting.fineGrained) {
+			if ((!nodep->switchInfo.AdaptiveRouting.s.Enable || !nodep->switchInfo.AdaptiveRouting.s.FineGrained) &&
+				nodep->switchInfo.LinearFDBTop != 0) {
+				IB_LOG_ERROR_FMT(__func__,
+						"Cannot switch to linear FGAR in active fabric: %s guid "FMT_U64,
+						sm_nodeDescString(nodep), nodep->nodeInfo.NodeGUID);
+				status = VSTATUS_UNRECOVERABLE;
+				goto exit;
+			}
+		} else if ((nodep->switchInfo.AdaptiveRouting.s.Enable && nodep->switchInfo.AdaptiveRouting.s.FineGrained) &&
+			nodep->switchInfo.LinearFDBTop != 0) {
+			IB_LOG_ERROR_FMT(__func__,
+					"Cannot switch to base linear in active fabric: %s guid "FMT_U64,
+					sm_nodeDescString(nodep), nodep->nodeInfo.NodeGUID);
+			status = VSTATUS_UNRECOVERABLE;
+			goto exit;
+		}
+	} 
+
+		if (sm_route_hierarchical(sm_topop)) {
+			if (nodep->switchInfo.RoutingMode.Supported & STL_ROUTE_HIERARCHICAL) {
+				if (nodep->switchInfo.RoutingMode.Enabled != STL_ROUTE_HIERARCHICAL) {
+					if (nodep->switchInfo.RoutingMode.Enabled == STL_ROUTE_LINEAR &&
+						nodep->switchInfo.LinearFDBTop != 0) {
+						IB_LOG_ERROR_FMT(__func__,
+								"Cannot switch to hierarchical mode from linear mode in active fabric: %s guid "FMT_U64,
+								sm_nodeDescString(nodep), nodep->nodeInfo.NodeGUID);
+						status = VSTATUS_BAD;
+						goto exit;
+					}
+					nodep->switchInfo.RoutingMode.Enabled = STL_ROUTE_HIERARCHICAL;
+					doSet = 1;
+				}
+			} else {
+				// TBD: Alternative is to quarantine switch?
+				IB_LOG_ERROR_FMT(__func__,
+								"Switch does not support hierarchical routing mode: %s guid "FMT_U64,
+								sm_nodeDescString(nodep), nodep->nodeInfo.NodeGUID);
+				status = VSTATUS_BAD;
+				goto exit;
+			}
+		}
+		else if (nodep->switchInfo.RoutingMode.Enabled != STL_ROUTE_LINEAR) {
+			if (nodep->switchInfo.RoutingMode.Enabled == STL_ROUTE_HIERARCHICAL) {
+				IB_LOG_ERROR_FMT(__func__,
+						"Cannot switch to linear mode from hierarchical mode in active fabric: %s guid "FMT_U64,
+						sm_nodeDescString(nodep), nodep->nodeInfo.NodeGUID);
+				status = VSTATUS_BAD;
+				goto exit;
+			}
 		nodep->switchInfo.RoutingMode.Enabled = STL_ROUTE_LINEAR;
 		doSet = 1;
 	}
@@ -227,6 +292,24 @@ _switch_info_worker(ParallelSweepContext_t *psc, ParallelWorkItem_t *pwi)
 			"Switch node %s guid "FMT_U64": updating switch lifetime value to %d",
 			sm_nodeDescString(nodep), nodep->nodeInfo.NodeGUID, sm_config.switch_lifetime_n2);
 	}
+
+	// Check the switch multicast lifetime value.
+	if (nodep->switchInfo.u3.s.MulticastLifeTimeValue != sm_config.switch_multicast_lifetime_n2) {
+		nodep->switchInfo.u3.s.MulticastLifeTimeValue = sm_config.switch_multicast_lifetime_n2;
+		doSet = 1;
+		IB_LOG_INFO_FMT(__func__,
+			"Switch node %s guid "FMT_U64": updating switch multicast lifetime value to %d",
+			sm_nodeDescString(nodep), nodep->nodeInfo.NodeGUID, sm_config.switch_multicast_lifetime_n2);
+	}
+
+	if (nodep->switchInfo.u3.s.MulticastVLMask != sm_config.switch_multicast_vl_mask) {
+		nodep->switchInfo.u3.s.MulticastVLMask = sm_config.switch_multicast_vl_mask;
+		doSet = 1;
+		IB_LOG_INFO_FMT(__func__,
+			"Switch node %s guid "FMT_U64": updating switch multicast VL mask value to 0x%x",
+			sm_nodeDescString(nodep), nodep->nodeInfo.NodeGUID, sm_config.switch_multicast_vl_mask);
+	}
+
 	if (doSet || sm_config.forceAttributeRewrite) {
 		// make the necessary changes at the switch, update the SwitchInfo
 		// data of the switch
@@ -248,8 +331,8 @@ _switch_info_worker(ParallelSweepContext_t *psc, ParallelWorkItem_t *pwi)
 			if (status == VSTATUS_TIMEOUT_LIMIT) {
 				IB_LOG_WARN_FMT(__func__, "Timeout limit while setting switch info for "
 					"node %s guid "FMT_U64" node index "
-					"%d port index %d", sm_nodeDescString(nodep), nodep->nodeInfo.NodeGUID,
-					nodep->index, portp->index);
+					"%d port index %d"FMT_PN, sm_nodeDescString(nodep), nodep->nodeInfo.NodeGUID,
+					nodep->index, portp->index, sm_GetLogPortName(portp));
 			}
 			goto exit;
 		}

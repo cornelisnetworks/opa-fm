@@ -1,6 +1,7 @@
 /* BEGIN_ICS_COPYRIGHT5 ****************************************
 
 Copyright (c) 2015-2020, Intel Corporation
+Copyright (c) 2021-2026, Cornelis Networks
 
 Redistribution and use in source and binary forms, with or without
 modification, are permitted provided that the following conditions are met:
@@ -10,7 +11,7 @@ modification, are permitted provided that the following conditions are met:
     * Redistributions in binary form must reproduce the above copyright
       notice, this list of conditions and the following disclaimer in the
       documentation and/or other materials provided with the distribution.
-    * Neither the name of Intel Corporation nor the names of its contributors
+    * Neither the name of Cornelis Networks nor the names of its contributors
       may be used to endorse or promote products derived from this software
       without specific prior written permission.
 
@@ -211,6 +212,7 @@ switch (aid) {
 	CASE_STL_PA_AID(GET_VF_PORT_CTRS);
 	CASE_STL_PA_AID(CLR_VF_PORT_CTRS);
 	CASE_STL_PA_AID(GET_VF_FOCUS_PORTS);
+	CASE_STL_PA_AID(GET_PORT_CTRS_G2);
 	CASE_STL_PA_AID(GET_VF_LIST2);
 	CASE_STL_PA_AID(GET_GRP_LIST2);
 	default: return "UNKNOWN AID";
@@ -548,7 +550,7 @@ pa_send_multi(Mai_t *maip, pa_cntxt_t *pa_cntxt)
             pa_cntxt->mad.intime = ttemp;   // we want the time when getMulti request really started
             pa_cntxt->isDS = 0;
         }
-        /* 8-bit cheksum of the rmpp response */
+        /* 8-bit checksum of the rmpp response */
         pa_cntxt->chkSum = 0;
         if (paRmppCheckSum) {
             for (i=0; i<pa_cntxt->len; i++) {
@@ -719,7 +721,7 @@ pa_send_multi(Mai_t *maip, pa_cntxt_t *pa_cntxt)
                    pa_cntxt->chkSum, pa_cntxt->lid, pa_cntxt->tid,
                    (int)(delta/1000000), (int)((delta - delta/1000000*1000000))/1000, delta);
         }
-        /* validate that the 8-bit cheksum of the rmpp response is still the same as when we started */
+        /* validate that the 8-bit checksum of the rmpp response is still the same as when we started */
         if (paRmppCheckSum) {
             chkSum = 0;
             for (i=0; i<pa_cntxt->len; i++) {
@@ -741,8 +743,8 @@ pa_send_multi(Mai_t *maip, pa_cntxt_t *pa_cntxt)
 	maip = &pa_cntxt->mad ;
     /* 
      * send segments up till Window Last (WL) and wait for ACK 
-     * Due to possible concurrency issue if reader is pre-empted while 
-     * sending segement 1 and writer runs to process ACK of seg 1, use 
+     * Due to possible concurrency issue if reader is preempted while 
+     * sending segment 1 and writer runs to process ACK of seg 1, use 
      * a local var for WL.
      * In the future we need to add individual context locking if we intend 
      * to go with a pool of PA thread.
@@ -973,7 +975,7 @@ pa_cntxt_age(void)
                     // Touch the entry
                     tout_cntxt->tstamp = timeLastAged ;
                     // Call timeout
-                    tout_cntxt->sendFd = fd_pa_w;       // use pa writer mai handle for restransmits
+                    tout_cntxt->sendFd = fd_pa_w;       // use pa writer mai handle for retransmits
                     // resend the reply
                     pa_send_reply( NULL, tout_cntxt );
                     if( tout_cntxt->retries > paMaxRetries ) {
@@ -1046,7 +1048,7 @@ pa_process_inflight_rmpp_request(Mai_t *maip, pa_cntxt_t* pa_cntxt)
 	IB_ENTER(__func__, maip, pa_cntxt, 0, 0);
     //
     //	Process only inflight rmpp requests 
-    //  ACKs of inprogress GETMULTI requests also come here
+    //  ACKs of in-progress GETMULTI requests also come here
     //
     if (pa_cntxt->hashed  && !pa_cntxt->reqInProg) {
 		pa_send_reply( maip, pa_cntxt );
@@ -1359,7 +1361,7 @@ pa_create_filters(IBhandle_t fd)
 {
     int rc=0;
 
-	// create the filters that would allow us to recieve PA commands on the handle
+	// create the filters that would allow us to receive PA commands on the handle
     if (fd > 0) {
     	if ((rc = mai_filter_method(fd, VFILTER_SHARE, MAI_TYPE_ANY, &fhPaRec, vfi_mclass, STL_PA_CMD_GET)) != VSTATUS_OK) {
     		IB_LOG_ERRORRC("can't create filter for STL_PA_CMD_GET rc:", rc);
@@ -1478,6 +1480,8 @@ pa_process_mad(Mai_t *maip, pa_cntxt_t* pa_cntxt)
 			(void)pa_getPmConfigResp(maip, pa_cntxt);
 		} else if (maip->base.aid == STL_PA_ATTRID_GET_VF_PORT_CTRS) {
 			(void)pa_getVFPortCountersResp(maip, pa_cntxt);
+		} else if (maip->base.aid == STL_PA_ATTRID_GET_PORT_CTRS_G2) {
+			(void)pa_getPortCountersG2Resp(maip, pa_cntxt);
 		} else {
 			//(void)pa_getSingleMadResp(maip, pa_cntxt);
 			goto invalid;

@@ -1,6 +1,7 @@
 /* BEGIN_ICS_COPYRIGHT4 ****************************************
 
 Copyright (c) 2015, Intel Corporation
+Copyright (c) 2021-2026, Cornelis Networks
 
 Redistribution and use in source and binary forms, with or without
 modification, are permitted provided that the following conditions are met:
@@ -10,7 +11,7 @@ modification, are permitted provided that the following conditions are met:
     * Redistributions in binary form must reproduce the above copyright
       notice, this list of conditions and the following disclaimer in the
      documentation and/or other materials provided with the distribution.
-    * Neither the name of Intel Corporation nor the names of its contributors
+    * Neither the name of Cornelis Networks nor the names of its contributors
       may be used to endorse or promote products derived from this software
       without specific prior written permission.
 
@@ -105,7 +106,7 @@ iba_sd_register(
     // Note: We are running at the priority level of the caller. If the caller
     // is running at low priority, the memory containing input client parameters
     // could be pageable and may not be touched at high priority with a spin
-    // lock held. We therefor copy parameters to (non-pageable) stack location
+    // lock held. We therefore copy parameters to (non-pageable) stack location
     // before raising priority by getting a lock
     //
     
@@ -249,7 +250,7 @@ CancelClientQueries(
 	}
 	SpinLockRelease(&pCompletionList->m_Lock);
 
-	// completion processing will handle defered destroys
+	// completion processing will handle deferred destroys
 	if (schedule)
 		ScheduleCompletionProcessing();
 }

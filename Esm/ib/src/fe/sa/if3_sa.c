@@ -1,6 +1,7 @@
 /* BEGIN_ICS_COPYRIGHT5 ****************************************
 
 Copyright (c) 2015-2017, Intel Corporation
+Copyright (c) 2021-2026, Cornelis Networks
 
 Redistribution and use in source and binary forms, with or without
 modification, are permitted provided that the following conditions are met:
@@ -10,7 +11,7 @@ modification, are permitted provided that the following conditions are met:
     * Redistributions in binary form must reproduce the above copyright
       notice, this list of conditions and the following disclaimer in the
       documentation and/or other materials provided with the distribution.
-    * Neither the name of Intel Corporation nor the names of its contributors
+    * Neither the name of Cornelis Networks nor the names of its contributors
       may be used to endorse or promote products derived from this software
       without specific prior written permission.
 
@@ -33,7 +34,7 @@ OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 *   if3_sa.c
 *
 * DESCRIPTION
-*   Interface 3 functions which commuincate with the SA 
+ *   Interface 3 functions which communicate with the SA
 *
 *
 ***********************************************************************/
@@ -86,7 +87,7 @@ fe_if3_getInfo(Packet_t* pack)
 
   IB_ENTER(__func__,pack->aid,pack->amod,pack->method,pack->mask);
 
-  // initialize the commom mad header fields of the SA MAD
+  // initialize the common mad header fields of the SA MAD
   memset((void *)(&mad),0,sizeof(mad)); 
 
   MAD_SET_METHOD_TYPE(&mad, pack->method;); 

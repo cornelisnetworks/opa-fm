@@ -1,6 +1,7 @@
 /* BEGIN_ICS_COPYRIGHT7 ****************************************
 
 Copyright (c) 2015-2020, Intel Corporation
+Copyright (c) 2021-2026, Cornelis Networks
 
 Redistribution and use in source and binary forms, with or without
 modification, are permitted provided that the following conditions are met:
@@ -10,7 +11,7 @@ modification, are permitted provided that the following conditions are met:
     * Redistributions in binary form must reproduce the above copyright
       notice, this list of conditions and the following disclaimer in the
       documentation and/or other materials provided with the distribution.
-    * Neither the name of Intel Corporation nor the names of its contributors
+    * Neither the name of Cornelis Networks nor the names of its contributors
       may be used to endorse or promote products derived from this software
       without specific prior written permission.
 
@@ -396,6 +397,60 @@ sm_routing_route_old_switch(Topology_t *src_topop, Topology_t *dst_topop, Node_t
 	return VSTATUS_OK;
 }
 
+Status_t
+sm_routing_route_old_switch_hft(Topology_t *src_topop, Topology_t *dst_topop, Node_t *switchp)
+{
+	Status_t status=VSTATUS_OK;
+	Node_t   *oldNodep;
+
+
+	if (switchp->switchInfo.RoutingMode.Enabled != STL_ROUTE_HIERARCHICAL) {
+		IB_LOG_ERROR_FMT(__func__, "switch doesn't support hft %s",
+			   sm_nodeDescString(switchp));
+		return VSTATUS_BAD;
+	}
+
+	// This func requires dst_topop == sm_topop
+	if (dst_topop != sm_topop) {
+		IB_LOG_ERROR_FMT(__func__, "This function only works for dst_topop == sm_topop");
+		return VSTATUS_ILLPARM;
+	}
+
+	if (dst_topop->routingModule->funcs.check_switch_path_change(src_topop, dst_topop, switchp)) {
+		if (sm_config.sm_debug_routing)
+			IB_LOG_INFINI_INFO_FMT(__func__,
+				"Full HFT send switch with path change %s", sm_nodeDescString(switchp));
+		return sm_send_hfts(dst_topop, switchp);
+	}
+
+	oldNodep = sm_find_guid(src_topop, switchp->nodeInfo.NodeGUID);
+	if (!oldNodep) {
+		IB_LOG_ERROR_FMT(__func__, "switch not found in old topology %s",
+			   sm_nodeDescString(switchp));
+		return VSTATUS_BAD;
+	}
+
+	// Note: we are here because there was not a change in the topology
+	// which caused cost matrix to change.  Still need to determine if we
+	// have lost redundant ISL or HFI.
+	if (switchp->initPorts.nset_m ||
+	   !bitset_equal(&switchp->activePorts, &oldNodep->activePorts)) {
+		// Active ports changed or moved, send HFTs for this switch.
+		if (dst_topop->routingModule->funcs.handle_fabric_change(dst_topop, oldNodep, switchp)) {
+			if (sm_config.sm_debug_routing)
+				IB_LOG_INFINI_INFO_FMT(__func__,
+					"Handle Fabric Change HFT update for %s", sm_nodeDescString(switchp));
+			return sm_check_hft_send(dst_topop, switchp);
+		}
+	}
+
+	if (sm_config.sm_debug_routing)
+		IB_LOG_INFINI_INFO_FMT(__func__, "Copy old HFTs for switch %s", sm_nodeDescString(switchp));
+
+	sm_copy_hfts(dst_topop, switchp, oldNodep);
+
+	return status;
+}
 
 Status_t sm_routing_route_switch_LR(Topology_t *topop, SwitchList_t *swlist, int rebalance)
 {
@@ -524,6 +579,76 @@ sm_Node_prune_portgroups(Node_t * switchp)
  * lead to highly unbalanced routing.  This method iterates over LIDs then
  * switches to balance the paths across all uplinks in a tree.
  */
+/*
+ * Patch switchp->lft[] for every discovered VPort LID, reusing the parent
+ * physical port's egress.  VPorts share their physical attach point and have
+ * no Port_t of their own, so the physical-LID routing pass does not see them.
+ */
+Status_t
+sm_routing_patch_vport_lfts_blocks(Topology_t *topop, Node_t *switchp,
+	bitset_t *changedBlocks)
+{
+	Node_t *nodep;
+	Port_t *portp;
+	uint8_t xftPorts[128];
+	Status_t status;
+
+	for_all_nodes(topop, nodep) {
+		if (nodep->nodeInfo.NodeType != NI_TYPE_CA)
+			continue;
+		for_all_physical_ports(nodep, portp) {
+			PortData_t *pd;
+			uint32_t v;
+
+			if (!sm_valid_port(portp) || portp->state <= IB_PORT_DOWN)
+				continue;
+			if (!sm_valid_port_neighbor(portp))
+				continue;
+			pd = portp->portData;
+			if (!pd || !pd->virtualizationEnabled || !pd->vports)
+				continue;
+
+			status = topop->routingModule->funcs.setup_xft(topop, switchp,
+				nodep, portp, xftPorts);
+			if (status != VSTATUS_OK)
+				return status;
+
+			for (v = 0; v < pd->numVPorts; ++v) {
+				VPort_t *vp = &pd->vports[v];
+				STL_LID vlid;
+				STL_LID vportLidEnd;
+
+				if (!vp->guidValid || vp->vportIndex == 0)
+					continue;
+				if (vp->lid == STL_LID_RESERVED ||
+					vp->lid > STL_GET_UNICAST_LID_MAX() ||
+					vp->lid == STL_LID_PERMISSIVE || vp->lid > topop->maxLid)
+					continue;
+				vportLidEnd = vp->lid +
+					(1 << sm_get_lid_path_bits(topop, vp->lmc));
+				for (vlid = vp->lid;
+					vlid <= topop->maxLid && vlid < vportLidEnd; ++vlid) {
+					PORT entry =
+						sm_routing_get_lft_port_entry(switchp, vlid, xftPorts[0]);
+
+					/* Report only the LFT blocks whose entry actually changed. */
+					if (changedBlocks && switchp->lft[vlid] != entry)
+						bitset_set(changedBlocks, vlid / LFTABLE_LIST_COUNT);
+					switchp->lft[vlid] = entry;
+				}
+			}
+		}
+	}
+
+	return VSTATUS_OK;
+}
+
+Status_t
+sm_routing_patch_vport_lfts(Topology_t *topop, Node_t *switchp)
+{
+	return sm_routing_patch_vport_lfts_blocks(topop, switchp, NULL);
+}
+
 Status_t
 sm_calculate_all_lfts(Topology_t * topop)
 {
@@ -558,7 +683,7 @@ sm_calculate_all_lfts(Topology_t * topop)
 			if (!programLft)
 				continue;
 
-			// While slighly more costly, iterating over edge switches first gives
+			// While slightly more costly, iterating over edge switches first gives
 			// the best dispersion of routes.
 			// TODO:  If too costly, fall back to one pass over switches or separate
 			// the switch lists by type.  One pass is still a huge improvement over
@@ -566,6 +691,8 @@ sm_calculate_all_lfts(Topology_t * topop)
 			for_all_switch_nodes(topop, switchp) {
 				if ((i==0) && !switchp->edgeSwitch) continue;
 				if ((i==1) && switchp->edgeSwitch) continue;
+				if (!sm_valid_port_neighbor(portp)) continue;
+
 				status = topop->routingModule->funcs.setup_xft(topop, switchp, nodep, portp, xftPorts);
 				if (status != VSTATUS_OK) {
 					IB_LOG_ERROR_FMT(__func__, "Failed to setup xft for %s (0x%"PRIx64")",
@@ -584,10 +711,17 @@ sm_calculate_all_lfts(Topology_t * topop)
 					}
 				}
 				for_all_port_lids(portp, portLid) {
-					switchp->lft[portLid] = xftPorts[portLid - lid];
+					switchp->lft[portLid] =
+						sm_routing_get_lft_port_entry(switchp, portLid, xftPorts[portLid - lid]);
 				}
 			}
 	    }
+	}
+
+	for_all_switch_nodes(topop, switchp) {
+		status = sm_routing_patch_vport_lfts(topop, switchp);
+		if (status != VSTATUS_OK)
+			return status;
 	}
 
 	return VSTATUS_OK;
@@ -608,6 +742,10 @@ sm_routing_init(void)
 	if (status != VSTATUS_OK)
 		return status;
 
+	status = sm_ftroutebygroup_init();
+	if (status != VSTATUS_OK)
+		return status;
+
 	status = sm_dgmh_init();
 	if (status != VSTATUS_OK)
 		return status;
@@ -617,6 +755,14 @@ sm_routing_init(void)
 		return status;
 
 	status = sm_dor_init();
+	if (status != VSTATUS_OK)
+		return status;
+
+	status = sm_df_init();
+	if (status != VSTATUS_OK)
+		return status;
+
+	status = sm_mf_init();
 
 	return status;
 }
@@ -635,6 +781,45 @@ int
 sm_get_route(Topology_t *topop, Node_t *switchp, uint8_t inport, STL_LID dlid, uint8_t* sc)
 {
 
+	// Get route for management traffic
+	if (switchp->switchInfo.RoutingMode.Enabled == STL_ROUTE_HIERARCHICAL) {
+		int route = sm_get_hft_route(topop, switchp, inport, *sc, 0, dlid);
+		if (route == 0xff ||
+			*sc >= STL_MAX_SCS)
+			return route;
+
+		Port_t *swportp = sm_get_port(switchp, inport);
+		if (sm_valid_port(swportp)) {
+			STL_SCSCMAP *scscMap = sm_lookupPortDataSCSCMap(swportp, inport - 1, 0);
+			if (scscMap)
+				*sc = scscMap->SCSCMap[route].SC;
+		}
+		return route;
+	}
 
 	return switchp->lft ? switchp->lft[dlid] : 0xff;
 }
+
+PORT
+sm_routing_get_lft_port_entry(Node_t *switchp, STL_LID portLid, PORT xftPort)
+{
+#ifndef WORKAROUND_ASIC_TPORT_PKTDROPPENDING_BUG_ENABLE
+	return xftPort;
+#else
+	PORT lftPort = 0xff;
+
+	if (topology_passcount == 0 || portLid == sm_lid)
+		lftPort = xftPort;
+	else {
+		Port_t *swportp = sm_get_port(switchp, xftPort);
+		
+		if (sm_valid_port(swportp)) {
+			if (swportp->state > IB_PORT_INIT)
+				lftPort = xftPort;
+		}
+	}
+
+	return lftPort;
+#endif /* WORKAROUND_ASIC_TPORT_PKTDROPPENDING_BUG_ENABLE */
+}
+

@@ -1,6 +1,7 @@
 /* BEGIN_ICS_COPYRIGHT7 ****************************************
 
 Copyright (c) 2015-2020, Intel Corporation
+Copyright (c) 2021-2026, Cornelis Networks
 
 Redistribution and use in source and binary forms, with or without
 modification, are permitted provided that the following conditions are met:
@@ -10,7 +11,7 @@ modification, are permitted provided that the following conditions are met:
     * Redistributions in binary form must reproduce the above copyright
       notice, this list of conditions and the following disclaimer in the
       documentation and/or other materials provided with the distribution.
-    * Neither the name of Intel Corporation nor the names of its contributors
+    * Neither the name of Cornelis Networks nor the names of its contributors
       may be used to endorse or promote products derived from this software
       without specific prior written permission.
 
@@ -183,8 +184,9 @@ hypercube_setup_xft(Topology_t *topop, Node_t *switchp, Node_t *nodep, Port_t *o
 		} else {
 			Node_t *ntp = orig_portp->portData->nodePtr;
 			IB_LOG_ERROR_FMT(__func__,
-				"Failed to find neighbor node %u, "FMT_U64" from NodeGUID "FMT_U64" Port %d",
-				orig_portp->nodeno, ntp->nodeInfo.NodeGUID, nodep->nodeInfo.NodeGUID, orig_portp->index);
+				"Failed to find neighbor node %u, "FMT_U64" from NodeGUID "FMT_U64" Port %d"FMT_PN,
+				orig_portp->nodeno, ntp->nodeInfo.NodeGUID, nodep->nodeInfo.NodeGUID, orig_portp->index,
+				sm_GetLogPortName(orig_portp));
 			j = -1;
 			return VSTATUS_BAD;
 		}
@@ -212,8 +214,9 @@ hypercube_setup_xft(Topology_t *topop, Node_t *switchp, Node_t *nodep, Port_t *o
 		// select best port, hypercube_select_ports will return 1 or 0 (no path)
 		if ((end_port = hypercube_select_ports(topop, switchp, j, ordered_ports, 1)) == 0) {
 			IB_LOG_ERROR_FMT(__func__,
-				"Failed to find an outbound port on NodeGUID "FMT_U64" to NodeGUID "FMT_U64" Port %d",
-				switchp->nodeInfo.NodeGUID, nodep->nodeInfo.NodeGUID, orig_portp->index);
+				"Failed to find an outbound port on NodeGUID "FMT_U64" to NodeGUID "FMT_U64" Port %d"FMT_PN,
+				switchp->nodeInfo.NodeGUID, nodep->nodeInfo.NodeGUID, orig_portp->index,
+				sm_GetLogPortName(orig_portp));
 			IB_EXIT(__func__, VSTATUS_BAD);
 			return VSTATUS_BAD;
 		}
@@ -231,8 +234,9 @@ hypercube_setup_xft(Topology_t *topop, Node_t *switchp, Node_t *nodep, Port_t *o
 		end_port = hypercube_select_ports(topop, switchp, j, ordered_ports, 0);
 		if (!end_port) {
 			IB_LOG_ERROR_FMT(__func__,
-				"Failed to find outbound ports on NodeGUID "FMT_U64" to NodeGUID "FMT_U64" Port %d",
-				switchp->nodeInfo.NodeGUID, nodep->nodeInfo.NodeGUID, orig_portp->index);
+				"Failed to find outbound ports on NodeGUID "FMT_U64" to NodeGUID "FMT_U64" Port %d"FMT_PN,
+				switchp->nodeInfo.NodeGUID, nodep->nodeInfo.NodeGUID, orig_portp->index,
+				sm_GetLogPortName(orig_portp));
 			IB_EXIT(__func__, VSTATUS_BAD);
 			return VSTATUS_BAD;
 		}
@@ -432,8 +436,9 @@ _setup_routing_ctrl(Node_t *nodep)
 	if (sm_config.hypercubeRouting.debug) {
 		for_all_physical_ports(nodep, portp) {
 			if (!sm_valid_port(portp)) continue;
-			IB_LOG_INFINI_INFO_FMT(__func__,"Switch %s [Guid: "FMT_U64"] Port %d Cost %d", 
-				 sm_nodeDescString(nodep), nodep->nodeInfo.NodeGUID, portp->index, portp->portData->routingCost);
+			IB_LOG_INFINI_INFO_FMT(__func__,"Switch %s [Guid: "FMT_U64"] Port %d"FMT_PN" Cost %d",
+				 sm_nodeDescString(nodep), nodep->nodeInfo.NodeGUID, portp->index,
+				 sm_GetLogPortName(portp), portp->portData->routingCost);
 		}
 	}
 
@@ -969,11 +974,13 @@ hypercube_calculate_all_lfts(Topology_t * topop)
 							// In this case, the target LID(s) are directly
 							// connected to the local switchp port.
 							if (!numPorts) {
-								switchp->lft[currentLid] = toSwitchPortp->index;
+								switchp->lft[currentLid] =
+									sm_routing_get_lft_port_entry(switchp, currentLid, toSwitchPortp->index);
 								continue;
 							}
 
-							switchp->lft[currentLid] = portGroup[(i+j)%numPorts];
+							switchp->lft[currentLid] =
+								sm_routing_get_lft_port_entry(switchp, currentLid, portGroup[(i+j)%numPorts]);
 							j++;
 
 							incr_lids_routed(topop, switchp, switchp->lft[currentLid]);
@@ -994,7 +1001,8 @@ hypercube_calculate_all_lfts(Topology_t * topop)
 				if (!sm_valid_port(portp) || portp->state <= IB_PORT_DOWN) continue;
 				topop->routingModule->funcs.setup_xft(topop, switchp, nodep, portp, portGroup);
 				for_all_port_lids(portp, currentLid) {
-					switchp->lft[currentLid] = portGroup[currentLid - portp->portData->lid];
+					switchp->lft[currentLid] =
+						sm_routing_get_lft_port_entry(switchp, currentLid, portGroup[currentLid - portp->portData->lid]);
 				}
 			}
 			if (topop->routingModule->funcs.setup_pgs) {
@@ -1101,11 +1109,13 @@ hypercube_calculate_lft(Topology_t * topop, Node_t * switchp)
 						// In this case, the target LID(s) are directly
 						// connected to the local switchp port.
 						if (!numPorts) {
-							switchp->lft[currentLid] = toSwitchPortp->index;
+							switchp->lft[currentLid] =
+								sm_routing_get_lft_port_entry(switchp, currentLid, toSwitchPortp->index);
 							continue;
 						}
 
-						switchp->lft[currentLid] = portGroup[(i+j)%numPorts];
+						switchp->lft[currentLid] =
+							sm_routing_get_lft_port_entry(switchp, currentLid, portGroup[(i+j)%numPorts]);
 						j++;
 
 						incr_lids_routed(topop, switchp, switchp->lft[currentLid]);
@@ -1121,7 +1131,8 @@ hypercube_calculate_lft(Topology_t * topop, Node_t * switchp)
 			if (!sm_valid_port(portp) || portp->state <= IB_PORT_DOWN) continue;
 			topop->routingModule->funcs.setup_xft(topop, switchp, nodep, portp, portGroup);
 			for_all_port_lids(portp, currentLid) {
-				switchp->lft[currentLid] = portGroup[currentLid - portp->portData->lid];
+				switchp->lft[currentLid] =
+					sm_routing_get_lft_port_entry(switchp, currentLid, portGroup[currentLid - portp->portData->lid]);
 			}
 		}
 		if (topop->routingModule->funcs.setup_pgs) {

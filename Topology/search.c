@@ -1,6 +1,7 @@
 /* BEGIN_ICS_COPYRIGHT7 ****************************************
 
 Copyright (c) 2015-2020, Intel Corporation
+Copyright (c) 2021-2026, Cornelis Networks
 
 Redistribution and use in source and binary forms, with or without
 modification, are permitted provided that the following conditions are met:
@@ -10,7 +11,7 @@ modification, are permitted provided that the following conditions are met:
     * Redistributions in binary form must reproduce the above copyright
       notice, this list of conditions and the following disclaimer in the
       documentation and/or other materials provided with the distribution.
-    * Neither the name of Intel Corporation nor the names of its contributors
+    * Neither the name of Cornelis Networks nor the names of its contributors
       may be used to endorse or promote products derived from this software
       without specific prior written permission.
 
@@ -45,7 +46,7 @@ OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 // Compare functions to invoke the necessary Compare functions to cover the
 // fabric vs expected objects of interest.  One exception is the comparison
 // for Details and Cable information which is only available in topology.xml
-// In this case, the fabric seach will check the resolved expected object
+// In this case, the fabric search will check the resolved expected object
 // This permits the majority of fabric related operations, such as opareport,
 // to make use of Details and Cable information from topology.xml while
 // only considering fabric objects.
@@ -98,6 +99,136 @@ PortData * FindLid(FabricData_t *fabricp, STL_LID lid)
 			return NULL;
 		return PARENT_STRUCT(mi, PortData, AllLidsEntry);
 	}
+}
+
+// search for the VPort (VPortIndex != 0) which owns the given LID.
+// VPort0 shares the physical port's LID so it is never returned here, and a
+// LID which is a physical port LID always resolves to the physical port.
+VPortData * FindVPortLid(FabricData_t *fabricp, STL_LID lid)
+{
+	LIST_ITEM *p;
+
+	if (! lid || FindLid(fabricp, lid))
+		return NULL;
+	for (p=QListHead(&fabricp->AllPorts); p != NULL; p = QListNext(&fabricp->AllPorts, p)) {
+		PortData *portp = (PortData *)QListObj(p);
+		uint32 i;
+
+		if (! portp->pVirt)
+			continue;
+		for (i=0; i < portp->pVirt->NumVPorts; i++) {
+			VPortData *vp = &portp->pVirt->VPorts[i];
+
+			if (vp->VPortIndex && vp->VPortLID == lid)
+				return vp;
+		}
+	}
+	return NULL;
+}
+
+// does the VPort own the given GUID in its VPortGUIDInfo table?  Only blocks
+// which were actually received (GuidBlockMask) are searched.
+static boolean VPortHasSecondaryGuid(const VPortData *vp, EUI64 guid)
+{
+	uint32 b, g;
+
+	if (! vp->pGuidBlocks)
+		return FALSE;
+	for (b=0; b < vp->NumGuidBlocks && b < 32; b++) {
+		if (! (vp->GuidBlockMask & (1U << b)))
+			continue;
+		for (g=0; g < STL_VPORT_GUID_INFO_BLOCK_SIZE; g++) {
+			if (vp->pGuidBlocks[b].Gid[g] == guid)
+				return TRUE;
+		}
+	}
+	return FALSE;
+}
+
+// search for the VPort (VPortIndex != 0) with the given GUID.  A VPort is
+// found by its own VPortGUID (VNodeInfo.PortGUID) first; failing that, by any
+// other (secondary) GUID in its VPortGUIDInfo table, which the sweep collects.
+// A GUID which is also a physical port GUID is never reported as a VPort.
+VPortData * FindVPortGuid(FabricData_t *fabricp, EUI64 guid)
+{
+	LIST_ITEM *p;
+	VPortData *secondary = NULL;
+
+	if (! guid || FindPortGuid(fabricp, guid))
+		return NULL;
+	for (p=QListHead(&fabricp->AllPorts); p != NULL; p = QListNext(&fabricp->AllPorts, p)) {
+		PortData *portp = (PortData *)QListObj(p);
+		uint32 i;
+
+		if (! portp->pVirt)
+			continue;
+		for (i=0; i < portp->pVirt->NumVPorts; i++) {
+			VPortData *vp = &portp->pVirt->VPorts[i];
+
+			if (! vp->VPortIndex)
+				continue;
+			if (vp->VPortGUID == guid)
+				return vp;	// a primary GUID match always wins
+			if (! secondary && VPortHasSecondaryGuid(vp, guid))
+				secondary = vp;
+		}
+	}
+	return secondary;
+}
+
+// search for the VPorts (VPortIndex != 0) of the VNode (VHCA) with the given
+// VNodeGUID (VNodeInfo.NodeGUID).  Returns the VPort with the lowest
+// (physical port GUID, VPortIndex) and the number of matching VPorts in
+// *count (may be NULL).  A GUID which is also a physical node GUID is never
+// reported as a VNode.
+VPortData * FindVPortNodeGuid(FabricData_t *fabricp, EUI64 guid, uint32 *count)
+{
+	LIST_ITEM *p;
+	VPortData *first = NULL;
+	uint32 n = 0;
+
+	if (count)
+		*count = 0;
+	if (! guid || FindNodeGuid(fabricp, guid))
+		return NULL;
+	for (p=QListHead(&fabricp->AllPorts); p != NULL; p = QListNext(&fabricp->AllPorts, p)) {
+		PortData *portp = (PortData *)QListObj(p);
+		uint32 i;
+
+		if (! portp->pVirt)
+			continue;
+		for (i=0; i < portp->pVirt->NumVPorts; i++) {
+			VPortData *vp = &portp->pVirt->VPorts[i];
+
+			if (! vp->VPortIndex || vp->VNodeInfo.NodeGUID != guid)
+				continue;
+			n++;
+			if (! first
+				|| vp->physPortp->PortGUID < first->physPortp->PortGUID
+				|| (vp->physPortp == first->physPortp
+					&& vp->VPortIndex < first->VPortIndex))
+				first = vp;
+		}
+	}
+	if (count)
+		*count = n;
+	return first;
+}
+
+// TRUE if portp has a VPort (VPortIndex != 0) which owns the given LID
+boolean PortOwnsVPortLid(const PortData *portp, STL_LID lid)
+{
+	uint32 i;
+
+	if (! portp || ! portp->pVirt || ! lid)
+		return FALSE;
+	for (i=0; i < portp->pVirt->NumVPorts; i++) {
+		const VPortData *vp = &portp->pVirt->VPorts[i];
+
+		if (vp->VPortIndex && vp->VPortLID == lid)
+			return TRUE;
+	}
+	return FALSE;
 }
 
 // search for the PortData corresponding to the given port Guid
@@ -1314,7 +1445,7 @@ FSTATUS FindCabinfLenPatPoint(FabricData_t *fabricp, const char* pattern, Point 
 	if (0 == (find_flag & FIND_FLAG_FABRIC))
 		return FINVALID_OPERATION;
 
-	// User may suffix pattern with 'm'. Scrub it as to not intefere with later calls
+	// User may suffix pattern with 'm'. Scrub it as to not interfere with later calls
 	// to fnmatch().
 	snprintf(scrubbed_pat, sizeof(scrubbed_pat), "%s", pattern);
 	if (NULL != (cur = strchr(scrubbed_pat, 'm')))

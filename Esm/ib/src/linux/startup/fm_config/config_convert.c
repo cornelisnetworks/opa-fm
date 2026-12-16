@@ -1,6 +1,7 @@
 /* BEGIN_ICS_COPYRIGHT5 ****************************************
 
 Copyright (c) 2015-2020, Intel Corporation
+Copyright (c) 2021-2026, Cornelis Networks
 
 Redistribution and use in source and binary forms, with or without
 modification, are permitted provided that the following conditions are met:
@@ -10,7 +11,7 @@ modification, are permitted provided that the following conditions are met:
     * Redistributions in binary form must reproduce the above copyright
       notice, this list of conditions and the following disclaimer in the
       documentation and/or other materials provided with the distribution.
-    * Neither the name of Intel Corporation nor the names of its contributors
+    * Neither the name of Cornelis Networks nor the names of its contributors
       may be used to endorse or promote products derived from this software
       without specific prior written permission.
 
@@ -33,12 +34,12 @@ OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 //    config_convert.c                                                          //
 //                                                                              //
 // DESCRIPTION                                                                  //
-//    Convert an iview_fm.config file to a opafm.xml file using
-//    opafm_src.xml file as a guide on how to translate
+//    Convert an iview_fm.config file to an opafm.xml file using
+//    opafm_src.xml file as a guide for translating
 //    This capability used to be used for upgrades from old iview_fm
 //    releases, but is also a convenient way to generate new FM config
 //    files with just a few changes relative to the default.
-//    The FM config generate tools use this mechanism.
+//    The FM configuration-generation tools use this mechanism.
 //                                                                              //
 // opafm_src.xml (SRC) lines can be in one of the following formats:
 // <tagOut>valueOut</tagOut>         <!--oldKey-->
@@ -75,11 +76,11 @@ OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 //
 // Rules for conversion:
 //  - SRC text >= col 120 is never output, nor is trailing whitespace <= col 119
-//  - SRC Lines with nothing in col 120+ are output as is
-//  - for lines with oldKey control in col 120+, comparision is described
+//  - SRC lines with nothing in col 120+ are output as is
+//  - for lines with oldKey control in col 120+, comparison is described
 //    below and will control edit/deletion of lines based on oldKey's value
-//  - lines with text in col 120+ which do not match one of the above formats
-//    is a fatal error.  <!-- must start in exactly col 120 (tab characters not
+//  - lines with text in col 120+ that do not match one of the above formats
+//    are a fatal error. <!-- must start in exactly col 120 (tab characters not
 //    allowed).
 //
 // Summary of meanings:
@@ -106,9 +107,9 @@ OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 // <tagOut>valueOut</tagOut>         <!--oldKey-->
 // <!--<tagOut>valueOut</tagOut>-->  <!--oldKey-->
 // <!--<tagOut>valueOut</tagOut>-->  <!--#oldKey-->
-//     use one of the above when valueOut has same default as OldValue did
+//     use one of the above when valueOut has the same default as OldValue did
 //
-//     OldKey is compared to valueOut, if oldKey missing, treat as match
+//     OldKey is compared to valueOut; if oldKey is missing, treat it as a match
 //     First - replace with oldKey's value if no match
 //     Second - uncomment with oldKey's value if no match
 //     Third - if match, delete line.
@@ -118,13 +119,13 @@ OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 // <!--<tagOut>valueOut</tagOut>-->  <!--oldKey==defaultValue-->
 // <!--<tagOut>valueOut</tagOut>-->  <!--#oldKey==defaultValue-->
 //     use one of the above when valueOut has a different default
-//     than oldValue did and want to keep new default unless user edited
-//     oldValue in old config file
-//     Also in this case, if oldKey has valueOut, config left as default
+//     than oldValue did and you want to keep the new default unless the user edited
+//     oldValue in the old config file
+//     Also in this case, if oldKey has valueOut, the config is left as default
 //     (possibly commented out)
 //
-//     OldKey is compared to valueOut and defaultValue treat as == either,
-//     if oldKey missing treat as match
+//     OldKey is compared to valueOut and defaultValue; treat either as a match.
+//     If oldKey is missing, treat it as a match.
 //     First - replace with oldKey's value if no match
 //     Second - uncomment with oldKey's value if no match
 //     Third - if match, delete line.
@@ -134,15 +135,15 @@ OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 // <!--<tagOut>valueOut</tagOut>-->  <!--oldKey^=defaultValue-->
 // <!--<tagOut>valueOut</tagOut>-->  <!--#oldKey^=defaultValue-->
 //     use one of the above when valueOut has a different default
-//     than oldValue did and want to keep new default unless user edited
-//     oldValue in old config file
+//     than oldValue did and you want to keep the new default unless the user edited
+//     oldValue in the old config file
 //     Also in this case, if oldKey is not compared to valueOut
 //     (possibly commented out)
-//     This format is most useful for showing commented out samples
-//     were sample valueOut is not defaultValue
+//     This format is most useful for showing commented-out samples
+//     where the sample valueOut is not defaultValue
 //
-//     OldKey is only compared to defaultValue, if oldKey missing
-//     treat as match
+//     OldKey is only compared to defaultValue. If oldKey is missing,
+//     treat it as a match.
 //     First - replace with oldKey's value if no match
 //     Second - uncomment with oldKey's value if no match
 //     Third - if match, delete line.
@@ -156,31 +157,31 @@ OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 //     in old config file
 //     Also in this case, if oldKey is not compared to valueOut
 //     (possibly commented out)
-//     This format is most useful for showing commented out samples
-//     were sample valueOut was commented out in old config
+//     This format is most useful for showing commented-out samples
+//     where the sample valueOut was commented out in the old config
 //
-//     OldKey is only tested for presence in old config
+//     OldKey is only tested for presence in the old config
 //     First - replace with oldKey's value if oldKey present
-//     Second - uncomment with oldKey's value if oldkey present
-//     Third - if oldKey not present, delete line.
+//     Second - uncomment with oldKey's value if oldKey is present
+//     Third - if oldKey is not present, delete the line.
 //     			Otherwise uncomment with oldKey's value
 //
 // text                              <!--#oldKey#=-->
 //     use this for any text (comments, block start tags, block end tags)
 //     which should be output only if oldKey exists in the old config file
 //
-//     oldKey is only tested for presence in old config
+//     oldKey is only tested for presence in the old config
 //     text is output (unchanged) if oldKey is present, otherwise delete line
 //
 // text                              <!--#oldKey#!-->
 //     use this for any text (comments, block start tags, block end tags)
-//     which should be output only if oldKey not in the old config file
+//     which should be output only if oldKey is not in the old config file
 //
-//     oldKey is only tested for presence in old config
-//     text is output (unchanged) if oldKey not present, otherwise delete line
+//     oldKey is only tested for presence in the old config
+//     text is output (unchanged) if oldKey is not present; otherwise, delete the line
 //
 // The #oldKey style should be used for lines in SRC which are for conversion
-// but are not desired in the opafm.xml file unless required
+// but are not desired in the opafm.xml file unless they are required
 // This can be used to avoid clutter while still supporting full conversion
 // of old parameters
 //
@@ -188,7 +189,7 @@ OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 //    None                                                                      //
 //                                                                              //
 // FUNCTIONS                                                                    //
-//    main        main method that convert the old ocnfig file into the         //
+//    main        main method that converts the old config file into the        //
 //                      new XML format.                                         //
 //                                                                              //
 // DEPENDENCIES                                                                 //
@@ -212,6 +213,7 @@ OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 #include "cs_g.h"
 #include "iba/ib_helper.h"
 #include "iba/stl_helper.h"
+#include <fm_xml.h>
 
 #ifndef FALSE
 	#define FALSE 0
@@ -222,7 +224,12 @@ OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 #endif
 
 
-#define MAX_INSTANCES 8
+/* MAX_INSTANCES is provided by fm_xml.h (included above). Do NOT redefine it
+ * here - a local #define would silently shadow fm_xml.h's value (currently
+ * 32) with a stale hardcoded 8, causing config_convert to only propagate
+ * SUBNET_SIZE/SYSLOG_MODE env-vars to the first 8 FM instances while the FM
+ * itself now supports up to fm_xml.h's MAX_INSTANCES.
+ */
 #define MAX_DETAIL    2048
 #define MAX_START     256
 #define MAX_UNIQUE    1024
@@ -367,8 +374,8 @@ void configConvertUsage (void)
 //                                                                              //
 // Routine      : convertSrcXmlFile                                             //
 //                                                                              //
-// Description  : read in the xml src file and replace the tags in col with the //
-//          spaces and put the data from the old config into the tag on the left//
+// Description  : Read the XML source file, replace the tags in the column with //
+//                spaces, and put the data from the old config into the tag on the left.//
 //
 // Pre-process  : None                                                          //
 // Input        : None                                                          //
@@ -483,7 +490,7 @@ Status_t convertSrcXmlFile (char *xmlFileIn,int showMissing)
         }
         else
         {
-            // this line doens't have a tag in col 120 so dump it back out
+            // this line doesn't have a tag in col 120, so dump it back out
             fprintf(stdout,"%s",buffIn);
         }
     }
@@ -621,12 +628,12 @@ char *formatOldValue(Ag_Man_t *sp, OldFormat_t format)
 //                                                                              //
 // Routine      : getOldValue                                                   //
 //                                                                              //
-// Description  : Given a key like SM_0_debug retrieve the data form Ag_Man_t   //
+// Description  : Given a key like SM_0_debug, retrieve the data from Ag_Man_t  //
 //          structs.                                                            //
 // Pre-process  : readAndParseConfigFile should have been called                //
 // Input        : keyDescIn old config key with optional format descriptor      //
-// Input        : showMissing ouput to stderr the keys that were not found in   //
-//                the old config file. Debug only                               //
+// Input        : showMissing outputs to stderr the keys that were not found in  //
+//                the old config file. Debug only.                              //
 // Output       : None                                                          //
 // Post-process : None                                                          //
 // Reference    :                                                               //
@@ -675,10 +682,10 @@ char* getOldValue(char *keyDescIn,int showMissing)
         }
     }
 
-    // Is is of this type SS_I_KEY?
+    // Is this of type SS_I_KEY?
     if ((keyIn[2]=='_')&&(keyIn[4]=='_'))
     {
-        //Parse out the system, instance an key
+        //Parse out the system, instance, and key
         StringCopy(system,keyIn,sizeof(system));
 
         char *secondUnderScore=strchr(&keyIn[3],'_');
@@ -731,7 +738,7 @@ char* getOldValue(char *keyDescIn,int showMissing)
                 return NULL;
             }
         }
-        // This is a specail tag like SUBNET_SIZE
+        // This is a special tag like SUBNET_SIZE
         Ag_Man_t *sp=find_detail_rec("sm",0,keyIn);
         if (sp!=NULL)
             return formatOldValue(sp, format);
@@ -752,7 +759,7 @@ char* getOldValue(char *keyDescIn,int showMissing)
 //                                                                              //
 // Pre-process  : readAndParseConfigFile should have been called                //
 // Input        : system two char system key (e.g. "SM")                        //
-// Input        : instance if the system key                                    //
+// Input        : instance of the system key                                   //
 // Input        : key - the key to be found (e.g. "debug")                      //
 // Output       : a pointer to the detail record                                //
 // Post-process : None                                                          //
@@ -785,7 +792,7 @@ Ag_Man_t * find_detail_rec (char *system, int instance, char*key)
 //                                                                              //
 // Routine      : parseLine                                                     //
 //                                                                              //
-// Description  : Parse a line of the src xml file                              //
+// Description  : Parse a line of the source XML file                           //
 // Lines can be in one of 5 formats:
 // <tagOut>valueOut</tagOut>         <!--oldKey-->
 // <tagOut>valueOut</tagOut>         <!--oldKey==defaultValue-->
@@ -811,7 +818,7 @@ Ag_Man_t * find_detail_rec (char *system, int instance, char*key)
 //                           with any comment close removed                      //
 // Output       : oldKey - the old key in the comment at col 120
 // Output       : exclusiveDefault - only compare old key to default
-// Output       : return a 0 if the line is does not have text after col 120 or 1 if it does//
+// Output       : returns 0 if the line does not have text after col 120, or 1 if it does.//
 // Output       : Size of char buffers - all expected to have same size         //
 // Post-process : None                                                          //
 // Reference    :                                                               //
@@ -912,7 +919,7 @@ int parseLine(char *line,
         return 1;
     }
 
-    // for lines with a oldKey, we expect to find either:
+    // for lines with an oldKey, we expect to find either:
     // <tag>value</tag>
     // <!--<tag>value</tag>-->
     static const int TAG_LENGTH=128;
@@ -928,7 +935,7 @@ int parseLine(char *line,
     }
     if (leftBracket1[1]=='!')
     {
-        //then this is the start of a comment. skip ahead to the tag.
+        // then this is the start of a comment. Skip ahead to the tag.
         leftBracket1=strchr(leftBracket1+1,'<');
         if (leftBracket1==NULL)
         {
@@ -1203,7 +1210,7 @@ read_line (void) {
 			continue;
 		}
 		
-		// we have a line of input to work with
+		// We have a line of input to work with
 		strncpy ((void *)buffer, (void *)start, 256);
 		
 		// see if we found an EOF (used by ATI)
@@ -1343,10 +1350,10 @@ is_special (void) {
 //                should contain a key=value. Where the key is three parts:	//
 //                system_instance_dbkey. 'System' is either an Agent or a	//
 //                Manager identifier. 'Instance' is a number from 0-255		//
-//                inclusive. 'db_key' is a arbitrary string.			//
+//                inclusive. 'db_key' is an arbitrary string.			//
 // Input        : None								//
 // Output       : TRUE  - looks like a valid line				//
-//                FALSE - something wierd is going on here			//
+//                FALSE - something weird is going on here			//
 //										//
 //------------------------------------------------------------------------------//
 
@@ -1367,7 +1374,7 @@ is_valid (void) {
 //
 	
 	if (!is_manager ()) {
-		// not an Manager line
+		// not a Manager line
 		return (FALSE);
 	}
 	
@@ -1601,7 +1608,7 @@ matching_system (Ag_Man_t *ag_start, char *which_one) {
 // Routine      : log_debug							//
 //										//
 // Description  : Print debugging information. Instead of embedding printf	//
-//                statments everywhere, we'll do all printing from one routine	//
+//                statements everywhere, we'll do all printing from one routine	//
 //                so that in the future we can re-direct output to some other	//
 //                device if we're not Linux-based.				//
 // Input        : A format and argument list, like printf			//
@@ -1628,7 +1635,7 @@ log_debug (char *format, ...) {
 // Routine      : log_error							//
 //										//
 // Description  : Print error information. Instead of embedding printf		//
-//                statments everywhere, we'll do all printing from one routine	//
+//                statements everywhere, we'll do all printing from one routine	//
 //                so that in the future we can re-direct output to some other	//
 //                device if we're not Linux-based.				//
 // Input        : A format and argument list, like printf			//

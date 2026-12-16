@@ -12,7 +12,7 @@
 #     * Redistributions in binary form must reproduce the above copyright
 #       notice, this list of conditions and the following disclaimer in the
 #       documentation and/or other materials provided with the distribution.
-#     * Neither the name of Intel Corporation nor the names of its contributors
+#     * Neither the name of Cornelis Networks nor the names of its contributors
 #       may be used to endorse or promote products derived from this software
 #       without specific prior written permission.
 #
@@ -111,27 +111,11 @@ my @delta_Components_rhel86 = ( "opa_stack", "mpi_selector", "intel_hfi",
 		"opa_stack_dev",
 		"delta_ipoib",
 		"delta_debug", );
-my @delta_Components_rhel87 = ( "opa_stack", "mpi_selector", "intel_hfi",
-		"opa_stack_dev",
-		"delta_ipoib",
-		"delta_debug", );
-my @delta_Components_rhel88 = ( "opa_stack", "mpi_selector", "intel_hfi",
-		"opa_stack_dev",
-		"delta_ipoib",
-		"delta_debug", );
-my @delta_Components_rhel89 = ( "opa_stack", "mpi_selector", "intel_hfi",
-		"opa_stack_dev",
-		"delta_ipoib",
-		"delta_debug", );
-my @delta_Components_rhel810 = ( "opa_stack", "mpi_selector", "intel_hfi",
-		"opa_stack_dev",
-		"delta_ipoib",
-		"delta_debug", );
 my @delta_Components_rhel9 = ( "opa_stack", "mpi_selector", "intel_hfi",
 		"opa_stack_dev",
 		"delta_ipoib",
 		"delta_debug", );
-my @delta_Components_rhel91 = ( "opa_stack", "mpi_selector", "intel_hfi",
+my @delta_Components_rhel810 = ( "opa_stack", "mpi_selector", "intel_hfi",
 		"opa_stack_dev",
 		"delta_ipoib",
 		"delta_debug", );
@@ -144,6 +128,46 @@ my @delta_Components_rhel93 = ( "opa_stack", "mpi_selector", "intel_hfi",
 		"delta_ipoib",
 		"delta_debug", );
 my @delta_Components_rhel94 = ( "opa_stack", "mpi_selector", "intel_hfi",
+		"opa_stack_dev",
+		"delta_ipoib",
+		"delta_debug", );
+my @delta_Components_rhel93 = ( "opa_stack", "mpi_selector", "intel_hfi",
+		"opa_stack_dev",
+		"delta_ipoib",
+		"delta_debug", );
+my @delta_Components_rhel95 = ( "opa_stack", "mpi_selector", "intel_hfi",
+		"opa_stack_dev",
+		"delta_ipoib",
+		"delta_debug", );
+my @delta_Components_rhel96 = ( "opa_stack", "mpi_selector", "intel_hfi",
+		"opa_stack_dev",
+		"delta_ipoib",
+		"delta_debug", );
+my @delta_Components_rhel97 = ( "opa_stack", "mpi_selector", "intel_hfi",
+		"opa_stack_dev",
+		"delta_ipoib",
+		"delta_debug", );
+my @delta_Components_rhel98 = ( "opa_stack", "mpi_selector", "intel_hfi",
+		"opa_stack_dev",
+		"delta_ipoib",
+		"delta_debug", );
+my @delta_Components_rhel99 = ( "opa_stack", "mpi_selector", "intel_hfi",
+		"opa_stack_dev",
+		"delta_ipoib",
+		"delta_debug", );
+my @delta_Components_rhel10 = ( "opa_stack", "mpi_selector", "intel_hfi",
+		"opa_stack_dev",
+		"delta_ipoib",
+		"delta_debug", );
+my @delta_Components_rhel101 = ( "opa_stack", "mpi_selector", "intel_hfi",
+		"opa_stack_dev",
+		"delta_ipoib",
+		"delta_debug", );
+my @delta_Components_rhel102 = ( "opa_stack", "mpi_selector", "intel_hfi",
+		"opa_stack_dev",
+		"delta_ipoib",
+		"delta_debug", );
+my @delta_Components_rhel103 = ( "opa_stack", "mpi_selector", "intel_hfi",
 		"opa_stack_dev",
 		"delta_ipoib",
 		"delta_debug", );
@@ -167,11 +191,15 @@ my @delta_Components_sles15_sp4 = ( "opa_stack", "intel_hfi",
 		"opa_stack_dev",
 		"delta_ipoib",
 		"delta_debug", );
-my @delta_Components_sles15_sp5 = ( "opa_stack", "intel_hfi",
+my @delta_Components_sles15_sp7 = ( "opa_stack", "intel_hfi",
 		"opa_stack_dev",
 		"delta_ipoib",
 		"delta_debug", );
-my @delta_Components_sles15_sp6 = ( "opa_stack", "intel_hfi",
+my @delta_Components_sles16 = ( "opa_stack", "intel_hfi",
+		"opa_stack_dev",
+		"delta_ipoib",
+		"delta_debug", );
+my @delta_Components_sles16_sp1 = ( "opa_stack", "intel_hfi",
 		"opa_stack_dev",
 		"delta_ipoib",
 		"delta_debug", );
@@ -223,24 +251,34 @@ sub overrides()
 		@Components = ( @delta_Components_rhel85 );
 	} elsif ( "$CUR_VENDOR_VER" eq "ES86" ) {
 		@Components = ( @delta_Components_rhel86 );
-	} elsif ( "$CUR_VENDOR_VER" eq "ES87" ) {
-		@Components = ( @delta_Components_rhel87 );
-	} elsif ( "$CUR_VENDOR_VER" eq "ES88" ) {
-		@Components = ( @delta_Components_rhel88 );
-	} elsif ( "$CUR_VENDOR_VER" eq "ES89" ) {
-		@Components = ( @delta_Components_rhel89 );
 	} elsif ( "$CUR_VENDOR_VER" eq "ES810" ) {
 		@Components = ( @delta_Components_rhel810 );
 	} elsif ( "$CUR_VENDOR_VER" eq "ES9" ) {
 		@Components = ( @delta_Components_rhel9 );
-	} elsif ( "$CUR_VENDOR_VER" eq "ES91" ) {
-		@Components = ( @delta_Components_rhel91 );
 	} elsif ( "$CUR_VENDOR_VER" eq "ES92" ) {
 		@Components = ( @delta_Components_rhel92 );
 	} elsif ( "$CUR_VENDOR_VER" eq "ES93" ) {
 		@Components = ( @delta_Components_rhel93 );
 	} elsif ( "$CUR_VENDOR_VER" eq "ES94" ) {
 		@Components = ( @delta_Components_rhel94 );
+	} elsif ( "$CUR_VENDOR_VER" eq "ES95" ) {
+		@Components = ( @delta_Components_rhel95 );
+	} elsif ( "$CUR_VENDOR_VER" eq "ES96" ) {
+		@Components = ( @delta_Components_rhel96 );
+	} elsif ( "$CUR_VENDOR_VER" eq "ES97" ) {
+		@Components = ( @delta_Components_rhel97 );
+	} elsif ( "$CUR_VENDOR_VER" eq "ES98" ) {
+		@Components = ( @delta_Components_rhel98 );
+	} elsif ( "$CUR_VENDOR_VER" eq "ES99" ) {
+		@Components = ( @delta_Components_rhel99 );
+	} elsif ( "$CUR_VENDOR_VER" eq "ES10" ) {
+		@Components = ( @delta_Components_rhel10 );
+	} elsif ( "$CUR_VENDOR_VER" eq "ES101" ) {
+		@Components = ( @delta_Components_rhel101 );
+	} elsif ( "$CUR_VENDOR_VER" eq "ES102" ) {
+		@Components = ( @delta_Components_rhel102 );
+	} elsif ( "$CUR_VENDOR_VER" eq "ES103" ) {
+		@Components = ( @delta_Components_rhel103 );
 	} elsif ( "$CUR_VENDOR_VER" eq "ES15" ) {
 		@Components = ( @delta_Components_sles15 );
 	} elsif ( "$CUR_VENDOR_VER" eq "ES151" ) {
@@ -251,10 +289,12 @@ sub overrides()
 		@Components = ( @delta_Components_sles15_sp3 );
 	} elsif ( "$CUR_VENDOR_VER" eq "ES154" ) {
 		@Components = ( @delta_Components_sles15_sp4 );
-	} elsif ( "$CUR_VENDOR_VER" eq "ES155" ) {
-		@Components = ( @delta_Components_sles15_sp5 );
-	} elsif ( "$CUR_VENDOR_VER" eq "ES156" ) {
-		@Components = ( @delta_Components_sles15_sp6 );
+	} elsif ( "$CUR_VENDOR_VER" eq "ES157" ) {
+		@Components = ( @delta_Components_sles15_sp7 );
+	} elsif ( "$CUR_VENDOR_VER" eq "ES16" ) {
+		@Components = ( @delta_Components_sles16 );
+	} elsif ( "$CUR_VENDOR_VER" eq "ES161" ) {
+		@Components = ( @delta_Components_sles16_sp1 );
 	} else {
 		# unsupported OS
 		@Components = ( );

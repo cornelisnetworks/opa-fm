@@ -1,6 +1,7 @@
 /* BEGIN_ICS_COPYRIGHT3 ****************************************
 
 Copyright (c) 2015-2020, Intel Corporation
+Copyright (c) 2021-2026, Cornelis Networks
 
 Redistribution and use in source and binary forms, with or without
 modification, are permitted provided that the following conditions are met:
@@ -10,7 +11,7 @@ modification, are permitted provided that the following conditions are met:
     * Redistributions in binary form must reproduce the above copyright
       notice, this list of conditions and the following disclaimer in the
       documentation and/or other materials provided with the distribution.
-    * Neither the name of Intel Corporation nor the names of its contributors
+    * Neither the name of Cornelis Networks nor the names of its contributors
       may be used to endorse or promote products derived from this software
       without specific prior written permission.
 
@@ -44,14 +45,29 @@ typedef uint16		STL_LID_16;			/* Can replace IB_LID */
 typedef uint32		STL_LID_32;			/* Max LID size */
 typedef uint32		STL_LID;			/* Max LID size */
 
-#define STL_MAX_SLS			32			/* Max number of SLs */
-#define STL_MAX_SCS			32			/* Max number of SCs */
-#define STL_MAX_VLS			32			/* Max number of VLs */
+#define STL_MAX_SLS				32			/* Max number of SLs */
+#define STL_MAX_SCS				32			/* Max number of SCs */
+#define STL_MAX_VLS				32			/* Max number of VLs */
+#define STL_MAX_ATOMIC_PORTS	16			/* Max number of atomic ports */
+#define STL_MAX_PSDT_TIERS		1			/* Max number of tiers in Port Subdivision Tree */
 
+#define STL_MAX_PSDT_TIERS		1			/* Max number of tiers in Port Subdivision Tree */
+#define STL_MAX_BLOCKED_PORT_INDEXES	16			/* Max number of port indexes unassignable due to ASIC restrictions. In MYR 16 such port indexes */
+/* MYR Switch related defines*/
+#define RADIX_ATOMIC_MYR 80
+#define MAX_RADIX_ATOMIC_INDEX_MYR 96
+#define MAX_SUBDIVISIBLE_PORT_MYR 32
+/* MYR Switch related defines end*/
+#define MIN_TELEMEETRY_CLOCK_PERIOD 1000 // MYR SPEC A.14.2.7
+#define MIN_CREDIT_RETURN_TIMER 100       // MYR spec A.8.7.7
 
-#define MAX_STL_PORTS		64
+#define	STL_MAX_BW_GROUPS	32			/* Max number of BW Groups */
+
+#define MAX_STL_PORTS		96
 #define MAX_STL2_VLS		9
 
+#define STL_RC_ADAPTIVE_BIT		0x4
+#define MAX_STL2_HFT_TABLES		6
 
 typedef uint64		STL_PORTMASK;		/* Port mask element */
 
@@ -115,6 +131,24 @@ typedef struct {
 typedef struct {
 	uint8   addr[4];
 } PACK_SUFFIX STL_IPV4_IP_ADDR;
+
+#define STL_PORT_NAME_ARRAY_SIZE		6
+/* Buffer size for a bare (unwrapped) copy of a port name used purely for
+ * logging (e.g. SmCsmNodeId_t.portName in cs_csm_log.h). This buffer stores
+ * ONLY the plain name text (e.g. via snprintf(id->portName, ..., "%s", name)),
+ * NOT a "(name)"-wrapped string - the surrounding parentheses are added at
+ * print time by the FMT_PN "(%s)" format macro (see cs_log.h), never stored.
+ * The "+ 4" is just extra headroom beyond STL_PORT_NAME_ARRAY_SIZE (1 byte
+ * would cover the NUL alone); do not assume it accounts for 2 parens + NUL. */
+#define STL_LOG_PORT_NAME_ARRAY_SIZE	(STL_PORT_NAME_ARRAY_SIZE + 4)
+
+typedef struct {
+    /* NameString is an array of UTF-8 characters that
+	 * describes the port in text format.
+	 * Note that this string MUST BE NULL TERMINATED!
+	 */
+	uint8   NameString[STL_PORT_NAME_ARRAY_SIZE];
+} PACK_SUFFIX STL_PORT_NAME;
 
 typedef struct { IB_BITFIELD2( uint8,
 	Reserved:	3,
@@ -508,6 +542,24 @@ typedef struct { IB_BITFIELD2( uint8,
 			STL_UINT(len) field1; \
 			} PACK_SUFFIX s; \
 		} PACK_SUFFIX name
+    #define STL_FIELDUNION12(name, len, field1,field2,field3,field4,field5,field6,field7,field8,field9,field10,field11,field12)  \
+			union { \
+			STL_UINT(len) STL_ASREG(len); \
+			struct { \
+			STL_UINT(len) field12; \
+			STL_UINT(len) field11; \
+			STL_UINT(len) field10; \
+			STL_UINT(len) field9; \
+			STL_UINT(len) field8; \
+			STL_UINT(len) field7; \
+			STL_UINT(len) field6; \
+			STL_UINT(len) field5; \
+			STL_UINT(len) field4; \
+			STL_UINT(len) field3; \
+			STL_UINT(len) field2; \
+			STL_UINT(len) field1; \
+			} PACK_SUFFIX s; \
+		} PACK_SUFFIX name
     #define STL_FIELDUNION14(name, len, field1,field2,field3,field4,field5,field6,field7,field8,field9,field10,field11,field12,field13,field14)  \
 		union { \
 			STL_UINT(len) STL_ASREG(len); \
@@ -575,6 +627,130 @@ typedef struct { IB_BITFIELD2( uint8,
 		union { \
 			STL_UINT(len) STL_ASREG(len); \
 			struct { \
+        		STL_UINT(len) field17; \
+        		STL_UINT(len) field16; \
+        		STL_UINT(len) field15; \
+        		STL_UINT(len) field14; \
+        		STL_UINT(len) field13; \
+        		STL_UINT(len) field12; \
+        		STL_UINT(len) field11; \
+        		STL_UINT(len) field10; \
+        		STL_UINT(len) field9; \
+        		STL_UINT(len) field8; \
+        		STL_UINT(len) field7; \
+        		STL_UINT(len) field6; \
+        		STL_UINT(len) field5; \
+        		STL_UINT(len) field4; \
+        		STL_UINT(len) field3; \
+        		STL_UINT(len) field2; \
+        		STL_UINT(len) field1; \
+			} PACK_SUFFIX s; \
+		} PACK_SUFFIX name
+    #define STL_FIELDUNION48(name, len, field1,field2,field3,field4,field5,field6,field7,field8,field9,field10,field11,field12,field13,field14,field15,field16,field17,field18,field19,field20,field21,field22,field23,field24,field25,field26,field27,field28,field29,field30,field31,field32,field33,field34,field35,field36,field37,field38,field39,field40,field41,field42,field43,field44,field45,field46,field47,field48)  \
+		union { \
+			STL_UINT(len) STL_ASREG(len); \
+			struct { \
+				STL_UINT(len) field48; \
+        		STL_UINT(len) field47; \
+        		STL_UINT(len) field46; \
+        		STL_UINT(len) field45; \
+        		STL_UINT(len) field44; \
+        		STL_UINT(len) field43; \
+        		STL_UINT(len) field42; \
+        		STL_UINT(len) field41; \
+        		STL_UINT(len) field40; \
+				STL_UINT(len) field39; \
+				STL_UINT(len) field38; \
+        		STL_UINT(len) field37; \
+        		STL_UINT(len) field36; \
+        		STL_UINT(len) field35; \
+        		STL_UINT(len) field34; \
+        		STL_UINT(len) field33; \
+        		STL_UINT(len) field32; \
+        		STL_UINT(len) field31; \
+        		STL_UINT(len) field30; \
+				STL_UINT(len) field29; \
+				STL_UINT(len) field28; \
+        		STL_UINT(len) field27; \
+        		STL_UINT(len) field26; \
+        		STL_UINT(len) field25; \
+        		STL_UINT(len) field24; \
+        		STL_UINT(len) field23; \
+        		STL_UINT(len) field22; \
+        		STL_UINT(len) field21; \
+        		STL_UINT(len) field20; \
+				STL_UINT(len) field19; \
+        		STL_UINT(len) field18; \
+        		STL_UINT(len) field17; \
+        		STL_UINT(len) field16; \
+        		STL_UINT(len) field15; \
+        		STL_UINT(len) field14; \
+        		STL_UINT(len) field13; \
+        		STL_UINT(len) field12; \
+        		STL_UINT(len) field11; \
+        		STL_UINT(len) field10; \
+        		STL_UINT(len) field9; \
+        		STL_UINT(len) field8; \
+        		STL_UINT(len) field7; \
+        		STL_UINT(len) field6; \
+        		STL_UINT(len) field5; \
+        		STL_UINT(len) field4; \
+        		STL_UINT(len) field3; \
+        		STL_UINT(len) field2; \
+        		STL_UINT(len) field1; \
+			} PACK_SUFFIX s; \
+		} PACK_SUFFIX name
+    #define STL_FIELDUNION64(name, len, field1,field2,field3,field4,field5,field6,field7,field8,field9,field10,field11,field12,field13,field14,field15,field16,field17,field18,field19,field20,field21,field22,field23,field24,field25,field26,field27,field28,field29,field30,field31,field32,field33,field34,field35,field36,field37,field38,field39,field40,field41,field42,field43,field44,field45,field46,field47,field48,field49,field50,field51,field52,field53,field54,field55,field56,field57,field58,field59,field60,field61,field62,field63,field64)  \
+		union { \
+			STL_UINT(len) STL_ASREG(len); \
+			struct { \
+        		STL_UINT(len) field64; \
+        		STL_UINT(len) field63; \
+        		STL_UINT(len) field62; \
+        		STL_UINT(len) field61; \
+        		STL_UINT(len) field60; \
+				STL_UINT(len) field59; \
+				STL_UINT(len) field58; \
+        		STL_UINT(len) field57; \
+        		STL_UINT(len) field56; \
+        		STL_UINT(len) field55; \
+        		STL_UINT(len) field54; \
+        		STL_UINT(len) field53; \
+        		STL_UINT(len) field52; \
+        		STL_UINT(len) field51; \
+        		STL_UINT(len) field50; \
+				STL_UINT(len) field49; \
+				STL_UINT(len) field48; \
+        		STL_UINT(len) field47; \
+        		STL_UINT(len) field46; \
+        		STL_UINT(len) field45; \
+        		STL_UINT(len) field44; \
+        		STL_UINT(len) field43; \
+        		STL_UINT(len) field42; \
+        		STL_UINT(len) field41; \
+        		STL_UINT(len) field40; \
+				STL_UINT(len) field39; \
+				STL_UINT(len) field38; \
+        		STL_UINT(len) field37; \
+        		STL_UINT(len) field36; \
+        		STL_UINT(len) field35; \
+        		STL_UINT(len) field34; \
+        		STL_UINT(len) field33; \
+        		STL_UINT(len) field32; \
+        		STL_UINT(len) field31; \
+        		STL_UINT(len) field30; \
+				STL_UINT(len) field29; \
+				STL_UINT(len) field28; \
+        		STL_UINT(len) field27; \
+        		STL_UINT(len) field26; \
+        		STL_UINT(len) field25; \
+        		STL_UINT(len) field24; \
+        		STL_UINT(len) field23; \
+        		STL_UINT(len) field22; \
+        		STL_UINT(len) field21; \
+        		STL_UINT(len) field20; \
+				STL_UINT(len) field19; \
+        		STL_UINT(len) field18; \
         		STL_UINT(len) field17; \
         		STL_UINT(len) field16; \
         		STL_UINT(len) field15; \

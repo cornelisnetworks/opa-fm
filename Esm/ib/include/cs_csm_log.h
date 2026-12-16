@@ -1,6 +1,7 @@
 /* BEGIN_ICS_COPYRIGHT2 ****************************************
 
 Copyright (c) 2015-2017, Intel Corporation
+Copyright (c) 2021-2026, Cornelis Networks
 
 Redistribution and use in source and binary forms, with or without
 modification, are permitted provided that the following conditions are met:
@@ -10,7 +11,7 @@ modification, are permitted provided that the following conditions are met:
     * Redistributions in binary form must reproduce the above copyright
       notice, this list of conditions and the following disclaimer in the
       documentation and/or other materials provided with the distribution.
-    * Neither the name of Intel Corporation nor the names of its contributors
+    * Neither the name of Cornelis Networks nor the names of its contributors
       may be used to endorse or promote products derived from this software
       without specific prior written permission.
 
@@ -29,6 +30,8 @@ OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 
 #ifndef CS_CSM_LOG_L_H
 #define CS_CSM_LOG_L_H
+
+#include <stl_types.h>	/* for STL_LOG_PORT_NAME_ARRAY_SIZE */
 
 /* enumerations */
 typedef enum {
@@ -66,10 +69,11 @@ typedef enum {
 typedef struct {
 	char description[64]; /* 64 == Maximum length of node description in IBTA v1.2 */
 	uint8_t port;
+	char portName[STL_LOG_PORT_NAME_ARRAY_SIZE];
 	uint64_t guid;
 } SmCsmNodeId_t;
 
-void smCsmFormatNodeId(SmCsmNodeId_t * id, uint8_t * desc, int port, uint64_t guid);
+void smCsmFormatNodeId(SmCsmNodeId_t * id, uint8_t * desc, int port, char * portName, uint64_t guid);
 
 /* prototypes */
 int smCsmSetLogSmDesc(const char * nodeDesc, int port, uint64_t guid);

@@ -1,6 +1,7 @@
 /* BEGIN_ICS_COPYRIGHT7 ****************************************
 
 Copyright (c) 2015-2020, Intel Corporation
+Copyright (c) 2021-2026, Cornelis Networks
 
 Redistribution and use in source and binary forms, with or without
 modification, are permitted provided that the following conditions are met:
@@ -10,7 +11,7 @@ modification, are permitted provided that the following conditions are met:
     * Redistributions in binary form must reproduce the above copyright
       notice, this list of conditions and the following disclaimer in the
       documentation and/or other materials provided with the distribution.
-    * Neither the name of Intel Corporation nor the names of its contributors
+    * Neither the name of Cornelis Networks nor the names of its contributors
       may be used to endorse or promote products derived from this software
       without specific prior written permission.
 
@@ -265,6 +266,31 @@ SM_Get_VLArbitration(SmMaiHandle_t *fd, uint32_t amod, SmpAddr_t *addr, STL_VLAR
     return(status);
 }
 
+Status_t
+SM_Get_BWArbitration(SmMaiHandle_t *fd, uint32_t amod, SmpAddr_t *addr, STL_PORTMASK *portmask, STL_BW_ARB_TABLE *bwp, size_t bwpSize) {
+	Status_t status;
+	uint32_t bufferLength = 0; 
+	uint8_t buffer[STL_MAD_PAYLOAD_SIZE] = { 0 };
+	uint8_t sec = (uint8_t)(amod >>16);
+	uint8_t blkCount = (uint8_t)(amod >> 24);
+
+	INCREMENT_COUNTER(smCounterGetBwArbitrationTable);
+    bufferLength = STL_PORT_SELECTMASK_SIZE + (sizeof(STL_BW_ARB_TABLE)*blkCount);
+
+	memcpy(buffer, portmask, STL_PORT_SELECTMASK_SIZE);
+	(void)BSWAP_STL_PORT_SELECTMASK((STL_PORTMASK *)buffer);
+
+	status = sm_get_stl_attribute(fd, STL_MCLASS_ATTRIB_ID_BW_ARBITRATION, amod, addr, buffer, &bufferLength);
+
+	if (status == VSTATUS_OK) {
+		uint8_t i;
+		for (i = 0; i < blkCount; ++i) {
+			BSWAP_STL_BW_ARB_TABLE(&((STL_BW_ARB_TABLE*)(buffer+STL_PORT_SELECTMASK_SIZE))[i], sec);
+		}
+		memcpy(bwp, buffer+STL_PORT_SELECTMASK_SIZE, bwpSize);
+	}
+	return(status);
+}
 
 
 Status_t
@@ -643,6 +669,40 @@ SM_Set_VLArbitration(SmMaiHandle_t *fd, uint32_t amod, SmpAddr_t *addr, STL_VLAR
 	return(status);
 }
 
+Status_t
+SM_Set_BWArbitration(SmMaiHandle_t *fd, uint32_t amod, SmpAddr_t *addr, STL_PORTMASK *portmask, STL_BW_ARB_TABLE *bwp, size_t bwpSize, uint64_t mkey) {
+	Status_t status;
+	uint32_t bufferLength = 0; 
+	uint8_t buffer[STL_MAD_PAYLOAD_SIZE] = { 0 };
+	uint8_t sec = (uint8_t)(amod >>16);
+	uint8_t blkCount = (uint8_t)(amod >> 24);
+
+	if (blkCount > 1)
+		return VSTATUS_BAD;
+
+	bufferLength = STL_PORT_SELECTMASK_SIZE + (sizeof(STL_BW_ARB_TABLE)*blkCount);
+	INCREMENT_COUNTER(smCounterSetBwArbitrationTable);
+
+	memcpy(buffer, portmask, STL_PORT_SELECTMASK_SIZE);
+	memcpy(buffer+STL_PORT_SELECTMASK_SIZE, bwp, bwpSize);
+	(void)BSWAP_STL_BW_ARB((STL_BW_ARB *)buffer, sec);
+
+	if (sm_config.skipAttributeWrite & SM_SKIP_WRITE_VLARB) {
+		status = VSTATUS_OK;
+	} else {
+		status = sm_set_stl_attribute(fd, STL_MCLASS_ATTRIB_ID_BW_ARBITRATION, amod, addr, buffer, &bufferLength, mkey);
+	}
+
+	if (status == VSTATUS_OK) {
+        uint8_t i;
+        for (i = 0; i < blkCount; ++i) {
+            BSWAP_STL_BW_ARB_TABLE(&((STL_BW_ARB_TABLE*)(buffer+STL_PORT_SELECTMASK_SIZE))[i], sec);
+        }
+		memcpy(bwp, buffer+STL_PORT_SELECTMASK_SIZE, bwpSize);
+	}
+
+	return(status);
+}
 
 
 Status_t
@@ -849,6 +909,763 @@ SM_Set_LFT_Dispatch(SmMaiHandle_t *fd, uint32_t amod, SmpAddr_t *addr,
 	return(status);
 }
 
+Status_t
+SM_Set_HFT(SmMaiHandle_t *fd, uint32_t amod,  SmpAddr_t *addr, STL_HFT_BLK *hftp,
+			  STL_PORTMASK *ports, STL_PORTMASK *sameports, uint64_t mkey) {
+	Status_t status;
+	uint8_t numBlocks = amod >> 24;
+	uint32_t bufferLength = STL_PORT_SELECTMASK_SIZE*2 + sizeof(STL_HFT_BLK) * numBlocks;
+
+	if (numBlocks == 0) {
+		IB_LOG_WARN_FMT(__func__, "Set HFT num blocks zero");
+		return VSTATUS_OK;
+	}
+
+	if (bufferLength >= STL_MAD_PAYLOAD_SIZE) {
+		IB_LOG_ERROR_FMT(__func__, "Count exceeds maximum MAD payload.");
+		return VSTATUS_TOO_LARGE;
+	}
+
+	uint8_t buffer[STL_MAD_PAYLOAD_SIZE];
+
+	INCREMENT_COUNTER(smCounterSetHft);
+
+	memset(buffer, 0, bufferLength);
+
+	memcpy(buffer, ports, STL_PORT_SELECTMASK_SIZE);
+	memcpy(buffer+STL_PORT_SELECTMASK_SIZE, sameports, STL_PORT_SELECTMASK_SIZE);
+
+	if (bufferLength > STL_PORT_SELECTMASK_SIZE*2) 
+		memcpy(buffer+STL_PORT_SELECTMASK_SIZE*2, hftp, bufferLength-STL_PORT_SELECTMASK_SIZE*2);
+
+	BSWAP_STL_HIERARCHICAL_FORWARDING_TABLE((STL_HIERARCHICAL_FORWARDING_TABLE *)buffer, numBlocks);
+
+	if (sm_config.skipAttributeWrite & SM_SKIP_WRITE_LFT) {
+		status = VSTATUS_OK;
+	} else {
+		status = sm_set_stl_attribute(fd, STL_MCLASS_ATTRIB_ID_HIERARCHICAL_FWD_TABLE,
+			amod, addr, buffer, &bufferLength, mkey);
+	}
+	return(status);
+}
+
+Status_t
+SM_Get_HFT_Control(SmMaiHandle_t *fd, uint32_t amod, SmpAddr_t *addr, STL_HIERARCHICAL_CONTROL *hftcp)
+{
+	Status_t status;
+	uint32_t bufferLength = sizeof(STL_HIERARCHICAL_CONTROL);
+	uint8_t buffer[bufferLength];
+
+	INCREMENT_COUNTER(smCounterGetHftControl);
+
+	memset(buffer, 0, bufferLength);
+
+	status = sm_get_stl_attribute(fd, STL_MCLASS_ATTRIB_ID_HIER_CONTROL, amod, addr, buffer, &bufferLength);
+
+	BSWAP_STL_HIERARCHICAL_CONTROL((STL_HIERARCHICAL_CONTROL *)buffer);
+	memcpy(hftcp, buffer, bufferLength);
+
+	return(status);
+}
+
+Status_t
+SM_Set_HFT_Control_Dispatch(SmMaiHandle_t *fd, uint32_t amod, SmpAddr_t *addr,
+	STL_HIERARCHICAL_CONTROL *hftcp, uint64_t mkey, Node_t *nodep, sm_dispatch_t *disp)
+{
+	Status_t status;
+	uint32_t bufferLength = sizeof(STL_HIERARCHICAL_CONTROL);
+	uint8_t buffer[bufferLength];
+
+	INCREMENT_COUNTER(smCounterSetHftControl);
+
+	memcpy(buffer, hftcp, bufferLength);
+
+	BSWAP_STL_HIERARCHICAL_CONTROL((STL_HIERARCHICAL_CONTROL *)buffer);
+
+	if (sm_config.skipAttributeWrite & SM_SKIP_WRITE_LFT) {
+		status = VSTATUS_OK;
+	} else {
+		status = sm_set_stl_attribute_async_dispatch(fd,
+			STL_MCLASS_ATTRIB_ID_HIER_CONTROL, amod, addr,
+			buffer, &bufferLength, mkey, nodep, disp, NULL, NULL);
+	}
+
+	return(status);
+}
+
+Status_t
+SM_Set_HFT_TableControl_Dispatch(SmMaiHandle_t *fd, uint32_t amod, SmpAddr_t *addr,
+			STL_HFT_TBL_CONTROL *hftcp, STL_PORTMASK *ports, STL_PORTMASK *sameports,
+			uint64_t mkey, Node_t *nodep, sm_dispatch_t *disp)
+{
+	Status_t status;
+	uint32_t bufferLength = STL_PORT_SELECTMASK_SIZE*2 + sizeof(STL_HFT_TBL_CONTROL);
+
+	if (bufferLength >= STL_MAD_PAYLOAD_SIZE) {
+		IB_LOG_ERROR_FMT(__func__, "Exceeds maximum MAD payload.");
+		return VSTATUS_TOO_LARGE;
+	}
+
+	uint8_t buffer[bufferLength];
+
+	INCREMENT_COUNTER(smCounterSetHftTabCtrl);
+
+	memcpy(buffer, ports, STL_PORT_SELECTMASK_SIZE);
+	memcpy(buffer+STL_PORT_SELECTMASK_SIZE, sameports, STL_PORT_SELECTMASK_SIZE);
+
+	if (bufferLength > STL_PORT_SELECTMASK_SIZE*2) 
+		memcpy(buffer+STL_PORT_SELECTMASK_SIZE*2, hftcp, bufferLength-STL_PORT_SELECTMASK_SIZE*2);
+
+	BSWAP_STL_HIERARCHICAL_TABLE_CONTROL((STL_HIERARCHICAL_TABLE_CONTROL *)buffer);
+
+	if (sm_config.skipAttributeWrite & SM_SKIP_WRITE_LFT) {
+		status = VSTATUS_OK;
+	} else {
+		status = sm_set_stl_attribute_async_dispatch(fd,
+			STL_MCLASS_ATTRIB_ID_HIER_TBL_CONTROL, amod, addr,
+			buffer, &bufferLength, mkey, nodep, disp, NULL, NULL);
+	}
+
+	return(status);
+}
+
+Status_t
+SM_Set_HFT_TableSelect_Dispatch(SmMaiHandle_t *fd, uint32_t amod, SmpAddr_t *addr,
+			STL_HFT_SELECT *hftp, uint64_t mkey, Node_t *nodep, sm_dispatch_t *disp) {
+
+	Status_t status;
+	uint8_t numEntries = amod >> 24;
+	uint32_t bufferLength =  sizeof(STL_HFT_SELECT) * numEntries;
+
+	if (numEntries == 0) {
+		IB_LOG_WARN_FMT(__func__, "Set HFT num entries zero");
+		return VSTATUS_OK;
+	}
+
+	if (bufferLength >= STL_MAD_PAYLOAD_SIZE) {
+		IB_LOG_ERROR_FMT(__func__, "Count exceeds maximum MAD payload.");
+		return VSTATUS_TOO_LARGE;
+	}
+
+	uint8_t buffer[bufferLength];
+
+	INCREMENT_COUNTER(smCounterSetHftTabSel);
+
+	memcpy(buffer, hftp, bufferLength);
+
+	BSWAP_STL_HIERARCHICAL_TABLE_SELECT((STL_HIERARCHICAL_TABLE_SELECT *)buffer, numEntries);
+
+	if (sm_config.skipAttributeWrite & SM_SKIP_WRITE_LFT) {
+		status = VSTATUS_OK;
+	} else {
+		status = sm_set_stl_attribute_async_dispatch(fd,
+			STL_MCLASS_ATTRIB_ID_HIER_TBL_SELECT, amod, addr,
+			buffer, &bufferLength, mkey, nodep, disp, NULL, NULL);
+	}
+
+	return(status);
+}
+
+Status_t
+SM_Get_HFT_Override(SmMaiHandle_t *fd, uint32_t amod, SmpAddr_t *addr,
+			STL_HFT_OVERRIDE *hftp, STL_PORTMASK *ports) {
+	Status_t status;
+	uint8_t numEntries = amod >> 24;
+	uint32_t bufferLength = STL_PORT_SELECTMASK_SIZE*2 + sizeof(STL_HFT_OVERRIDE) * numEntries;
+	uint8_t buffer[bufferLength];
+
+	if (numEntries == 0) {
+		IB_LOG_WARN_FMT(__func__, "Get HFT override num entries zero");
+		return VSTATUS_OK;
+	}
+
+	if (bufferLength >= STL_MAD_PAYLOAD_SIZE) {
+		IB_LOG_ERROR_FMT(__func__, "Count exceeds maximum MAD payload.");
+		return VSTATUS_TOO_LARGE;
+	}
+
+	INCREMENT_COUNTER(smCounterGetHftOverride);
+
+	memset(buffer, 0, bufferLength);
+	memcpy(buffer, ports, STL_PORT_SELECTMASK_SIZE);
+	
+	BSWAP_STL_HIERARCHICAL_OVERRIDE((STL_HIERARCHICAL_OVERRIDE *)buffer, 0);
+
+	status = sm_get_stl_attribute(fd, STL_MCLASS_ATTRIB_ID_HIER_OVERRIDE,
+		amod, addr, buffer, &bufferLength);
+
+	if (status != VSTATUS_OK) {
+		return(status);
+	}
+
+	BSWAP_STL_HIERARCHICAL_OVERRIDE((STL_HIERARCHICAL_OVERRIDE *)buffer, numEntries);
+
+	memcpy(ports, buffer+STL_PORT_SELECTMASK_SIZE, STL_PORT_SELECTMASK_SIZE);
+	memcpy(hftp, buffer+STL_PORT_SELECTMASK_SIZE*2, bufferLength-STL_PORT_SELECTMASK_SIZE*2);
+
+	return(status);
+}
+
+Status_t
+SM_Set_HFT_Override_Dispatch(SmMaiHandle_t *fd, uint32_t amod, SmpAddr_t *addr,
+			STL_HFT_OVERRIDE *hftp, STL_PORTMASK *ports, STL_PORTMASK *sameports,
+			uint64_t mkey, Node_t *nodep, sm_dispatch_t *disp) {
+
+	Status_t status;
+	uint8_t numEntries = amod >> 24;
+	uint8_t invalidateAll = (amod >> 16) & 0x1;
+	uint32_t bufferLength = STL_PORT_SELECTMASK_SIZE*2 + sizeof(STL_HFT_OVERRIDE) * numEntries;
+
+	if (numEntries == 0 && !invalidateAll) {
+		IB_LOG_WARN_FMT(__func__, "Set HFT override num entries zero");
+		return VSTATUS_OK;
+	}
+
+	if (bufferLength >= STL_MAD_PAYLOAD_SIZE) {
+		IB_LOG_ERROR_FMT(__func__, "Count exceeds maximum MAD payload.");
+		return VSTATUS_TOO_LARGE;
+	}
+
+	uint8_t buffer[bufferLength];
+
+	INCREMENT_COUNTER(smCounterSetHftOverride);
+
+	memcpy(buffer, ports, STL_PORT_SELECTMASK_SIZE);
+	memcpy(buffer+STL_PORT_SELECTMASK_SIZE, sameports, STL_PORT_SELECTMASK_SIZE);
+
+	if (bufferLength > STL_PORT_SELECTMASK_SIZE*2) 
+		memcpy(buffer+STL_PORT_SELECTMASK_SIZE*2, hftp, bufferLength-STL_PORT_SELECTMASK_SIZE*2);
+
+	BSWAP_STL_HIERARCHICAL_OVERRIDE((STL_HIERARCHICAL_OVERRIDE *)buffer, numEntries);
+
+	if (sm_config.skipAttributeWrite & SM_SKIP_WRITE_LFT) {
+		status = VSTATUS_OK;
+	} else {
+		status = sm_set_stl_attribute_async_dispatch(fd,
+			STL_MCLASS_ATTRIB_ID_HIER_OVERRIDE, amod, addr,
+			buffer, &bufferLength, mkey, nodep, disp, NULL, NULL);
+	}
+	return(status);
+}
+
+Status_t
+SM_Set_HFT_Dispatch(SmMaiHandle_t *fd, uint32_t amod, SmpAddr_t *addr,
+					   STL_HFT_BLK *hftp, STL_PORTMASK *ports, STL_PORTMASK *sameports,
+					   uint64_t mkey, Node_t *nodep, sm_dispatch_t *disp) {
+	Status_t status;
+	uint8_t numBlocks = amod >> 24;
+	uint32_t bufferLength = STL_PORT_SELECTMASK_SIZE*2 + sizeof(STL_HFT_BLK) * numBlocks;
+
+	if (numBlocks == 0) {
+		IB_LOG_WARN_FMT(__func__, "Set HFT num blocks zero");
+		return VSTATUS_OK;
+	}
+
+	if (bufferLength >= STL_MAD_PAYLOAD_SIZE) {
+		IB_LOG_ERROR_FMT(__func__, "Count exceeds maximum MAD payload.");
+		return VSTATUS_TOO_LARGE;
+	}
+
+	uint8_t buffer[bufferLength];
+
+	INCREMENT_COUNTER(smCounterSetHft);
+
+	memcpy(buffer, ports, STL_PORT_SELECTMASK_SIZE);
+	memcpy(buffer+STL_PORT_SELECTMASK_SIZE, sameports, STL_PORT_SELECTMASK_SIZE);
+
+	if (bufferLength > STL_PORT_SELECTMASK_SIZE*2) 
+		memcpy(buffer+STL_PORT_SELECTMASK_SIZE*2, hftp, bufferLength-STL_PORT_SELECTMASK_SIZE*2);
+
+	BSWAP_STL_HIERARCHICAL_FORWARDING_TABLE((STL_HIERARCHICAL_FORWARDING_TABLE *)buffer, numBlocks);
+	
+	if (sm_config.skipAttributeWrite & SM_SKIP_WRITE_LFT) {
+		status = VSTATUS_OK;
+	} else {
+		status = sm_set_stl_attribute_async_dispatch(fd,
+			STL_MCLASS_ATTRIB_ID_HIERARCHICAL_FWD_TABLE, amod, addr,
+			buffer, &bufferLength, mkey, nodep, disp, NULL, NULL);
+	}
+	return(status);
+}
+
+Status_t
+SM_Get_HFT_BCAM_Override(SmMaiHandle_t *fd, uint32_t amod, SmpAddr_t *addr,
+			STL_MATCH_DATA *mask, STL_HFT_BCAM_OVERRIDE *hft, STL_PORTMASK *ports) {
+	Status_t status;
+	uint8_t numEntries = amod >> 24;
+	uint32_t bufferLength = STL_PORT_SELECTMASK_SIZE*2 + sizeof(STL_MATCH_DATA) + sizeof(STL_HFT_BCAM_OVERRIDE) * numEntries;
+	uint8_t buffer[bufferLength];
+	STL_HIERARCHICAL_BCAM_OVERRIDE *hbo = (STL_HIERARCHICAL_BCAM_OVERRIDE *) buffer;
+
+	if (numEntries == 0) {
+		IB_LOG_WARN_FMT(__func__, "Get HFT BCAM override num entries zero");
+		return VSTATUS_OK;
+	}
+
+	if (bufferLength >= STL_MAD_PAYLOAD_SIZE) {
+		IB_LOG_ERROR_FMT(__func__, "Count exceeds maximum MAD payload.");
+		return VSTATUS_TOO_LARGE;
+	}
+
+	INCREMENT_COUNTER(smCounterGetHftBcamOverride);
+
+	memset(buffer, 0, bufferLength);
+	memcpy(hbo->PortSelectMask, ports, STL_PORT_SELECTMASK_SIZE);
+
+	BSWAP_STL_HIERARCHICAL_BCAM_OVERRIDE((STL_HIERARCHICAL_BCAM_OVERRIDE *)buffer, 0);
+
+	status = sm_get_stl_attribute(fd, STL_MCLASS_ATTRIB_ID_HIER_BCAM_OVERRIDE,
+		amod, addr, buffer, &bufferLength);
+
+	if (status != VSTATUS_OK) {
+		return(status);
+	}
+
+	BSWAP_STL_HIERARCHICAL_BCAM_OVERRIDE((STL_HIERARCHICAL_BCAM_OVERRIDE *)buffer, numEntries);
+
+	memcpy(ports, hbo->PortSelectMask, STL_PORT_SELECTMASK_SIZE);
+	memcpy(mask, &hbo->Mask, sizeof(STL_MATCH_DATA));
+	memcpy(hft, hbo->HftOverride, sizeof(STL_HFT_BCAM_OVERRIDE) * numEntries);
+
+	return(status);
+}
+
+Status_t
+SM_Set_HFT_BCAM_Override_Dispatch(SmMaiHandle_t *fd, uint32_t amod, SmpAddr_t *addr,
+			STL_MATCH_DATA *mask, STL_HFT_BCAM_OVERRIDE *hft, STL_PORTMASK *ports, STL_PORTMASK *sameports,
+			uint64_t mkey, Node_t *nodep, sm_dispatch_t *disp) {
+
+	Status_t status;
+	uint8_t numEntries = amod >> 24;
+	uint8_t invalidateAll = (amod >> 16) & 0x1;
+	uint32_t bufferLength = STL_PORT_SELECTMASK_SIZE*2 + sizeof(STL_MATCH_DATA) + sizeof(STL_HFT_BCAM_OVERRIDE) * numEntries;
+
+	if (numEntries == 0 && !invalidateAll) {
+		IB_LOG_WARN_FMT(__func__, "Set HFT BCAM override num entries zero");
+		return VSTATUS_OK;
+	}
+
+	if (bufferLength >= STL_MAD_PAYLOAD_SIZE) {
+		IB_LOG_ERROR_FMT(__func__, "Count exceeds maximum MAD payload.");
+		return VSTATUS_TOO_LARGE;
+	}
+
+	uint8_t buffer[bufferLength];
+	STL_HIERARCHICAL_BCAM_OVERRIDE *hbo = (STL_HIERARCHICAL_BCAM_OVERRIDE *) buffer;
+
+	INCREMENT_COUNTER(smCounterSetHftBcamOverride);
+
+	memcpy(hbo->PortSelectMask, ports, STL_PORT_SELECTMASK_SIZE);
+	memcpy(hbo->SamePortsMask, sameports, STL_PORT_SELECTMASK_SIZE);
+	memcpy(&hbo->Mask, mask, sizeof(STL_MATCH_DATA));
+
+	if (bufferLength > STL_PORT_SELECTMASK_SIZE*2) 
+		memcpy(hbo->HftOverride, hft, (sizeof(STL_HFT_BCAM_OVERRIDE) * numEntries));
+
+	BSWAP_STL_HIERARCHICAL_BCAM_OVERRIDE((STL_HIERARCHICAL_BCAM_OVERRIDE *)buffer, numEntries);
+
+	if (sm_config.skipAttributeWrite & SM_SKIP_WRITE_LFT) {
+		status = VSTATUS_OK;
+	} else {
+		status = sm_set_stl_attribute_async_dispatch(fd,
+			STL_MCLASS_ATTRIB_ID_HIER_BCAM_OVERRIDE, amod, addr,
+			buffer, &bufferLength, mkey, nodep, disp, NULL, NULL);
+	}
+	return(status);
+}
+
+Status_t
+SM_Get_SitSCVLtTable(SmMaiHandle_t *fd, uint32_t amod, SmpAddr_t *addr,
+	STL_SIT_SCVLTMAP *scmaptblp)
+{
+	Status_t status;
+	uint8_t numBlocks = amod >> 24;
+	uint32_t bufferLength = sizeof(STL_SIT_SCVLTMAP) * numBlocks;
+	uint8_t buffer[bufferLength];
+	int i;
+
+	INCREMENT_COUNTER(smCounterGetSitSC2VLtMappingTable);
+
+	status = sm_get_stl_attribute(fd, STL_MCLASS_ATTRIB_ID_SIT_SC_VLT_MAPPING_TABLE,
+		amod, addr, buffer, &bufferLength);
+	if (status == VSTATUS_OK) {
+		for (i = 0; i < numBlocks; i++) {
+			(void)BSWAP_STL_SIT_SCVLTMAP(&((STL_SIT_SCVLTMAP *)buffer)[i]);
+			memcpy(&scmaptblp[i], &((STL_SIT_SCVLTMAP *)buffer)[i], sizeof(STL_SIT_SCVLTMAP));
+		}
+	}
+
+	return status;
+}
+
+Status_t
+SM_Set_SitSCVLtTable(SmMaiHandle_t *fd, uint32_t amod, SmpAddr_t *addr,
+	STL_SIT_SCVLTMAP *scmaptblp, uint64_t mkey)
+{
+	Status_t status;
+	uint8_t numBlocks = amod >> 24;
+	uint32_t bufferLength = sizeof(STL_SIT_SCVLTMAP)*numBlocks; 
+	uint8_t buffer[bufferLength];
+	int i;
+
+	INCREMENT_COUNTER(smCounterSetSitSC2VLtMappingTable);
+
+	for (i=0; i<numBlocks; i++) {
+		memcpy((void*)&((STL_SIT_SCVLTMAP *)buffer)[i], scmaptblp, sizeof(STL_SIT_SCVLTMAP));
+		(void)BSWAP_STL_SIT_SCVLTMAP(&((STL_SIT_SCVLTMAP*)buffer)[i]);
+	}
+
+    status = sm_set_stl_attribute(fd, STL_MCLASS_ATTRIB_ID_SIT_SC_VLT_MAPPING_TABLE,
+		amod, addr, buffer, &bufferLength, mkey);
+
+	return(status);
+}
+
+Status_t
+SM_Set_SitSCVLtTableMultiSet(SmMaiHandle_t *fd, uint32_t amod, SmpAddr_t *addr,
+	STL_SIT_SCVLTMAP_MULTISET *scmaptblp, uint64_t mkey)
+{
+	Status_t status;
+	uint8_t numBlocks = amod >> 24;
+    uint32_t bufferLength = sizeof(STL_SIT_SCVLTMAP_MULTISET)*numBlocks; 
+	uint8_t buffer[bufferLength];
+	int i;
+
+	INCREMENT_COUNTER(smCounterSetSitSC2VLtMappingTableMultiSet);
+
+    memcpy(buffer, scmaptblp, sizeof(STL_SIT_SCVLTMAP_MULTISET) * numBlocks);
+	for (i=0; i<numBlocks; i++) {
+    	(void)BSWAP_STL_SIT_SCVLTMAP_MULTISET(&((STL_SIT_SCVLTMAP_MULTISET*)buffer)[i]);
+	}
+
+	status = sm_set_stl_attribute(fd, STL_MCLASS_ATTRIB_ID_SIT_SC_VLT_MAPPING_TABLE_MULTI_SET,
+		amod, addr, buffer, &bufferLength, mkey);
+
+	return(status);
+}
+
+Status_t
+SM_Get_PortInfoExtension(SmMaiHandle_t *fd, uint32_t amod, SmpAddr_t *addr, STL_PORT_INFO_EXTENSION *piep) {
+   Status_t status; 
+   uint32_t bufferLength = sizeof(STL_PORT_INFO_EXTENSION); 
+   uint8_t buffer[bufferLength]; 
+   
+   INCREMENT_COUNTER(smCounterGetPortInfoExtension);
+   
+   status = sm_get_stl_attribute(fd, STL_MCLASS_ATTRIB_ID_PORT_INFO_EXTENSION, amod, addr, buffer, &bufferLength);
+   if (status == VSTATUS_OK) {
+      (void)BSWAP_STL_PORT_INFO_EXTENSION((STL_PORT_INFO_EXTENSION *)buffer); 
+      memcpy(piep, buffer, sizeof(STL_PORT_INFO_EXTENSION));
+   }
+
+   return (status);
+}
+
+Status_t
+SM_Set_PortInfoExtension(SmMaiHandle_t *fd, uint32_t amod, SmpAddr_t * addr, STL_PORT_INFO_EXTENSION *piep, uint64_t mkey, uint32* madStatus) {
+   Status_t status;
+   uint32_t bufferLength=sizeof(STL_PORT_INFO_EXTENSION); 
+   uint8_t buffer[bufferLength];
+   
+   INCREMENT_COUNTER(smCounterSetPortInfoExtension); 
+   
+   memcpy(buffer, piep, sizeof(STL_PORT_INFO_EXTENSION)); 
+   ZERO_RSVD_STL_PORT_INFO_EXTENSION((STL_PORT_INFO_EXTENSION *) buffer);
+   (void)BSWAP_STL_PORT_INFO_EXTENSION((STL_PORT_INFO_EXTENSION *)buffer); 
+   
+   if (sm_config.skipAttributeWrite & SM_SKIP_WRITE_PORTINFO) {
+      status = VSTATUS_OK;
+   } else {
+      status = sm_set_stl_attribute_mad_status(fd, STL_MCLASS_ATTRIB_ID_PORT_INFO_EXTENSION, amod, addr, buffer, &bufferLength, mkey, madStatus);
+   }
+
+   if (status == VSTATUS_OK || (status == VSTATUS_BAD && madStatus != NULL && *madStatus != 0)) {
+      (void)BSWAP_STL_PORT_INFO_EXTENSION((STL_PORT_INFO_EXTENSION *)buffer); 
+      memcpy(piep, buffer, bufferLength);
+   }
+   
+   return (status); 
+}
+
+/*
+ * IBTA Volume 1, Release 1.4, Annex A18.4 - Virtualization Subnet
+ * Management Attributes (VirtualizationInfo, VNodeInfo, VNodeDescription,
+ * VPortInfo, VPortGUIDInfo, VPortPartitionTable, VPortState).
+ */
+Status_t
+SM_Get_VirtualizationInfo(SmMaiHandle_t *fd, uint32_t amod, SmpAddr_t *addr, STL_VIRTUALIZATION_INFO *vip) {
+   Status_t status;
+   uint32_t bufferLength = sizeof(STL_VIRTUALIZATION_INFO);
+   uint8_t buffer[bufferLength];
+
+   INCREMENT_COUNTER(smCounterGetVirtualizationInfo);
+
+   status = sm_get_stl_attribute(fd, STL_MCLASS_ATTRIB_ID_VIRTUALIZATION_INFO, amod, addr, buffer, &bufferLength);
+   if (status == VSTATUS_OK) {
+      (void)BSWAP_STL_VIRTUALIZATION_INFO((STL_VIRTUALIZATION_INFO *)buffer);
+      memcpy(vip, buffer, sizeof(STL_VIRTUALIZATION_INFO));
+   }
+
+   return (status);
+}
+
+Status_t
+SM_Set_VirtualizationInfo(SmMaiHandle_t *fd, uint32_t amod, SmpAddr_t *addr, STL_VIRTUALIZATION_INFO *vip, uint64_t mkey, uint32_t *madStatus) {
+   Status_t status;
+   uint32_t bufferLength = sizeof(STL_VIRTUALIZATION_INFO);
+   uint8_t buffer[bufferLength];
+
+   INCREMENT_COUNTER(smCounterSetVirtualizationInfo);
+
+   memcpy(buffer, vip, sizeof(STL_VIRTUALIZATION_INFO));
+   ZERO_RSVD_STL_VIRTUALIZATION_INFO((STL_VIRTUALIZATION_INFO *)buffer);
+   (void)BSWAP_STL_VIRTUALIZATION_INFO((STL_VIRTUALIZATION_INFO *)buffer);
+
+   status = sm_set_stl_attribute_mad_status(fd, STL_MCLASS_ATTRIB_ID_VIRTUALIZATION_INFO, amod, addr, buffer, &bufferLength, mkey, madStatus);
+
+   if (status == VSTATUS_OK || (status == VSTATUS_BAD && madStatus != NULL && *madStatus != 0)) {
+      (void)BSWAP_STL_VIRTUALIZATION_INFO((STL_VIRTUALIZATION_INFO *)buffer);
+      memcpy(vip, buffer, bufferLength);
+   }
+
+   return (status);
+}
+
+Status_t
+SM_Get_VNodeInfo(SmMaiHandle_t *fd, uint32_t amod, SmpAddr_t *addr, STL_VNODE_INFO *vnip) {
+   Status_t status;
+   uint32_t bufferLength = sizeof(STL_VNODE_INFO);
+   uint8_t buffer[bufferLength];
+
+   INCREMENT_COUNTER(smCounterGetVNodeInfo);
+
+   status = sm_get_stl_attribute(fd, STL_MCLASS_ATTRIB_ID_VNODE_INFO, amod, addr, buffer, &bufferLength);
+   if (status == VSTATUS_OK) {
+      (void)BSWAP_STL_VNODE_INFO((STL_VNODE_INFO *)buffer);
+      memcpy(vnip, buffer, sizeof(STL_VNODE_INFO));
+   }
+
+   return (status);
+}
+
+Status_t
+SM_Get_VNodeDescription(SmMaiHandle_t *fd, uint32_t amod, SmpAddr_t *addr, STL_VNODE_DESCRIPTION *vndp) {
+   Status_t status;
+   uint32_t bufferLength = sizeof(STL_VNODE_DESCRIPTION);
+   uint8_t buffer[bufferLength];
+
+   INCREMENT_COUNTER(smCounterGetVNodeDescription);
+
+   status = sm_get_stl_attribute(fd, STL_MCLASS_ATTRIB_ID_VNODE_DESCRIPTION, amod, addr, buffer, &bufferLength);
+   if (status == VSTATUS_OK) {
+      (void)BSWAP_STL_VNODE_DESCRIPTION((STL_VNODE_DESCRIPTION *)buffer);
+      memcpy(vndp, buffer, sizeof(STL_VNODE_DESCRIPTION));
+   }
+
+   return (status);
+}
+
+Status_t
+SM_Set_VNodeDescription(SmMaiHandle_t *fd, uint32_t amod, SmpAddr_t *addr, STL_VNODE_DESCRIPTION *vndp, uint64_t mkey, uint32_t *madStatus) {
+   Status_t status;
+   uint32_t bufferLength = sizeof(STL_VNODE_DESCRIPTION);
+   uint8_t buffer[bufferLength];
+
+   INCREMENT_COUNTER(smCounterSetVNodeDescription);
+
+   memcpy(buffer, vndp, sizeof(STL_VNODE_DESCRIPTION));
+   ZERO_RSVD_STL_VNODE_DESCRIPTION((STL_VNODE_DESCRIPTION *)buffer);
+   (void)BSWAP_STL_VNODE_DESCRIPTION((STL_VNODE_DESCRIPTION *)buffer);
+
+   status = sm_set_stl_attribute_mad_status(fd, STL_MCLASS_ATTRIB_ID_VNODE_DESCRIPTION, amod, addr, buffer, &bufferLength, mkey, madStatus);
+
+   if (status == VSTATUS_OK || (status == VSTATUS_BAD && madStatus != NULL && *madStatus != 0)) {
+      (void)BSWAP_STL_VNODE_DESCRIPTION((STL_VNODE_DESCRIPTION *)buffer);
+      memcpy(vndp, buffer, bufferLength);
+   }
+
+   return (status);
+}
+
+Status_t
+SM_Get_VPortInfo(SmMaiHandle_t *fd, uint32_t amod, SmpAddr_t *addr, STL_VPORT_INFO *vpip) {
+   Status_t status;
+   uint32_t bufferLength = sizeof(STL_VPORT_INFO);
+   uint8_t buffer[bufferLength];
+
+   INCREMENT_COUNTER(smCounterGetVPortInfo);
+
+   status = sm_get_stl_attribute(fd, STL_MCLASS_ATTRIB_ID_VPORT_INFO, amod, addr, buffer, &bufferLength);
+   if (status == VSTATUS_OK) {
+      (void)BSWAP_STL_VPORT_INFO((STL_VPORT_INFO *)buffer);
+      memcpy(vpip, buffer, sizeof(STL_VPORT_INFO));
+   }
+
+   return (status);
+}
+
+Status_t
+SM_Set_VPortInfo(SmMaiHandle_t *fd, uint32_t amod, SmpAddr_t *addr, STL_VPORT_INFO *vpip, uint64_t mkey, uint32_t *madStatus) {
+   Status_t status;
+   uint32_t bufferLength = sizeof(STL_VPORT_INFO);
+   uint8_t buffer[bufferLength];
+
+   INCREMENT_COUNTER(smCounterSetVPortInfo);
+
+   memcpy(buffer, vpip, sizeof(STL_VPORT_INFO));
+   ZERO_RSVD_STL_VPORT_INFO((STL_VPORT_INFO *)buffer);
+   (void)BSWAP_STL_VPORT_INFO((STL_VPORT_INFO *)buffer);
+
+   status = sm_set_stl_attribute_mad_status(fd, STL_MCLASS_ATTRIB_ID_VPORT_INFO, amod, addr, buffer, &bufferLength, mkey, madStatus);
+
+   if (status == VSTATUS_OK || (status == VSTATUS_BAD && madStatus != NULL && *madStatus != 0)) {
+      (void)BSWAP_STL_VPORT_INFO((STL_VPORT_INFO *)buffer);
+      memcpy(vpip, buffer, bufferLength);
+   }
+
+   return (status);
+}
+
+/*
+ * Async/dispatch-queue variant of SM_Set_VPortInfo, mirroring
+ * SM_Set_PortInfo_Dispatch's structure exactly.  VPortInfo has no
+ * SM_SKIP_WRITE_VPORTINFO-style skip-write flag (the synchronous
+ * SM_Set_VPortInfo above has no skipAttributeWrite gate either), so this
+ * always queues the Set via the generic sm_set_stl_attribute_async_dispatch()
+ * helper rather than special-casing a "skip write" fast path.
+ */
+Status_t
+SM_Set_VPortInfo_Dispatch(SmMaiHandle_t *fd, uint32_t amod, SmpAddr_t *addr, STL_VPORT_INFO *vpip,
+	uint64_t mkey, Node_t *nodep, sm_dispatch_t *disp, cntxt_callback_t callback, void *cb_data)
+{
+	Status_t status;
+	uint32_t bufferLength = sizeof(STL_VPORT_INFO);
+	uint8_t buffer[bufferLength];
+
+	INCREMENT_COUNTER(smCounterSetVPortInfo);
+
+	memcpy(buffer, vpip, sizeof(STL_VPORT_INFO));
+	ZERO_RSVD_STL_VPORT_INFO((STL_VPORT_INFO *)buffer);
+	(void)BSWAP_STL_VPORT_INFO((STL_VPORT_INFO *)buffer);
+
+	/*
+	 * cb_data for VPortInfo Sets points into topology memory (VPort_t*), so
+	 * ask the dispatcher to drop the callback if the response turns out to be
+	 * stale (the topology may have been freed or replaced meanwhile).
+	 */
+	status = sm_send_stl_request_async_dispatch_ex(fd, MAD_CM_SET,
+		STL_MCLASS_ATTRIB_ID_VPORT_INFO, amod, addr,
+		buffer, &bufferLength, mkey, nodep, disp,
+		callback, cb_data, TRUE);
+
+	return (status);
+}
+
+Status_t
+SM_Get_VPortGUIDInfo(SmMaiHandle_t *fd, uint32_t amod, SmpAddr_t *addr, STL_VPORT_GUID_INFO *vgip) {
+   Status_t status;
+   uint32_t bufferLength = sizeof(STL_VPORT_GUID_INFO);
+   uint8_t buffer[bufferLength];
+
+   INCREMENT_COUNTER(smCounterGetVPortGUIDInfo);
+
+   status = sm_get_stl_attribute(fd, STL_MCLASS_ATTRIB_ID_VPORT_GUID_INFO, amod, addr, buffer, &bufferLength);
+   if (status == VSTATUS_OK) {
+      (void)BSWAP_STL_VPORT_GUID_INFO((STL_VPORT_GUID_INFO *)buffer);
+      memcpy(vgip, buffer, sizeof(STL_VPORT_GUID_INFO));
+   }
+
+   return (status);
+}
+
+Status_t
+SM_Set_VPortGUIDInfo(SmMaiHandle_t *fd, uint32_t amod, SmpAddr_t *addr, STL_VPORT_GUID_INFO *vgip, uint64_t mkey, uint32_t *madStatus) {
+   Status_t status;
+   uint32_t bufferLength = sizeof(STL_VPORT_GUID_INFO);
+   uint8_t buffer[bufferLength];
+
+   INCREMENT_COUNTER(smCounterSetVPortGUIDInfo);
+
+   memcpy(buffer, vgip, sizeof(STL_VPORT_GUID_INFO));
+   ZERO_RSVD_STL_VPORT_GUID_INFO((STL_VPORT_GUID_INFO *)buffer);
+   (void)BSWAP_STL_VPORT_GUID_INFO((STL_VPORT_GUID_INFO *)buffer);
+
+   status = sm_set_stl_attribute_mad_status(fd, STL_MCLASS_ATTRIB_ID_VPORT_GUID_INFO, amod, addr, buffer, &bufferLength, mkey, madStatus);
+
+   if (status == VSTATUS_OK || (status == VSTATUS_BAD && madStatus != NULL && *madStatus != 0)) {
+      (void)BSWAP_STL_VPORT_GUID_INFO((STL_VPORT_GUID_INFO *)buffer);
+      memcpy(vgip, buffer, bufferLength);
+   }
+
+   return (status);
+}
+
+Status_t
+SM_Get_VPortPartitionTable(SmMaiHandle_t *fd, uint32_t amod, SmpAddr_t *addr, STL_VPORT_PARTITION_TABLE *vptp) {
+   Status_t status;
+   uint32_t bufferLength = sizeof(STL_VPORT_PARTITION_TABLE);
+   uint8_t buffer[bufferLength];
+
+   INCREMENT_COUNTER(smCounterGetVPortPartitionTable);
+
+   status = sm_get_stl_attribute(fd, STL_MCLASS_ATTRIB_ID_VPORT_PARTITION_TABLE, amod, addr, buffer, &bufferLength);
+   if (status == VSTATUS_OK) {
+      (void)BSWAP_STL_VPORT_PARTITION_TABLE((STL_VPORT_PARTITION_TABLE *)buffer);
+      memcpy(vptp, buffer, sizeof(STL_VPORT_PARTITION_TABLE));
+   }
+
+   return (status);
+}
+
+Status_t
+SM_Set_VPortPartitionTable(SmMaiHandle_t *fd, uint32_t amod, SmpAddr_t *addr, STL_VPORT_PARTITION_TABLE *vptp, uint64_t mkey, uint32_t *madStatus) {
+   Status_t status;
+   uint32_t bufferLength = sizeof(STL_VPORT_PARTITION_TABLE);
+   uint8_t buffer[bufferLength];
+
+   INCREMENT_COUNTER(smCounterSetVPortPartitionTable);
+
+   memcpy(buffer, vptp, sizeof(STL_VPORT_PARTITION_TABLE));
+   ZERO_RSVD_STL_VPORT_PARTITION_TABLE((STL_VPORT_PARTITION_TABLE *)buffer);
+   (void)BSWAP_STL_VPORT_PARTITION_TABLE((STL_VPORT_PARTITION_TABLE *)buffer);
+
+   /*
+    * Honor the PKey write-skip debug knob exactly as SM_Set_PKeyTable()
+    * does: the VPort Partition Table is a PKey table write, so
+    * SM_SKIP_WRITE_PKEY suppresses it too. Report success so callers
+    * treat the table as programmed; the wire buffer round-trips back
+    * into vptp unchanged.
+    */
+   if (sm_config.skipAttributeWrite & SM_SKIP_WRITE_PKEY) {
+      status = VSTATUS_OK;
+   } else {
+      status = sm_set_stl_attribute_mad_status(fd, STL_MCLASS_ATTRIB_ID_VPORT_PARTITION_TABLE, amod, addr, buffer, &bufferLength, mkey, madStatus);
+   }
+
+   if (status == VSTATUS_OK || (status == VSTATUS_BAD && madStatus != NULL && *madStatus != 0)) {
+      (void)BSWAP_STL_VPORT_PARTITION_TABLE((STL_VPORT_PARTITION_TABLE *)buffer);
+      memcpy(vptp, buffer, bufferLength);
+   }
+
+   return (status);
+}
+
+Status_t
+SM_Get_VPortState(SmMaiHandle_t *fd, uint32_t amod, SmpAddr_t *addr, STL_VPORT_STATE *vpsp) {
+   Status_t status;
+   uint32_t bufferLength = sizeof(STL_VPORT_STATE);
+   uint8_t buffer[bufferLength];
+
+   INCREMENT_COUNTER(smCounterGetVPortState);
+
+   status = sm_get_stl_attribute(fd, STL_MCLASS_ATTRIB_ID_VPORT_STATE, amod, addr, buffer, &bufferLength);
+   if (status == VSTATUS_OK) {
+      (void)BSWAP_STL_VPORT_STATE((STL_VPORT_STATE *)buffer);
+      memcpy(vpsp, buffer, sizeof(STL_VPORT_STATE));
+   }
+
+   return (status);
+}
 
 Status_t
 SM_Set_MFT_Dispatch(SmMaiHandle_t *fd, uint32_t amod, SmpAddr_t *addr, STL_MULTICAST_FORWARDING_TABLE *mftp,
@@ -1158,6 +1975,48 @@ SM_Set_HfiCongestionControl(SmMaiHandle_t *fd, uint16 CCTI_Limit, const uint8_t 
 }
 
 Status_t
+SM_Get_HfiCongestionControlExchange(SmMaiHandle_t *fd, uint32_t amod, SmpAddr_t *addr, STL_HFI_CONGESTION_CONTROL_EXCHANGE *hficce) {
+	uint32_t	bufferLength = sizeof(STL_HFI_CONGESTION_CONTROL_EXCHANGE);
+	uint8_t		buffer[bufferLength];
+	Status_t status;
+
+	INCREMENT_COUNTER(smCounterGetHfiCongestionControlExchange);
+
+	status = sm_get_stl_attribute(fd, STL_MCLASS_ATTRIB_ID_HFI_CONGESTION_CONTROL_EXCHANGE, amod, addr, buffer, &bufferLength);
+	if (status == VSTATUS_OK) {
+		BSWAP_STL_HFI_CONGESTION_CONTROL_EXCHANGE((STL_HFI_CONGESTION_CONTROL_EXCHANGE*)buffer);
+		memcpy(hficce, buffer, bufferLength);
+	}
+
+	return(status);
+}
+
+Status_t SM_Set_HfiCongestionControlExchange(SmMaiHandle_t *fd, uint32_t amod, SmpAddr_t *addr, STL_HFI_CONGESTION_CONTROL_EXCHANGE *hficce,
+	uint64_t mkey)
+{
+	uint32_t bufferLength = sizeof(STL_HFI_CONGESTION_CONTROL_EXCHANGE);
+	uint8_t  buffer[bufferLength];
+	Status_t status;
+
+	INCREMENT_COUNTER(smCounterSetHfiCongestionControlExchange);
+
+	memcpy(buffer, hficce, sizeof(STL_HFI_CONGESTION_CONTROL_EXCHANGE));
+	BSWAP_STL_HFI_CONGESTION_CONTROL_EXCHANGE((STL_HFI_CONGESTION_CONTROL_EXCHANGE *)buffer);
+
+	if (sm_config.skipAttributeWrite & SM_SKIP_WRITE_CONG) {
+		status = VSTATUS_OK;
+	} else {
+		status = sm_set_stl_attribute(fd, STL_MCLASS_ATTRIB_ID_HFI_CONGESTION_CONTROL_EXCHANGE, amod, addr, buffer, &bufferLength, mkey);
+	}
+	if (status == VSTATUS_OK) {
+		BSWAP_STL_HFI_CONGESTION_CONTROL_EXCHANGE((STL_HFI_CONGESTION_CONTROL_EXCHANGE *)buffer);
+		memcpy(hficce, buffer, sizeof(STL_HFI_CONGESTION_CONTROL_EXCHANGE));
+	}
+
+	return (status);
+}
+
+Status_t
 SM_Get_SwitchCongestionSetting(SmMaiHandle_t *fd, uint32_t amod, SmpAddr_t *addr, STL_SWITCH_CONGESTION_SETTING *swcs) {
 	uint32_t	bufferLength = sizeof(STL_SWITCH_CONGESTION_SETTING);
 	uint8_t		buffer[bufferLength];
@@ -1202,6 +2061,124 @@ SM_Set_SwitchCongestionSetting(SmMaiHandle_t *fd, uint32_t amod, SmpAddr_t *addr
 	return (status);
 }
 
+Status_t
+SM_Get_SwitchCongestionExchange(SmMaiHandle_t *fd, uint32_t amod, SmpAddr_t *addr, STL_PORTMASK *portmask, STL_SWITCH_CONG_EXG_BLK *swce, size_t swceSize) {
+	uint8_t		blkCount = (uint8_t)( amod >> 24);
+	uint32_t	bufferLength = STL_PORT_SELECTMASK_SIZE + (blkCount*sizeof(STL_SWITCH_CONG_EXG_BLK));
+	uint8_t		buffer[bufferLength];
+	Status_t	status;
+
+	if (bufferLength > STL_MAD_PAYLOAD_SIZE)
+		return (VSTATUS_ILLPARM);
+
+	INCREMENT_COUNTER(smCounterGetSwCongestExchange);
+
+    memcpy(buffer, portmask, STL_PORT_SELECTMASK_SIZE);
+    (void)BSWAP_STL_PORT_SELECTMASK((STL_PORTMASK *)buffer);
+
+	status = sm_get_stl_attribute(fd, STL_MCLASS_ATTRIB_ID_SWITCH_CONGESTION_EXCHANGE, amod, addr, buffer, &bufferLength);
+	if (status == VSTATUS_OK) {
+		(void)BSWAP_STL_SWITCH_CONGESTION_EXCHANGE((STL_SWITCH_CONGESTION_EXCHANGE*)buffer, blkCount);
+		memcpy(swce, buffer+STL_PORT_SELECTMASK_SIZE, swceSize);
+	}
+	return(status);
+}
+
+Status_t
+SM_Set_SwitchCongestionExchange(SmMaiHandle_t *fd, uint32_t amod, SmpAddr_t *addr, STL_PORTMASK *portmask, STL_SWITCH_CONG_EXG_BLK *swce, size_t swceSize, uint64_t mkey) {
+	uint8_t		blkCount = (uint8_t)( amod >> 24);
+	uint32_t	bufferLength = STL_PORT_SELECTMASK_SIZE + (blkCount*sizeof(STL_SWITCH_CONG_EXG_BLK));
+	uint8_t		buffer[bufferLength];
+	Status_t	status;
+
+	if (bufferLength > STL_MAD_PAYLOAD_SIZE)
+		return (VSTATUS_ILLPARM);
+
+	INCREMENT_COUNTER(smCounterSetSwCongestExchange);
+
+	memcpy(buffer, portmask, STL_PORT_SELECTMASK_SIZE);
+	memcpy(buffer+STL_PORT_SELECTMASK_SIZE, swce, sizeof(STL_SWITCH_CONG_EXG_BLK));
+	(void)BSWAP_STL_SWITCH_CONGESTION_EXCHANGE((STL_SWITCH_CONGESTION_EXCHANGE*)buffer, 1);
+
+	if (sm_config.skipAttributeWrite & SM_SKIP_WRITE_CONG_EXCHNG) {
+		status = VSTATUS_OK;
+	} else {
+		status = sm_set_stl_attribute(fd, STL_MCLASS_ATTRIB_ID_SWITCH_CONGESTION_EXCHANGE, amod, addr, buffer, &bufferLength, mkey);
+	}
+	if (status == VSTATUS_OK) {
+		(void)BSWAP_STL_SWITCH_CONGESTION_EXCHANGE((STL_SWITCH_CONGESTION_EXCHANGE*)buffer, blkCount);
+		memcpy(swce, buffer+STL_PORT_SELECTMASK_SIZE, swceSize);
+	}
+	return(status);
+}
+
+Status_t
+SM_Get_SwitchTelemetryExchange(SmMaiHandle_t *fd, uint32_t amod, SmpAddr_t *addr, STL_PORTMASK *portmask,
+	STL_SWITCH_TELEM_EXG_CONFIG *swtec, STL_SWITCH_TELEM_EXG_MONITOR *swtem, STL_SWITCH_TELEM_EXG_TX_PORT_BLK *swtetp, size_t swtetpSize)
+{
+	uint8_t		blkCount = (uint8_t)( amod >> 24);
+	uint32_t	bufferLength =
+		STL_PORT_SELECTMASK_SIZE + sizeof(STL_SWITCH_TELEM_EXG_CONFIG) +
+		sizeof(STL_SWITCH_TELEM_EXG_MONITOR) + (blkCount*sizeof(STL_SWITCH_TELEM_EXG_TX_PORT_BLK));
+	uint8_t		buffer[bufferLength];
+	Status_t	status;
+
+	if (bufferLength > STL_MAD_PAYLOAD_SIZE)
+		return (VSTATUS_ILLPARM);
+
+	INCREMENT_COUNTER(smCounterGetSwTelemetryExchange);
+
+    memcpy(buffer, portmask, STL_PORT_SELECTMASK_SIZE);
+    (void)BSWAP_STL_PORT_SELECTMASK((STL_PORTMASK *)buffer);
+
+	status = sm_get_stl_attribute(fd, STL_MCLASS_ATTRIB_ID_SWITCH_TELEMETRY_EXCHANGE, amod, addr, buffer, &bufferLength);
+	if (status == VSTATUS_OK) {
+		STL_SWITCH_TELEMETRY_EXCHANGE* ste = (STL_SWITCH_TELEMETRY_EXCHANGE *)buffer;
+
+		BSWAP_STL_SWITCH_TELEMETRY_EXCHANGE((STL_SWITCH_TELEMETRY_EXCHANGE*)buffer, blkCount);
+		memcpy(swtec, &ste->TelemetryConfig, sizeof(STL_SWITCH_TELEM_EXG_CONFIG)); 
+		memcpy(swtem, &ste->TelemetryMonitor, sizeof(STL_SWITCH_TELEM_EXG_MONITOR));
+		memcpy(swtetp, ste->TelemetryTxPort, swtetpSize);
+	}
+	return(status);
+}
+
+Status_t
+SM_Set_SwitchTelemetryExchange(SmMaiHandle_t *fd, uint32_t amod, SmpAddr_t *addr, STL_PORTMASK *portmask,
+	STL_SWITCH_TELEM_EXG_CONFIG *swtec, STL_SWITCH_TELEM_EXG_MONITOR *swtem, STL_SWITCH_TELEM_EXG_TX_PORT_BLK *swtetp, size_t swtetpSize, uint64_t mkey)
+{
+	uint8_t		blkCount = (uint8_t)( amod >> 24);
+	uint32_t	bufferLength =
+		STL_PORT_SELECTMASK_SIZE + sizeof(STL_SWITCH_TELEM_EXG_CONFIG) +
+		sizeof(STL_SWITCH_TELEM_EXG_MONITOR) + (blkCount*sizeof(STL_SWITCH_TELEM_EXG_TX_PORT_BLK));
+	uint8_t		buffer[bufferLength];
+	Status_t	status;
+	STL_SWITCH_TELEMETRY_EXCHANGE *ste = (STL_SWITCH_TELEMETRY_EXCHANGE *)buffer;
+
+	if (bufferLength > STL_MAD_PAYLOAD_SIZE)
+		return (VSTATUS_ILLPARM);
+
+	INCREMENT_COUNTER(smCounterSetSwTelemetryExchange);
+
+	memcpy(ste->PortSelectMask, portmask, STL_PORT_SELECTMASK_SIZE);
+	memcpy(&ste->TelemetryConfig, swtec, sizeof(STL_SWITCH_TELEM_EXG_CONFIG));
+	memset(&ste->TelemetryMonitor, 0, sizeof(STL_SWITCH_TELEM_EXG_MONITOR));
+	memcpy(&ste->TelemetryTxPort[0], swtetp, sizeof(STL_SWITCH_TELEM_EXG_TX_PORT_BLK));
+	(void)BSWAP_STL_SWITCH_TELEMETRY_EXCHANGE((STL_SWITCH_TELEMETRY_EXCHANGE*)buffer, 1);
+
+	if (sm_config.skipAttributeWrite & SM_SKIP_WRITE_TELEM_EXCHNG) {
+		status = VSTATUS_OK;
+	} else {
+		status = sm_set_stl_attribute(fd, STL_MCLASS_ATTRIB_ID_SWITCH_TELEMETRY_EXCHANGE, amod, addr, buffer, &bufferLength, mkey);
+	}
+	if (status == VSTATUS_OK) {
+		(void)BSWAP_STL_SWITCH_TELEMETRY_EXCHANGE((STL_SWITCH_TELEMETRY_EXCHANGE*)buffer, blkCount);
+		memcpy(swtec, &ste->TelemetryConfig, sizeof(STL_SWITCH_TELEM_EXG_CONFIG));
+		memcpy(swtem, &ste->TelemetryMonitor, sizeof(STL_SWITCH_TELEM_EXG_MONITOR));
+		memcpy(swtetp, ste->TelemetryTxPort, swtetpSize);
+	}
+	return(status);
+}
 
 Status_t
 SM_Get_SwitchPortCongestionSetting(SmMaiHandle_t *fd, uint32_t amod, SmpAddr_t *addr, STL_SWITCH_PORT_CONGESTION_SETTING *swpcs) {
@@ -1387,19 +2364,21 @@ SM_Get_Aggregate_DR(SmMaiHandle_t *fd, STL_AGGREGATE * start, STL_AGGREGATE * en
 
 Status_t
 SM_Get_Aggregate_LR(SmMaiHandle_t *fd, STL_AGGREGATE * start, STL_AGGREGATE * end,
-	size_t lastSegReqLen, STL_LID srcLid, STL_LID destLid, STL_AGGREGATE ** lastSeg,
+	size_t lastSegReqLen, STL_LID srcLid, Port_t * destPort, STL_AGGREGATE ** lastSeg,
 	uint32_t * madStatus)
 {
-	SmpAddr_t addr = SMP_ADDR_CREATE_LR(srcLid, destLid);
+	SmpAddr_t addr;
+	smp_addr_set_stl_lr(sm_topop, srcLid, destPort->portData->lid, destPort, &addr);
 	return SM_Aggregate_impl(fd, start, end, lastSegReqLen, &addr, MAD_CM_GET, 0, lastSeg, madStatus);
 }
 
 
 Status_t
 SM_Set_Aggregate_LR(SmMaiHandle_t *fd, STL_AGGREGATE * start, STL_AGGREGATE * end,
-	STL_LID srcLid, STL_LID destLid, uint64_t mkey, STL_AGGREGATE ** lastSeg, uint32_t * madStatus)
+	STL_LID srcLid, Port_t * destPort, uint64_t mkey, STL_AGGREGATE ** lastSeg, uint32_t * madStatus)
 {
-	SmpAddr_t addr = SMP_ADDR_CREATE_LR(srcLid, destLid);
+	SmpAddr_t addr;
+	smp_addr_set_stl_lr(sm_topop, srcLid, destPort->portData->lid, destPort, &addr);
 	return SM_Aggregate_impl(fd, start, end, 0, &addr, MAD_CM_SET, mkey, lastSeg, madStatus);
 }
 
@@ -1430,7 +2409,7 @@ SM_Set_Aggregate_LR(SmMaiHandle_t *fd, STL_AGGREGATE * start, STL_AGGREGATE * en
 		@c VSTATUS_OK if <tt>inEnd == inStart</tt>; sets <tt>*lastSeg = inStart</tt>
 		@c VSTATUS_ILLPARM if @c lastSeg is NULL
 		@c VSTATUS_ILLPARM if @c method is something other than @c MAD_CM_GET or @c MAD_CM_SET
-		@c VSTATUS_BAD if the segment lenght in a segment header results in a buffer pointer going past @c inEnd
+		@c VSTATUS_BAD if the segment length in a segment header results in a buffer pointer going past @c inEnd
 		@c VSTATUS_BAD if no segments were added to a request
 		@c VSTATUS_BAD if swapping from/to host order fails
 		The return value of sm_send_stl_request_impl() for either the first error or the last successful send otherwise.
@@ -1605,4 +2584,3 @@ SM_Aggregate_impl(
 
 	return s;
 }
-

@@ -1,6 +1,7 @@
 /* BEGIN_ICS_COPYRIGHT7 ****************************************
 
 Copyright (c) 2015-2020, Intel Corporation
+Copyright (c) 2021-2026, Cornelis Networks
 
 Redistribution and use in source and binary forms, with or without
 modification, are permitted provided that the following conditions are met:
@@ -10,7 +11,7 @@ modification, are permitted provided that the following conditions are met:
     * Redistributions in binary form must reproduce the above copyright
       notice, this list of conditions and the following disclaimer in the
       documentation and/or other materials provided with the distribution.
-    * Neither the name of Intel Corporation nor the names of its contributors
+    * Neither the name of Cornelis Networks nor the names of its contributors
       may be used to endorse or promote products derived from this software
       without specific prior written permission.
 
@@ -449,7 +450,7 @@ static void PmDbsyncStatusFlagsUpdate(Pm_t *pm)
 	for (smIndex=0; smIndex<PmDbsyncSmInfo_p->NumStandbySMs; smIndex++) {
 		smLid = PmDbsyncSmInfo_p->SMs[smIndex].smLid;
 		if (!smLid) break; /* zero smLid marks end of list */
-		if (PmDbsyncSmInfo_p->SMs[smIndex].numSweepImagesSent == 0) { /* still haven't started sending images for atleast one standby SM */
+		if (PmDbsyncSmInfo_p->SMs[smIndex].numSweepImagesSent == 0) { /* still haven't started sending images for at least one standby SM */
 			PmDbsyncSmInfo_p->ChangeinStandbySMs = TRUE;
 		}
 		else {
@@ -734,12 +735,12 @@ static void AddToGroups(Pm_t *pm, PmPort_t *pmportp)
 			if (groupp->ComparePortFunc && ! (*groupp->ComparePortFunc)(pmimagep, portImage->neighbor, groupp->Name)) {
 				IB_LOG_VERBOSE_FMT(__func__, "%s Ext. %.*s Guid "FMT_U64" LID 0x%x Port %u",
 					groupp->Name, (int)sizeof(pmportp->pmnodep->nodeDesc.NodeString), pmportp->pmnodep->nodeDesc.NodeString,
-					pmportp->pmnodep->NodeGUID, pmportp->pmnodep->Image[imageIndex].lid, pmportp->portNum);
+					pmportp->pmnodep->NodeGUID, pm_port_lid(pmportp, imageIndex), pmportp->portNum);
 				PmAddExtPortToGroupIndex(portImage, grpIndex, groupp, imageIndex);
 			} else {
 				IB_LOG_VERBOSE_FMT(__func__, "%s Int. %.*s Guid "FMT_U64" LID 0x%x Port %u",
 					groupp->Name, (int)sizeof(pmportp->pmnodep->nodeDesc.NodeString), pmportp->pmnodep->nodeDesc.NodeString,
-					pmportp->pmnodep->NodeGUID, pmportp->pmnodep->Image[imageIndex].lid, pmportp->portNum);
+					pmportp->pmnodep->NodeGUID, pm_port_lid(pmportp, imageIndex), pmportp->portNum);
 				PmAddIntPortToGroupIndex(portImage, grpIndex, groupp, imageIndex);
 			}
 		} else {
@@ -747,7 +748,7 @@ static void AddToGroups(Pm_t *pm, PmPort_t *pmportp)
 			// perhaps this case should be Ext in general
 			IB_LOG_VERBOSE_FMT(__func__, "%s Int. %.*s Guid "FMT_U64" LID 0x%x Port %u",
 				groupp->Name, (int)sizeof(pmportp->pmnodep->nodeDesc.NodeString), pmportp->pmnodep->nodeDesc.NodeString,
-				pmportp->pmnodep->NodeGUID, pmportp->pmnodep->Image[imageIndex].lid, pmportp->portNum);
+				pmportp->pmnodep->NodeGUID, pm_port_lid(pmportp, imageIndex), pmportp->portNum);
 			PmAddIntPortToGroupIndex(portImage, grpIndex, groupp, imageIndex);
 		}
 		grpIndex++;
@@ -759,7 +760,7 @@ fail:
 		IB_LOG_WARN_FMT(__func__, "Failed to Add port to group %.*s (too many groups for port) %.*s Guid "FMT_U64" LID 0x%x Port %u",
 			(int)sizeof(groupName), groupName,
 			(int)sizeof(pmportp->pmnodep->nodeDesc.NodeString), pmportp->pmnodep->nodeDesc.NodeString,
-			pmportp->pmnodep->NodeGUID, pmportp->pmnodep->Image[imageIndex].lid, pmportp->portNum);
+			pmportp->pmnodep->NodeGUID, pm_port_lid(pmportp, imageIndex), pmportp->portNum);
 	return;
 }
 
@@ -775,7 +776,9 @@ void clear_pmport(Pm_t *pm, PmPort_t *pmportp)
 	portImage->u.s.txActiveWidth = 0;
 	portImage->u.s.rxActiveWidth = 0;
 	portImage->u.s.activeSpeed = 0;
-	pmportp->neighbor_lid = 0;	// no neighbor
+	portImage->lid = 0;
+	portImage->neighbor_lid = 0;
+	portImage->neighbor_portNum = 0;
 }
 
 void update_pm_vfvlmap(PmImage_t *pmimagep, PmPortImage_t *portImage, VlVfMap_t *vlvfmap)
@@ -814,6 +817,9 @@ void update_pmport(Pm_t *pm, PmPort_t *pmportp, Node_t *nodep, Port_t *portp, Pm
 	int vl;
 
 	DEBUG_ASSERT(sm_valid_port(portp));
+	// Port LIDs are used to address MADs and to find the primary LID of a
+	// multi-port HFI, so refresh it in case the SM reassigned it.
+	portImage->lid = portp->portData->lid;
 	portImage->u.s.active = sm_port_active(portp);
 	portImage->u.s.mtu = portp->portData->maxVlMtu;
 	portImage->u.s.txActiveWidth = portp->portData->portInfo.LinkWidthDowngrade.TxActive;
@@ -846,21 +852,23 @@ void update_pmport(Pm_t *pm, PmPort_t *pmportp, Node_t *nodep, Port_t *portp, Pm
 		neigh_portp = sm_get_port(neigh_nodep, portp->portno);
 		if (sm_valid_port(neigh_portp) && sm_port_active(neigh_portp)) {
 			if (neigh_nodep->nodeInfo.NodeType == STL_NODE_SW) {
-				pmportp->neighbor_lid = sm_get_port(neigh_nodep, 0)->portData->lid;
+				portImage->neighbor_lid = sm_get_port(neigh_nodep, 0)->portData->lid;
 			} else {
-				pmportp->neighbor_lid = neigh_portp->portData->lid;
+				portImage->neighbor_lid = neigh_portp->portData->lid;
 			}
-			pmportp->neighbor_portNum = portp->portno;
+			portImage->neighbor_portNum = portp->portno;
 		} else {
-			pmportp->neighbor_lid = 0;	// no neighbor
+			portImage->neighbor_lid = 0;
+			portImage->neighbor_portNum = 0;
 		}
 	} else {
-		pmportp->neighbor_lid = 0;	// no neighbor
+		portImage->neighbor_lid = 0;
+		portImage->neighbor_portNum = 0;
 	}
 	IB_LOG_DEBUG1_FMT(__func__, "%.*s Guid "FMT_U64" LID 0x%x Port %u neighbor lid 0x%x Port %u",
 		(int)sizeof(pmportp->pmnodep->nodeDesc.NodeString), pmportp->pmnodep->nodeDesc.NodeString,
-		pmportp->pmnodep->NodeGUID, pmportp->pmnodep->Image[pm->SweepIndex].lid, pmportp->portNum,
-		pmportp->neighbor_lid, pmportp->neighbor_portNum);
+		pmportp->pmnodep->NodeGUID, pm_port_lid(pmportp, pm->SweepIndex), pmportp->portNum,
+		portImage->neighbor_lid, portImage->neighbor_portNum);
 }
 
 // allocate a single port
@@ -880,6 +888,8 @@ PmPort_t *new_pmport(Pm_t *pm)
 		vs_pool_free(&pm_pool, pmportp);
 		return NULL;
 	}
+
+	cl_qmap_init(&pmportp->vportMap, NULL);
 
 	return pmportp;
 }
@@ -907,17 +917,32 @@ PmPort_t *allocate_pmport(Pm_t *pm, Node_t *nodep, Port_t *portp, PmNode_t *pmno
 	PmUpdatePortPmaCapabilities(pmportp, portp);
 	IB_LOG_DEBUG1_FMT(__func__, "%.*s Guid "FMT_U64" LID 0x%x Port %u neighbor lid 0x%x Port %u",
 		(int)sizeof(pmportp->pmnodep->nodeDesc.NodeString), pmportp->pmnodep->nodeDesc.NodeString,
-		pmportp->pmnodep->NodeGUID, pmportp->pmnodep->Image[pm->SweepIndex].lid, pmportp->portNum,
-		pmportp->neighbor_lid, pmportp->neighbor_portNum);
+		pmportp->pmnodep->NodeGUID, pm_port_lid(pmportp, pm->SweepIndex), pmportp->portNum,
+		pmportp->Image[pm->SweepIndex].neighbor_lid, pmportp->Image[pm->SweepIndex].neighbor_portNum);
 	return pmportp;
 }
 
 // frees a port
 void free_pmport(PmPort_t *pmportp)
 {
-	IB_LOG_DEBUG1_FMT(__func__, "freeing %.*s Port %u Guid "FMT_U64" LID 0x%x",
+	// Port LIDs are image-indexed and no image applies when freeing, so none is logged.
+	IB_LOG_DEBUG1_FMT(__func__, "freeing %.*s Port %u Guid "FMT_U64,
 		(int)sizeof(pmportp->pmnodep->nodeDesc.NodeString), pmportp->pmnodep->nodeDesc.NodeString,
-		pmportp->portNum, pmportp->pmnodep->NodeGUID, pmportp->pmnodep->dlid);
+		pmportp->portNum, pmportp->pmnodep->NodeGUID);
+	{
+		cl_map_item_t *item;
+
+		for (item = cl_qmap_head(&pmportp->vportMap);
+			item != cl_qmap_end(&pmportp->vportMap); ) {
+			PmVPort_t *pmvportp =
+				(PmVPort_t *)cl_qmap_obj((cl_map_obj_t *)item);
+
+			item = cl_qmap_next(item);
+			cl_qmap_remove_item(&pmportp->vportMap, &pmvportp->mapObj.item);
+			vs_pool_free(&pm_pool, pmvportp);
+		}
+		cl_qmap_remove_all(&pmportp->vportMap);
+	}
 	bitset_free(&pmportp->dgMember);
 	vs_pool_free(&pm_pool, pmportp);
 }
@@ -929,14 +954,20 @@ void free_pmportList(PmNode_t *pmnodep) {
 
 	if (!pmnodep) return;
 	if (pmnodep->nodeType == STL_NODE_SW && pmnodep->up.swPorts == NULL) return;
+	if (pmnodep->nodeType == STL_NODE_FI && pmnodep->up.caPorts == NULL) return;
 
 	for_all_pmports(pmnodep, pmportp, portnum) {
 		if (pmportp) {
 			free_pmport(pmportp);
+			pmportp = NULL;
 		}
 	}
 	if (pmnodep->nodeType == STL_NODE_SW) {
 		vs_pool_free(&pm_pool, pmnodep->up.swPorts);
+		pmnodep->up.swPorts = NULL;
+	} else if (pmnodep->nodeType == STL_NODE_FI) {
+		vs_pool_free(&pm_pool, pmnodep->up.caPorts);
+		pmnodep->up.caPorts = NULL;
 	}
 }
 
@@ -974,6 +1005,7 @@ void update_pmnode(Pm_t *pm, PmNode_t *pmnodep, Node_t *nodep, Port_t *portp)
 	if (pmnodep->deviceRevision != nodep->nodeInfo.Revision || g_pmFirstSweepAsMaster) {
 		pmnodep->deviceRevision = nodep->nodeInfo.Revision;
 		PmUpdateNodePmaCapabilities(pmnodep,nodep,(pm->pmFlags & STL_PM_PROCESS_HFI_COUNTERS));
+		pmnodep->u.s.PmaIsVirtualizationSupported = 0;
 #if 1
 		// to be safe, clear out any previous ClassPortInfo
 		// be safe, will update capabilities when get class port info again
@@ -995,6 +1027,14 @@ void update_pmnode(Pm_t *pm, PmNode_t *pmnodep, Node_t *nodep, Port_t *portp)
 		pmnodep->dlid, pmnodep->pkey, pmnodep->sl);
 }
 
+static void free_pmnode(Pm_t *pm, PmNode_t *pmnodep)
+{
+	free_pmportList(pmnodep);
+	if (pmnodep->AllNodesEntry.key)
+		cl_qmap_remove_item(&pm->AllNodes, &pmnodep->AllNodesEntry);
+	vs_pool_free(&pm_pool, pmnodep);
+}
+
 // free a node.  Frees the node and all its ports
 // if still referenced, merely removes all ports from all groups for SweepIndex
 void release_pmnode(Pm_t *pm, PmNode_t *pmnodep)
@@ -1014,10 +1054,7 @@ void release_pmnode(Pm_t *pm, PmNode_t *pmnodep)
 			}
 		}
 	} else {
-		free_pmportList(pmnodep);
-		if (pmnodep->AllNodesEntry.key)
-			cl_qmap_remove_item(&pm->AllNodes, &pmnodep->AllNodesEntry);
-		vs_pool_free(&pm_pool, pmnodep);
+		free_pmnode(pm, pmnodep);
 	}
 }
 
@@ -1050,10 +1087,11 @@ PmNode_t *allocate_pmnode(Pm_t *pm, Node_t *nodep, Port_t *portp)
 	pmnodep->SystemImageGUID = nodep->nodeInfo.SystemImageGUID;
 	pmnodep->nodeType = nodep->nodeInfo.NodeType;
 	pmnodep->deviceRevision = nodep->nodeInfo.Revision;
-	pmnodep->numPorts= nodep->nodeInfo.NumPorts;	// only used for switch
+	pmnodep->numPorts = nodep->nodeInfo.NumPorts;
 	pmnodep->nodeDesc = nodep->nodeDesc;
 	pmnodep->changed_count = 0;
 	pmnodep->up.swPorts = NULL;
+	pmnodep->up.caPorts = NULL;
 	pmnodep->u.AsReg16 = 0;
 		//PmaGotClassPortInfo = 0;
 	PmUpdateNodePmaCapabilities(pmnodep, nodep, (pm->pmFlags & STL_PM_PROCESS_HFI_COUNTERS));
@@ -1067,7 +1105,7 @@ PmNode_t *allocate_pmnode(Pm_t *pm, Node_t *nodep, Port_t *portp)
 					   	sizeof(PmPort_t*)*(pmnodep->numPorts+1),
 					   	(void*)&pmnodep->up.swPorts);
 		if (status != VSTATUS_OK || ! pmnodep->up.swPorts) {
-			IB_LOG_ERRORRC("Failed to allocate PM Port ptrs rc:", status);
+			IB_LOG_ERRORRC("Failed to allocate PM Switch Port ptrs rc:", status);
 			vs_pool_free(&pm_pool, pmnodep);
 			return NULL;
 		}
@@ -1076,14 +1114,28 @@ PmNode_t *allocate_pmnode(Pm_t *pm, Node_t *nodep, Port_t *portp)
 			Port_t *portp2 = (i==0)?portp:sm_find_node_port(&old_topology, nodep, i);
 			if (sm_valid_port(portp2) && sm_port_active(portp2)
 				&& (NULL == (pmnodep->up.swPorts[i] = allocate_pmport(pm, nodep, portp2, pmnodep)))) {
-				IB_LOG_ERRORRC("Failed to allocate PM Port ptrs rc:", status);
+				IB_LOG_ERRORRC("Failed to allocate PM Switch Port ptr rc:", status);
 				goto cleanup;
 			}
 		}
 	} else {
-		if (NULL == (pmnodep->up.caPortp = allocate_pmport(pm, nodep, portp, pmnodep))) {
-			IB_LOG_ERRORRC("Failed to allocate PM Port ptrs rc:", status);
-			goto cleanup;
+		// allocate numPorts+1 pointers for pmnodep->up.caPorts
+		status = vs_pool_alloc(&pm_pool,
+					   	sizeof(PmPort_t*)*(pmnodep->numPorts+1),
+					   	(void*)&pmnodep->up.caPorts);
+		if (status != VSTATUS_OK || ! pmnodep->up.caPorts) {
+			IB_LOG_ERRORRC("Failed to allocate PM CA Port ptrs rc:", status);
+			vs_pool_free(&pm_pool, pmnodep);
+			return NULL;
+		}
+		memset(pmnodep->up.caPorts, 0, sizeof(PmPort_t*)*(pmnodep->numPorts+1));
+		for (i=0; i<=pmnodep->numPorts; ++i) {
+			Port_t *portp2 = (i == portp->index)?portp:sm_find_node_port(&old_topology, nodep, i);
+			if (sm_valid_port(portp2) && sm_port_active(portp2)
+				&& (NULL == (pmnodep->up.caPorts[i] = allocate_pmport(pm, nodep, portp2, pmnodep)))) {
+				IB_LOG_ERRORRC("Failed to allocate PM CA Port ptr rc:", status);
+				goto cleanup;
+			}
 		}
 	}
 	mi = cl_qmap_insert(&pm->AllNodes, portp->portData->guid, &pmnodep->AllNodesEntry);
@@ -1120,6 +1172,7 @@ PmNode_t *get_pmnodep(Pm_t *pm, Guid_t guid, STL_LID lid)
 			// clear out any previous redirect
 			// be safe, will update capabilities when get class port info again
 			pmnodep->u.s.PmaGotClassPortInfo = 0;
+			pmnodep->u.s.PmaIsVirtualizationSupported = 0;
 #else
 			// Skip getting ClassPortInfo as in Gen1 there are no valid fields
 			pmnodep->u.s.PmaGotClassPortInfo = 1;
@@ -1152,7 +1205,7 @@ PmNode_t *check_pmnodep(Pm_t *pm, Port_t *portp)
 	if (pmnodep
 		&& (pmnodep->NodeGUID != portp->portData->nodePtr->nodeInfo.NodeGUID
 			|| (pmnodep->nodeType != STL_NODE_SW
-				   	&& pmnodep->up.caPortp->guid != portp->portData->guid))) {
+				   	&& ((portp->index <= pmnodep->numPorts) && (pmnodep->up.caPorts[portp->index]->guid != portp->portData->guid))))) {
 		IB_LOG_VERBOSEX("Lid reused, free lid", lid);
 		// still release_pmnode here, if it has any useful history it will have
 		// some references so we should be able to find it again if lid changed
@@ -1178,18 +1231,12 @@ PmNode_t *pm_find_node(PmImage_t *pmimagep, STL_LID lid)
 // Lookup a node in Pm Topology based on nodeguid
 PmNode_t *pm_find_nodeguid(Pm_t *pm, uint64 nodeGUID)
 {
-	uint8 port_num = 0;
-	int j;
-	uint64 portGUID;
 	PmNode_t *pmnodep = NULL;
 	cl_map_item_t *mi;
 
-	for ( j=0; j < 4; j++) {
-		portGUID = (nodeGUID & ~PORTGUID_PNUM_MASK) | (((EUI64)port_num << PORTGUID_PNUM_SHIFT) & PORTGUID_PNUM_MASK);
-		mi = cl_qmap_get(&pm->AllNodes, portGUID);
-		if (mi != cl_qmap_end(&pm->AllNodes)) { // found
-			pmnodep = PARENT_STRUCT(mi, PmNode_t, AllNodesEntry);
-		}
+	mi = cl_qmap_get(&pm->AllNodes, nodeGUID);
+	if (mi != cl_qmap_end(&pm->AllNodes)) { // found
+		pmnodep = PARENT_STRUCT(mi, PmNode_t, AllNodesEntry);
 	}
 	return pmnodep;
 }
@@ -1201,18 +1248,11 @@ PmPort_t *pm_find_port(PmImage_t *pmimagep, STL_LID lid, uint8 portNum)
 {
 	PmNode_t *pmnodep = pm_find_node(pmimagep, lid);
 	if (pmnodep) {
-		if (pmnodep->nodeType == STL_NODE_SW) {
-			if (pmnodep->numPorts < portNum) {
-				return NULL;	// incorrect port number
-			} else {
-				return pmnodep->up.swPorts[portNum];
-			}
+		struct PmPort_s **nodePorts = (pmnodep->nodeType == STL_NODE_SW) ? pmnodep->up.swPorts : pmnodep->up.caPorts;
+		if (pmnodep->numPorts < portNum) {
+			return NULL;	// incorrect port number
 		} else {
-			if (pmnodep->up.caPortp->portNum != portNum) {
-				return NULL;	// incorrect port number
-			} else {
-				return pmnodep->up.caPortp;
-			}
+			return nodePorts[portNum];
 		}
 	}
 	return NULL;
@@ -1233,9 +1273,26 @@ pm_copy_topology_port(Pm_t *pm, Port_t *portp, PmTopoReCalcFlags_t recalc_flags)
 		pmnodep = allocate_pmnode(pm, nodep, portp);
 		if (! pmnodep)
 			return VSTATUS_NOMEM;
-		update_pmnode(pm, pmnodep, nodep, portp);
-		// assumes pmportp->nodep PmaCapabilities already updated
-		pm->Image[pm->SweepIndex].LidMap[portp->portData->lid] = pmnodep;
+
+		if (nodep->nodeInfo.NodeType == STL_NODE_SW) {
+			update_pmnode(pm, pmnodep, nodep, portp);
+			// assumes pmportp->nodep PmaCapabilities already updated
+			pm->Image[pm->SweepIndex].LidMap[portp->portData->lid] = pmnodep;
+		} else {
+			int i;
+			for (i=0; i<=pmnodep->numPorts; ++i) {
+				Port_t *portp2 = (i == portp->index)?portp:sm_find_node_port(&old_topology, nodep, i);
+				if (sm_valid_port(portp2) && sm_port_active(portp2)) {
+					update_pmnode(pm, pmnodep, nodep, portp2);
+					// assumes pmportp->nodep PmaCapabilities already updated
+					pm->Image[pm->SweepIndex].LidMap[portp2->portData->lid] = pmnodep;
+					// One refCount increment per LidMap entry; allocate_pmnode's initial refCount covers the first.
+					if (portp2->portData->lid != portp->portData->lid) {
+						AtomicIncrementVoid(&pmnodep->refCount);
+					}
+				}
+			}
+		}
 	} else if (pmnodep->nodeType == STL_NODE_SW) {
 		// check state on all ports of switch
 		int i;
@@ -1267,8 +1324,32 @@ pm_copy_topology_port(Pm_t *pm, Port_t *portp, PmTopoReCalcFlags_t recalc_flags)
 			}
 		}
 	} else {
+		// check state on all ports of CA
+		int i;
+		PmImage_t *pmimagep = &pm->Image[pm->SweepIndex];
 		update_pmnode(pm, pmnodep, nodep, portp);
-		update_pmport(pm, pmnodep->up.caPortp, nodep, portp, recalc_flags);
+		for (i=0; i<=pmnodep->numPorts; ++i) {
+			Port_t *portp2 = (i == portp->index) ? portp : sm_find_node_port(&old_topology, nodep, i);
+			PmPort_t *pmportp2 = pmnodep->up.caPorts[i];
+			if (! sm_valid_port(portp2) || ! sm_port_active(portp2))
+				portp2 = NULL;
+
+			if (portp2 && ! pmportp2) {
+				pmnodep->up.caPorts[i] = allocate_pmport(pm, nodep, portp2, pmnodep);
+				if (! pmnodep->up.caPorts[i]) {
+					IB_LOG_ERRORRC("Failed to allocate PM Port ptrs rc:", status);
+                    			return VSTATUS_NOMEM;
+				}
+			} else if (! portp2 && pmportp2) {
+				// we can't free port because other images may be using it
+				// so clear out image portinfo and set to Down
+				clear_pmport(pm, pmportp2);
+				//free_pmport(pm, pmportp2);
+				//pmnodep->up.caPorts[i] = NULL;
+			} else if (portp2 && pmportp2) {
+				update_pmport(pm, pmportp2, nodep, portp2, recalc_flags);
+			}
+		}
 	}
 	pmnodep->changed_count = topology_passcount; // topology_changed_count;
 	return status;
@@ -1285,25 +1366,25 @@ uint32 connect_neighbor(Pm_t *pm, PmPort_t *pmportp, PmTopoReCalcFlags_t recalc_
 	boolean isNewNeighbor = TRUE;
 	boolean isPrevPortImageInit = FALSE;
 
-	if (pmportp->neighbor_lid) {
-		new_neighbor = pm_find_port(&pm->Image[pm->SweepIndex], pmportp->neighbor_lid, pmportp->neighbor_portNum);
+	if (portImage->neighbor_lid) {
+		new_neighbor = pm_find_port(&pm->Image[pm->SweepIndex], portImage->neighbor_lid, portImage->neighbor_portNum);
 		if (new_neighbor) {
 			if (prevPortImage && prevPortImage->neighbor == new_neighbor) {
                 IB_LOG_DEBUG1_FMT(__func__,
 					"reconnect neighbors.  lid 0x%x Port %u neighbor lid 0x%x Port %u",
-					pmportp->pmnodep->Image[pm->SweepIndex].lid, pmportp->portNum,
-					new_neighbor->pmnodep->Image[pm->SweepIndex].lid, new_neighbor->portNum);
+					pm_port_lid(pmportp, pm->SweepIndex), pmportp->portNum,
+					pm_port_lid(new_neighbor, pm->SweepIndex), new_neighbor->portNum);
 				isNewNeighbor = FALSE;
 				if (prevPortImage->u.s.Initialized) isPrevPortImageInit = TRUE;
 			} else {
                 IB_LOG_VERBOSE_FMT(__func__,
 					"connect neighbors.  lid 0x%x Port %u neighbor lid 0x%x Port %u",
-					pmportp->pmnodep->Image[pm->SweepIndex].lid, pmportp->portNum,
-					new_neighbor->pmnodep->Image[pm->SweepIndex].lid, new_neighbor->portNum);
+					pm_port_lid(pmportp, pm->SweepIndex), pmportp->portNum,
+					pm_port_lid(new_neighbor, pm->SweepIndex), new_neighbor->portNum);
 			}
 		} else {
 			IB_LOG_VERBOSE_FMT(__func__, "unable to find neighbor of lid 0x%x Port %u",
-				pmportp->pmnodep->Image[pm->SweepIndex].lid, pmportp->portNum);
+				pm_port_lid(pmportp, pm->SweepIndex), pmportp->portNum);
 		}
 	} else {
 		new_neighbor = NULL;
@@ -1342,6 +1423,141 @@ uint32 connect_neighbor(Pm_t *pm, PmPort_t *pmportp, PmTopoReCalcFlags_t recalc_
 	return (portImage->neighbor != NULL);
 }
 
+/*
+ * Copy only sweep-stable VPort values into PM-owned state.  The SM recreates
+ * VPort_t and physPortp with each topology sweep, so neither pointer may be
+ * retained in PmVPort_t.
+ */
+static Status_t
+pm_sync_vport(PmPort_t *pmportp, const VPort_t *vportp, uint32 sweepNum)
+{
+	PmVPort_t *pmvportp;
+	cl_map_item_t *item;
+	boolean resetCounters = FALSE;
+
+	if (!vportp->vnodeInfo.PortGUID)
+		return VSTATUS_BAD;
+
+	item = cl_qmap_get(&pmportp->vportMap, vportp->vnodeInfo.PortGUID);
+	if (item == cl_qmap_end(&pmportp->vportMap)) {
+		Status_t status;
+
+		status = vs_pool_alloc(&pm_pool, sizeof(*pmvportp), (void *)&pmvportp);
+		if (status != VSTATUS_OK || !pmvportp) {
+			IB_LOG_ERRORRC("Failed to allocate PM VPort rc:", status);
+			return VSTATUS_NOMEM;
+		}
+		memset(pmvportp, 0, sizeof(*pmvportp));
+		pmvportp->portGuid = vportp->vnodeInfo.PortGUID;
+		cl_qmap_set_obj(&pmvportp->mapObj, pmvportp);
+		if (cl_qmap_insert(&pmportp->vportMap, pmvportp->portGuid,
+			&pmvportp->mapObj.item) != &pmvportp->mapObj.item) {
+			IB_LOG_ERRORLX("Duplicate PM VPort GUID", pmvportp->portGuid);
+			vs_pool_free(&pm_pool, pmvportp);
+			return VSTATUS_BAD;
+		}
+		resetCounters = TRUE;
+	} else {
+		pmvportp = (PmVPort_t *)cl_qmap_obj((cl_map_obj_t *)item);
+		resetCounters = pmvportp->lid != vportp->lid ||
+			pmvportp->vportIndex != vportp->vportIndex;
+	}
+
+	if (resetCounters) {
+		/* A new address or index has no valid counter baseline. */
+		memset(pmvportp->prevCtr, 0, sizeof(pmvportp->prevCtr));
+		memset(pmvportp->currCtr, 0, sizeof(pmvportp->currCtr));
+		memset(pmvportp->deltaCtr, 0, sizeof(pmvportp->deltaCtr));
+		pmvportp->lastErrStatus = VSTATUS_OK;
+	}
+	pmvportp->vportIndex = vportp->vportIndex;
+	pmvportp->lid = vportp->lid;
+	pmvportp->lidRequired = vportp->lidRequired;
+	pmvportp->portState = vportp->portState;
+	pmvportp->lastSeenSweep = sweepNum;
+	pmvportp->valid = TRUE;
+
+	return VSTATUS_OK;
+}
+
+static void
+pm_prune_vport_map(PmPort_t *pmportp, uint32 sweepNum)
+{
+	cl_map_item_t *item;
+
+	for (item = cl_qmap_head(&pmportp->vportMap);
+		item != cl_qmap_end(&pmportp->vportMap); ) {
+		PmVPort_t *pmvportp =
+			(PmVPort_t *)cl_qmap_obj((cl_map_obj_t *)item);
+
+		item = cl_qmap_next(item);
+		if (pmvportp->lastSeenSweep != sweepNum) {
+			cl_qmap_remove_item(&pmportp->vportMap, &pmvportp->mapObj.item);
+			vs_pool_free(&pm_pool, pmvportp);
+		}
+	}
+}
+
+/*
+ * old_topology.vportMap is fabric-global, so scan it once after all physical
+ * ports have been copied rather than rescanning it for every HFI port.
+ */
+static Status_t
+pm_topology_sync_vports(Pm_t *pm)
+{
+	PmImage_t *pmimagep = &pm->Image[pm->SweepIndex];
+	cl_map_item_t *item;
+	cl_map_item_t *nodeItem;
+
+	if (old_topology.vportMap) {
+		for (item = cl_qmap_head(old_topology.vportMap);
+			item != cl_qmap_end(old_topology.vportMap); item = cl_qmap_next(item)) {
+			VPort_t *vportp = (VPort_t *)cl_qmap_obj((cl_map_obj_t *)item);
+			Port_t *physPortp;
+			PmPort_t *pmportp;
+			Status_t status;
+
+			if (!vportp || vportp->vportIndex == 0 || !vportp->guidValid ||
+				!vportp->lidRequired || !vportp->lid || !vportp->vportStateValid ||
+				vportp->portState != IB_PORT_ACTIVE)
+				continue;
+
+			physPortp = vportp->physPortp;
+			if (!physPortp || !sm_valid_port(physPortp) ||
+				!sm_port_active(physPortp) ||
+				physPortp->portData->nodePtr->nodeInfo.NodeType != STL_NODE_FI)
+				continue;
+
+			pmportp = pm_find_port(pmimagep, physPortp->portData->lid,
+				physPortp->index);
+			if (!pmportp)
+				continue;
+
+			status = pm_sync_vport(pmportp, vportp, pm->NumSweeps);
+			if (status != VSTATUS_OK)
+				return status;
+		}
+	}
+
+	/* Prune entries not refreshed by this PM sweep, including disappeared HFIs. */
+	for (nodeItem = cl_qmap_head(&pm->AllNodes);
+		nodeItem != cl_qmap_end(&pm->AllNodes); nodeItem = cl_qmap_next(nodeItem)) {
+		PmNode_t *pmnodep = PARENT_STRUCT(nodeItem, PmNode_t, AllNodesEntry);
+		uint8 portNum;
+
+		if (pmnodep->nodeType != STL_NODE_FI || !pmnodep->up.caPorts)
+			continue;
+		for (portNum = 0; portNum <= pmnodep->numPorts; ++portNum) {
+			PmPort_t *pmportp = pmnodep->up.caPorts[portNum];
+
+			if (pmportp)
+				pm_prune_vport_map(pmportp, pm->NumSweeps);
+		}
+	}
+
+	return VSTATUS_OK;
+}
+
 // copy all the ports which are in the new SM topology
 // does not handle disappeared ports
 static Status_t
@@ -1377,7 +1593,28 @@ pm_topology_copy_active_ports(Pm_t *pm, PmTopoReCalcFlags_t recalc_flags)
 		}
 	}
 
+	if (pm_topology_sync_vports(pm) != VSTATUS_OK)
+		return VSTATUS_NOMEM;
+
     return VSTATUS_OK;
+}
+
+// Is lid one of the node's current LIDs?  A failing LidMap entry is stale:
+// the SM reassigned the LID or the port is no longer active.
+static boolean pm_is_current_lid(PmNode_t *pmnodep, STL_LID lid, uint32 imageIndex)
+{
+	int i;
+
+	if (pmnodep->nodeType == STL_NODE_SW)
+		return lid == pmnodep->Image[imageIndex].lid;
+	if (!pmnodep->up.caPorts)
+		return 0;
+	for (i=0; i<=pmnodep->numPorts; ++i) {
+		PmPort_t *pmportp = pmnodep->up.caPorts[i];
+		if (pmportp && pmportp->Image[imageIndex].lid == lid && pmportp->Image[imageIndex].u.s.active)
+			return 1;
+	}
+	return 0;
 }
 
 // re-connect neighbors and free disappeared ports
@@ -1401,15 +1638,54 @@ void pm_topology_reconnect(Pm_t *pm, PmImage_t *pmimagep, PmTopoReCalcFlags_t re
 			pmimagep->LidMap[lid] = NULL;
 			continue;
 		}
-		if (pmnodep->nodeType == STL_NODE_SW) {
-			uint8 i;
-			for (i=0; i<= pmnodep->numPorts; ++i) {
-				PmPort_t *pmportp = pmnodep->up.swPorts[i];
-				if (pmportp)	// clear_pmport will setup so no neighbor
-					pmimagep->NumLinks += connect_neighbor(pm, pmportp, recalc_flags);
+
+		// The node is still present, but this LID is no longer one of its LIDs
+		// (SM reassigned the LID or the port went away).  Drop the stale entry
+		// and the reference it held so the node is not processed under the old
+		// LID.  Do not use release_pmnode(): the node is still live under its
+		// current LID(s), so its ports must stay in their groups.
+		//
+		// Invariant: every LidMap entry holds exactly one reference (one from
+		// get_pmnodep per entry added by check_pmnodep, or one per distinct LID
+		// taken in pm_copy_topology_port for a new CA).  The node was refreshed
+		// this sweep (changed_count matched above), and for each active LIDed
+		// port seen, pm_copy_topology_port left the node in LidMap at that
+		// port's current LID.  So the node always has at least one current
+		// entry whose reference is not the one dropped here, and the decrement
+		// below cannot reach 0.
+		//
+		// The zero check is purely defensive.  It is only reachable if the
+		// invariant is already broken.  In that case the node is freed, so any
+		// other LidMap entries which still point at it are cleared first so
+		// they cannot dangle.
+		if (! pm_is_current_lid(pmnodep, lid, pm->SweepIndex)) {
+			IB_LOG_VERBOSEX("stale lid, drop Lid:", lid);
+			pmimagep->LidMap[lid] = NULL;
+			if (AtomicDecrement(&pmnodep->refCount) == 0) {
+				STL_LID otherLid;
+
+				IB_LOG_WARN_FMT(__func__,
+					"Node Guid "FMT_U64" lost last reference dropping stale LID 0x%x",
+					pmnodep->NodeGUID, lid);
+				for (otherLid = 1; otherLid <= pmimagep->maxLid; ++otherLid) {
+					if (pmimagep->LidMap[otherLid] == pmnodep)
+						pmimagep->LidMap[otherLid] = NULL;
+				}
+				free_pmnode(pm, pmnodep);
 			}
-		} else {
-			pmimagep->NumLinks += connect_neighbor(pm, pmnodep->up.caPortp, recalc_flags);
+			continue;
+		}
+
+		// Process a multi-port HFI once to avoid over-counting NumLinks.
+		if (! pm_is_primary_lid(pmnodep, lid, pm->SweepIndex))
+			continue;
+
+		struct PmPort_s **nodePorts = (pmnodep->nodeType == STL_NODE_SW) ? pmnodep->up.swPorts : pmnodep->up.caPorts;
+		uint8 i;
+		for (i=0; i<= pmnodep->numPorts; ++i) {
+			PmPort_t *pmportp = nodePorts[i];
+			if (pmportp)	// clear_pmport will setup so no neighbor
+				pmimagep->NumLinks += connect_neighbor(pm, pmportp, recalc_flags);
 		}
 	}
 	// for simplicity during loop we counted both sides of each link
@@ -1491,7 +1767,7 @@ static FSTATUS pm_copy_topology(Pm_t *pm, PmTopoReCalcFlags_t recalc_flags)
 
 #ifdef __VXWORKS__
     if (old_topology.num_nodes >= MAX_SUBNET_SIZE) {
-        // a SM shutdown race condition exists, so as a safty precaution
+        // a SM shutdown race condition exists, so as a safety precaution
         // verify the fabric size.
         IB_LOG_ERROR_FMT(__func__, "TT: aborting - fabric size exceeds the %d maximum nodes supported by the ESM", MAX_SUBNET_SIZE);
         pm_shutdown = TRUE;
@@ -1627,7 +1903,7 @@ static FSTATUS pm_copy_topology(Pm_t *pm, PmTopoReCalcFlags_t recalc_flags)
 		// re-connect neighbors and free disappeared ports
 		pm_topology_reconnect(pm, pmimagep, recalc_flags);
 
-		// copy sm Infomation
+		// copy sm Information
 		pm_sminfo_copy(pm);
 	}
 	return ret;
@@ -2107,41 +2383,22 @@ FSTATUS rebuildComposite(PmCompositeImage_t *cimg, unsigned char *data, uint32 h
 		}
 		if (cimg->nodes[i]->numPorts == 0)
 			continue;
-		if (cimg->nodes[i]->nodeType == STL_NODE_SW) {
-			cimg->nodes[i]->ports = calloc(1, (sizeof(cimg->nodes[i]->ports)*(cimg->nodes[i]->numPorts + 1)));
-			if (!cimg->nodes[i]->ports) {
-				return FINSUFFICIENT_MEMORY;
-			}
-			// Ports
-			for (j = 0; j <= cimg->nodes[i]->numPorts; j++) {
-				cimg->nodes[i]->ports[j] = calloc(1, sizeof(PmCompositePort_t));
-				if (!cimg->nodes[i]->ports[j]) {
-					return FINSUFFICIENT_MEMORY;
-				}
-				if (history_version == PM_HISTORY_VERSION) {
-					memcpy(cimg->nodes[i]->ports[j], loc, sizeof(PmCompositePort_t));
-					loc += sizeof(PmCompositePort_t);
-#ifndef __VXWORKS__
-				} else if (history_version == PM_HISTORY_VERSION_OLD) {
-					loc += PaSthOldCompositePortToCurrent(cimg->nodes[i]->ports[j], loc);
-#endif /* __VXWORKS__ */
-				}
-			}
-		} else {
-			cimg->nodes[i]->ports = calloc(1, sizeof(cimg->nodes[i]->ports));
-			if (!cimg->nodes[i]->ports) {
-				return FINSUFFICIENT_MEMORY;
-			}
-			cimg->nodes[i]->ports[0] = calloc(1, sizeof(PmCompositePort_t));
-			if (!cimg->nodes[i]->ports[0]) {
+		cimg->nodes[i]->ports = calloc(1, (sizeof(cimg->nodes[i]->ports)*(cimg->nodes[i]->numPorts + 1)));
+		if (!cimg->nodes[i]->ports) {
+			return FINSUFFICIENT_MEMORY;
+		}
+		// Ports
+		for (j = 0; j <= cimg->nodes[i]->numPorts; j++) {
+			cimg->nodes[i]->ports[j] = calloc(1, sizeof(PmCompositePort_t));
+			if (!cimg->nodes[i]->ports[j]) {
 				return FINSUFFICIENT_MEMORY;
 			}
 			if (history_version == PM_HISTORY_VERSION) {
-				memcpy(cimg->nodes[i]->ports[0], loc, sizeof(PmCompositePort_t));
+				memcpy(cimg->nodes[i]->ports[j], loc, sizeof(PmCompositePort_t));
 				loc += sizeof(PmCompositePort_t);
 #ifndef __VXWORKS__
 			} else if (history_version == PM_HISTORY_VERSION_OLD) {
-				loc += PaSthOldCompositePortToCurrent(cimg->nodes[i]->ports[0], loc);
+				loc += PaSthOldCompositePortToCurrent(cimg->nodes[i]->ports[j], loc);
 #endif /* __VXWORKS__ */
 			}
 		}
@@ -2166,13 +2423,13 @@ FSTATUS rebuildComposite(PmCompositeImage_t *cimg, unsigned char *data, uint32 h
 *   	computeFlatSize)
 *************************************************************************************/
 static FSTATUS flattenComposite(PmCompositeImage_t *cimg, unsigned char *data, uint32 history_version) {
+	int i, j;
+	unsigned char *loc = data;
 	//TODO: probably should figure out a way to check for overflow?
 	if (!data) {
 		IB_LOG_WARN0("Unable to flatten image");
 		return FINVALID_PARAMETER;
 	}
-	int i;
-	unsigned char *loc = data;
 	if (history_version == PM_HISTORY_VERSION) {
 		// Copy everything except for the node pointer at the end of the struct
 		memcpy(loc, cimg, sizeof(PmCompositeImage_t) - sizeof(PmCompositeNode_t **));
@@ -2194,22 +2451,13 @@ static FSTATUS flattenComposite(PmCompositeImage_t *cimg, unsigned char *data, u
 		if (!cnode->ports) 
 			continue;
 		// copy every port
-		int j;
-		if (cnode->nodeType == STL_NODE_SW) {
-			for (j = 0; j <= cnode->numPorts; j++) {
-				PmCompositePort_t *cport = cnode->ports[j];
-				if (!cport)
-					continue;
-				// copy everything for the port
-				memcpy(loc, cport, sizeof(PmCompositePort_t));
-				// update the location pointer
-				loc += sizeof(PmCompositePort_t);
-			}
-		} else {
-			PmCompositePort_t *cport = cnode->ports[0];
-			if (!cport) 
+		for (j = 0; j <= cnode->numPorts; j++) {
+			PmCompositePort_t *cport = cnode->ports[j];
+			if (!cport)
 				continue;
+			// copy everything for the port
 			memcpy(loc, cport, sizeof(PmCompositePort_t));
+			// update the location pointer
 			loc += sizeof(PmCompositePort_t);
 		}
 	}
@@ -2243,10 +2491,11 @@ static PmCompositePort_t *createCompositePort(PmPort_t *port, PmCompositeImage_t
 	// set the values
 	cport->guid = port->guid;
 	cport->portNum = port->portNum;
+	cport->lid = port->Image[imageIndex].lid;
 	cport->u.AsReg32 = port->Image[imageIndex].u.AsReg32;
 
 	if (port->Image[imageIndex].neighbor && port->Image[imageIndex].neighbor->pmnodep) {
-		cport->neighborLid = port->Image[imageIndex].neighbor->pmnodep->Image[imageIndex].lid;
+		cport->neighborLid = pm_port_lid(port->Image[imageIndex].neighbor, imageIndex);
 		cport->neighborPort = port->Image[imageIndex].neighbor->portNum;
 	} else {
 		cport->neighborLid = 0;
@@ -2313,6 +2562,7 @@ static PmCompositePort_t *createCompositePort(PmPort_t *port, PmCompositeImage_t
 *************************************************************************************/ 
 static PmCompositeNode_t *createCompositeNode(PmNode_t *node, PmCompositeImage_t *cimg, uint64 imageIndex) {
 	PmCompositeNode_t *cnode;
+	int i;
 
 	cnode = calloc(1, sizeof(PmCompositeNode_t));
 	if (!cnode) 
@@ -2329,56 +2579,35 @@ static PmCompositeNode_t *createCompositeNode(PmNode_t *node, PmCompositeImage_t
 	cnode->nodeType = node->nodeType;
 	cnode->numPorts = node->numPorts;
 
+	cnode->PmaIsNodeClocksSupported = node->u.s.PmaIsNodeClocksSupported;
 
-	if (node->nodeType == STL_NODE_SW) {
-		// use numPorts+1 because of port 0
-		cnode->ports = calloc(1, (sizeof(cnode->ports)*(node->numPorts+1)));
-		if (!(cnode->ports)) {
-			free(cnode);
-			return NULL;
-		}
-		int i;
-		for (i = 0; i <= node->numPorts; i++) {
-			cnode->ports[i] = createCompositePort(node->up.swPorts[i], cimg, imageIndex);
-			if (!cnode->ports[i]) 
-				goto cleanup;
-			cimg->numPorts++;
-		}
-	} else {
-		// only 1 port
-		cnode->ports = calloc(1, sizeof(cnode->ports));
-		if (!(cnode->ports)) {
-			free(cnode);
-			return NULL;
-		}
-		cnode->ports[0] = createCompositePort(node->up.caPortp, cimg, imageIndex);
-		if (!cnode->ports[0])
+	struct PmPort_s **nodePorts = (node->nodeType == STL_NODE_SW) ? node->up.swPorts : node->up.caPorts;
+
+	// use numPorts+1: port indices are 1-based; index 0 is the switch
+	// management port or an empty slot for HFI/RTR
+	cnode->ports = calloc(1, (sizeof(cnode->ports)*(node->numPorts+1)));
+	if (!(cnode->ports)) {
+		free(cnode);
+		return NULL;
+	}
+	for (i = 0; i <= node->numPorts; i++) {
+		cnode->ports[i] = createCompositePort(nodePorts[i], cimg, imageIndex);
+		if (!cnode->ports[i]) 
 			goto cleanup;
-
 		cimg->numPorts++;
 	}
 
 	return cnode;
 
 cleanup:
-	if (cnode->nodeType == STL_NODE_SW) {
-		int i;
-		for (i = 0; i <= cnode->numPorts; i++) {
-			if (cnode->ports[i]) {
-				free(cnode->ports[i]);
-				cnode->ports[i] = NULL;
-			}
+	for (i = 0; i <= cnode->numPorts; i++) {
+		if (cnode->ports[i]) {
+			free(cnode->ports[i]);
+			cnode->ports[i] = NULL;
 		}
-		free(cnode->ports);
-		cnode->ports = NULL;
-	} else {
-		if (cnode->ports[0]) {
-			free(cnode->ports[0]);
-			cnode->ports[0] = NULL;
-		}
-		free(cnode->ports);
-		cnode->ports = NULL;
 	}
+	free(cnode->ports);
+	cnode->ports = NULL;
 	free(cnode);
 	return NULL;
 }
@@ -2452,27 +2681,16 @@ void PmFreeComposite(PmCompositeImage_t *cimg) {
 			PmCompositeNode_t *cnode = cimg->nodes[i];
 			if (!cnode) 
 				continue;
-			if (cnode->nodeType == STL_NODE_SW) {
-				if (cnode->ports) {
-					int j;
-					for (j = 0; j <= cnode->numPorts; j++) {
-						if (cnode->ports[j]) {
-							free(cnode->ports[j]);
-							cnode->ports[j] = NULL;
-						}
+			if (cnode->ports) {
+				int j;
+				for (j = 0; j <= cnode->numPorts; j++) {
+					if (cnode->ports[j]) {
+						free(cnode->ports[j]);
+						cnode->ports[j] = NULL;
 					}
-					free(cnode->ports);
-					cnode->ports = NULL;
 				}
-			} else {
-				if (cnode->ports) {
-					if (cnode->ports[0]) {
-						free(cnode->ports[0]);
-						cnode->ports[0] = NULL;
-					}
-					free(cnode->ports);
-					cnode->ports = NULL;
-				}
+				free(cnode->ports);
+				cnode->ports = NULL;
 			}
 			free(cnode);
 			cimg->nodes[i] = NULL;
@@ -2506,7 +2724,7 @@ PmCompositeImage_t *PmCreateComposite(Pm_t *pm, uint32 imageIndex, uint8 isCompr
 	if (!cimg)
 		return NULL;
 
-	// intialize some of the header fields
+	// initialize some of the header fields
 	cimg->header.common.historyVersion = PM_HISTORY_VERSION;
 	cimg->header.common.isCompressed = isCompressed;
 	cimg->header.common.imagesPerComposite = 1;
@@ -2686,9 +2904,9 @@ FSTATUS compoundImage(Pm_t *pm, uint32 imageIndex, PmCompositeImage_t *cimg) {
 
 		if (!node || !cnode || (cnode->NodeGUID != node->NodeGUID)) continue;
 
-		for (j = 0; j < cnode->numPorts; ++j){
+		for (j = 0; j <= cnode->numPorts; j++) {
 			PmCompositePort_t *cport = cnode->ports[j];
-			PmPort_t *port = node->nodeType == STL_NODE_SW ? node->up.swPorts[j] : node->up.caPortp;
+			PmPort_t *port = node->nodeType == STL_NODE_SW ? node->up.swPorts[j] : node->up.caPorts[j];
 
 			if (!port || !cport) continue;
 
@@ -2708,6 +2926,19 @@ FSTATUS compoundImage(Pm_t *pm, uint32 imageIndex, PmCompositeImage_t *cimg) {
     	sth - Short Term History
 
 *************************************************************************************/ 
+#define clearLoadedImage_FreePorts(PORTS) {	\
+	int j;	\
+	for (j = 0; j <= pmnodep->numPorts; j++) {	\
+		PmPort_t *pmportp = PORTS[j];	\
+		if (pmportp) {	\
+			free(pmportp);	\
+			PORTS[j] = NULL;	\
+		}	\
+	}	\
+	free(PORTS);	\
+	PORTS = NULL;	\
+}
+
 void clearLoadedImage(PmShortTermHistory_t *sth) {
 	int i;
 	if (sth->LoadedImage.img) {
@@ -2717,23 +2948,9 @@ void clearLoadedImage(PmShortTermHistory_t *sth) {
 				if (!pmnodep) 
 					continue;
 				if (pmnodep->nodeType == STL_NODE_SW) {
-					if (pmnodep->up.swPorts) {
-						int j;
-						for (j = 0; j <= pmnodep->numPorts; j++) {
-							PmPort_t *pmportp = pmnodep->up.swPorts[j];
-							if (pmportp) {
-								free(pmportp);
-								pmnodep->up.swPorts[j] = NULL;
-							}
-						}
-						free(pmnodep->up.swPorts);
-						pmnodep->up.swPorts = NULL;
-					}
+					clearLoadedImage_FreePorts(pmnodep->up.swPorts);
 				} else {
-					if (pmnodep->up.caPortp) {
-						free(pmnodep->up.caPortp);
-						pmnodep->up.caPortp = NULL;
-					}
+					clearLoadedImage_FreePorts(pmnodep->up.caPorts);
 		 		}
 				free(pmnodep);
 				sth->LoadedImage.img->LidMap[i] = NULL;
@@ -2795,10 +3012,10 @@ PmPort_t *PmReconstitutePortImage(PmImage_t *img, PmCompositePort_t *cport) {
 	}
 	pmportp->guid = cport->guid;
 	pmportp->portNum = cport->portNum;
+	pmportp->Image[0].lid = cport->lid;
 	pmportp->Image[0].u.AsReg32 = cport->u.AsReg32;
-	// neighbors will be handled later, store the lid/port in the temp fields
-	pmportp->neighbor_lid = cport->neighborLid;
-	pmportp->neighbor_portNum = cport->neighborPort;
+	pmportp->Image[0].neighbor_lid = cport->neighborLid;
+	pmportp->Image[0].neighbor_portNum = cport->neighborPort;
 	pmportp->Image[0].numVFs = cport->numVFs;
 	pmportp->Image[0].numGroups = cport->numGroups;
 	pmportp->Image[0].InternalBitMask = cport->InternalBitMask;
@@ -2838,6 +3055,39 @@ PmPort_t *PmReconstitutePortImage(PmImage_t *img, PmCompositePort_t *cport) {
     	The reconstituted node
  
 *************************************************************************************/ 
+#define PmReconstituteNodeImage_InitPorts(PORTS) {	\
+	PORTS = calloc(1, sizeof(PmPort_t*)*(pmnodep->numPorts+1));	\
+	if (!PORTS) {	\
+		free(pmnodep);	\
+		return NULL;	\
+	}	\
+	int i;	\
+	for (i = 0; i <= pmnodep->numPorts; i++) {	\
+		if (!cnode->ports[i])	\ 
+			continue;	\
+		PORTS[i] = PmReconstitutePortImage(img, cnode->ports[i]);	\
+		if (!PORTS[i]) {	\
+			/* reconstituting the port failed!!! */	\
+			goto cleanup;	\
+		}	\
+	}	\
+}
+
+#define PmReconstituteNodeImage_FreePorts(PORTS) {	\
+	if (PORTS) {	\
+		int j;	\
+		for (j = 0; j <= pmnodep->numPorts; j++) {	\
+			PmPort_t *pmportp = PORTS[j];	\
+			if (pmportp) {	\
+				free(pmportp);	\
+				PORTS[j] = NULL;	\
+			}	\
+		}	\
+		free(PORTS);	\
+		PORTS = NULL;	\
+	}	\
+}
+
 PmNode_t *PmReconstituteNodeImage(PmImage_t *img, PmCompositeNode_t *cnode) {
 	PmNode_t *pmnodep;
 
@@ -2859,54 +3109,23 @@ PmNode_t *PmReconstituteNodeImage(PmImage_t *img, PmCompositeNode_t *cnode) {
 	pmnodep->SystemImageGUID = cnode->SystemImageGUID;
 	pmnodep->Image[0].lid = cnode->lid;
 
+	pmnodep->u.s.PmaIsNodeClocksSupported = cnode->PmaIsNodeClocksSupported;
 
 	// ports
-	if (cnode->ports) {			
+	if (cnode->ports) {
 		if (pmnodep->nodeType == STL_NODE_SW) {
-			pmnodep->up.swPorts = calloc(1, sizeof(PmPort_t*)*(pmnodep->numPorts+1));
-			if (!pmnodep->up.swPorts) {
-				free(pmnodep);
-				return NULL;
-			}
-			int i;
-			for (i = 0; i <= pmnodep->numPorts; i++) {
-				if (!cnode->ports[i]) 
-					continue;
-				pmnodep->up.swPorts[i] = PmReconstitutePortImage(img, cnode->ports[i]);
-				if (!pmnodep->up.swPorts[i]) {
-					//reconstituting the port failed!!!
-					goto cleanup;
-				}
-			}
+			PmReconstituteNodeImage_InitPorts(pmnodep->up.swPorts);
 		} else {
-			pmnodep->up.caPortp = PmReconstitutePortImage(img, cnode->ports[0]);
-			if (!pmnodep->up.caPortp) {
-				//reconstituting the port failed!!!
-				goto cleanup;
-			}
+			PmReconstituteNodeImage_InitPorts(pmnodep->up.caPorts);
 		}
 	}
 	return pmnodep;
 
 cleanup:
 	if (pmnodep->nodeType == STL_NODE_SW) {
-		if (pmnodep->up.swPorts) {
-			int j;
-			for (j = 0; j <= pmnodep->numPorts; j++) {
-				PmPort_t *pmportp = pmnodep->up.swPorts[j];
-				if (pmportp) {
-					free(pmportp);					
-					pmnodep->up.swPorts[j] = NULL;
-				}
-			}
-			free(pmnodep->up.swPorts);
-			pmnodep->up.swPorts = NULL;
-		}
+		PmReconstituteNodeImage_FreePorts(pmnodep->up.swPorts);
 	} else {
-		if (pmnodep->up.caPortp) {
-			free(pmnodep->up.caPortp);	
-			pmnodep->up.caPortp = NULL;
-		}
+		PmReconstituteNodeImage_FreePorts(pmnodep->up.caPorts);
 	}
 	free(pmnodep);
 	return NULL;
@@ -3005,6 +3224,7 @@ FSTATUS PmReconstitute(PmShortTermHistory_t *sth, PmCompositeImage_t *cimg) {
 	}
 
 	// need to go back and fill in the neighbor info for each port
+	// STH reconstituted ports have only one image slot; Image[0] is correct here.
 	for (i = 0; i <= sth->LoadedImage.img->maxLid; i++) {
 		PmNode_t *pmnodep = sth->LoadedImage.img->LidMap[i];
 		if (!pmnodep) 
@@ -3016,21 +3236,27 @@ FSTATUS PmReconstitute(PmShortTermHistory_t *sth, PmCompositeImage_t *cimg) {
 				if (!pmportp) 
 					continue;
 				// find the neighbor
-				if (pmportp->neighbor_lid != 0) {
-					pmportp->Image[0].neighbor = pm_find_port(sth->LoadedImage.img, pmportp->neighbor_lid, pmportp->neighbor_portNum);
+				if (pmportp->Image[0].neighbor_lid != 0) {
+					pmportp->Image[0].neighbor = pm_find_port(sth->LoadedImage.img, pmportp->Image[0].neighbor_lid, pmportp->Image[0].neighbor_portNum);
 					// I supposed it is okay for neighbor to be NULL? 
 				}
 				// set the node
 				pmportp->pmnodep = pmnodep;
 			}
 		} else {
-			PmPort_t *pmportp= pmnodep->up.caPortp;
-			if (!pmportp) 
-				continue;
-			if (pmportp->neighbor_lid != 0) {
-				pmportp->Image[0].neighbor = pm_find_port(sth->LoadedImage.img, pmportp->neighbor_lid, pmportp->neighbor_portNum);
+			int j;
+			for (j = 0; j <= pmnodep->numPorts; j++) {
+				PmPort_t *pmportp = pmnodep->up.caPorts[j];
+				if (!pmportp) 
+					continue;
+				// find the neighbor
+				if (pmportp->Image[0].neighbor_lid != 0) {
+					pmportp->Image[0].neighbor = pm_find_port(sth->LoadedImage.img, pmportp->Image[0].neighbor_lid, pmportp->Image[0].neighbor_portNum);
+					// I supposed it is okay for neighbor to be NULL? 
+				}
+				// set the node
+				pmportp->pmnodep = pmnodep;
 			}
-			pmportp->pmnodep = pmnodep;
 		}
 	}
 
@@ -3047,7 +3273,7 @@ cleanup:
 *	Inputs:
 *		ch - PmHistoryHeaderCommon_t from composite image or History Record.
 *
-*	This function will modify imageIDs contained in the the given header structure 
+ *	This function will modify imageIDs contained in the given header structure
 *	to indicate they originated from a disk stored image. 
 *************************************************************************************/ 
 static void markImagesAsDisk(PmHistoryHeaderCommon_t *ch)
@@ -3266,7 +3492,7 @@ FSTATUS PmFreezeComposite(Pm_t *pm, PmHistoryRecord_t *record, int *idx) {
 
 *************************************************************************************/
 FSTATUS PmFreezeCurrent(Pm_t *pm, int *idx) {
-	int i;
+	int i, j;
 	boolean isFound = FALSE;
 
 	*idx = -1;
@@ -3332,41 +3558,24 @@ FSTATUS PmFreezeCurrent(Pm_t *pm, int *idx) {
 		}
 		memcpy(cimg->nodes[i], pm->ShortTermHistory.currentComposite->nodes[i], (sizeof(PmCompositeNode_t) - sizeof(PmCompositePort_t**)));
 		if (pm->ShortTermHistory.currentComposite->nodes[i]->ports) {
-			if (cimg->nodes[i]->nodeType == STL_NODE_SW) {
-				// node is a switch
-				cimg->nodes[i]->ports = calloc(1, (sizeof(cimg->nodes[i]->ports) * (cimg->nodes[i]->numPorts + 1)));
-				if (!cimg->nodes[i]->ports) {
+			cimg->nodes[i]->ports = calloc(1, (sizeof(cimg->nodes[i]->ports) * (cimg->nodes[i]->numPorts + 1)));
+			if (!cimg->nodes[i]->ports) {
+				status = FINSUFFICIENT_MEMORY;
+				goto error;
+			}
+			// fill in the ports
+			for (j = 0; j <= cimg->nodes[i]->numPorts; j++) {
+				if (!pm->ShortTermHistory.currentComposite->nodes[i]->ports[j]) {
+					IB_LOG_ERROR_FMT(__func__, "Trying to freeze current composite at node index %d, but it is missing port %d", i, j);
+					status = FERROR;
+					goto error;
+				}
+				cimg->nodes[i]->ports[j] = calloc(1, sizeof(PmCompositePort_t));
+				if (!cimg->nodes[i]->ports[j]) {
 					status = FINSUFFICIENT_MEMORY;
 					goto error;
 				}
-				// fill in the ports
-				int j;
-				for (j = 0; j <= cimg->nodes[i]->numPorts; j++) {
-					if (!pm->ShortTermHistory.currentComposite->nodes[i]->ports[j]) {
-						IB_LOG_ERROR_FMT(__func__, "Trying to freeze current composite at node index %d, but it is missing port %d", i, j);
-						status = FERROR;
-						goto error;
-					}
-					cimg->nodes[i]->ports[j] = calloc(1, sizeof(PmCompositePort_t));
-					if (!cimg->nodes[i]->ports[j]) {
-						status = FINSUFFICIENT_MEMORY;
-						goto error;
-					}
-					memcpy(cimg->nodes[i]->ports[j], pm->ShortTermHistory.currentComposite->nodes[i]->ports[j], sizeof(PmCompositePort_t));
-				}
-			} else {
-				// node is an hfi
-				cimg->nodes[i]->ports = calloc(1, sizeof(cimg->nodes[i]->ports));
-				if (!cimg->nodes[i]->ports) {
-					status = FINSUFFICIENT_MEMORY;
-					goto error;
-				}
-				cimg->nodes[i]->ports[0] = calloc(1, sizeof(PmCompositePort_t));
-				if (!cimg->nodes[i]->ports[0]) {
-					status = FINSUFFICIENT_MEMORY;
-					goto error;
-				}
-				memcpy(cimg->nodes[i]->ports[0], pm->ShortTermHistory.currentComposite->nodes[i]->ports[0], sizeof(PmCompositePort_t));
+				memcpy(cimg->nodes[i]->ports[j], pm->ShortTermHistory.currentComposite->nodes[i]->ports[j], sizeof(PmCompositePort_t));
 			}
 		}
 
@@ -3770,7 +3979,7 @@ FSTATUS injectHistoryFile(Pm_t *pm, char *filename, uint8_t *buffer, uint32_t fi
 	uint32 i;
 	uint32 cindex = pSth->currentRecordIndex;
 	uint32 stop;
-	uint32 len; // Don't compare the file extention
+	uint32 len; // Don't compare the file extension
 	char newfilename[PM_HISTORY_FILENAME_LEN];
 
 	if (strstr(filename, ".hist")) {
@@ -4419,8 +4628,10 @@ void writeImageToBuffer(Pm_t *pm, uint32 histindex, uint8_t isCompressed, uint8_
 // non-static is temporary
 boolean PmCompareHFIPort(PmImage_t *pmimagep, PmPort_t *pmportp, char *groupName)
 {
-	return (pmportp->pmnodep->nodeType == STL_NODE_FI
-			&& ! (pmportp->capmask & PI_CM_IS_DEVICE_MGT_SUPPORTED));
+	// All fabric interfaces (STL_NODE_FI) are included in the HFIs group.
+	// Both HCAs (Host Channel Adapters) and TCAs (Target Channel Adapters)
+	// are captured here.
+	return (pmportp->pmnodep->nodeType == STL_NODE_FI);
 }
 
 #if 0 // TFI not included in Gen1
@@ -4809,7 +5020,7 @@ void PmDestroy(Pm_t *pm)
 // After all individual ports have been tabulated, we tabulate totals for
 // all groups.  We must do this after port tabulation because some counters
 // need to look at both sides of a link to pick the max or combine error
-// counters.  Hence we could not accuratly indicate buckets nor totals for a
+// counters.  Hence we could not accurately indicate buckets nor totals for a
 // group until first pass through all ports has been completed.
 //
 // caller should have imageLock held write for this image and
@@ -4829,6 +5040,10 @@ static void PmFinalizeAllPortStats(Pm_t *pm)
 	(void)vs_wrlock(&pm->totalsLock);
 
 	for_all_pmnodes(pmimagep, pmnodep, lid) {
+		// Finalize a multi-port HFI only once; PmFinalizePortStats is not
+		// idempotent (RunningTotals, DowngradedPorts, ErrorInfoPorts).
+		if (! pm_is_primary_lid(pmnodep, lid, pm->SweepIndex))
+			continue;
 		for_all_pmports(pmnodep, pmportp, portnum) {
 			if (pmportp && !pmportp->u.s.PmaAvoid) {
 				PmFinalizePortStats(pm, pmportp, pm->SweepIndex);
@@ -4864,6 +5079,9 @@ static void PmFinalizeAllPortStats(Pm_t *pm)
 	} while (0)
 
 	for_all_pmnodes(pmimagep, pmnodep, lid) {
+		// Avoid duplicate threshold messages for multi-port HFIs.
+		if (! pm_is_primary_lid(pmnodep, lid, pm->SweepIndex))
+			continue;
 		for_all_pmports(pmnodep, pmportp, portnum) {
 			if (pmportp && !pmportp->u.s.PmaAvoid
 				&& pmportp->Image[pm->SweepIndex].u.s.active)
@@ -4945,12 +5163,12 @@ static void PmPrintFailPort(Pm_t *pm, PmPort_t *pmportp, uint8 method, uint16 ai
 		IB_LOG_WARN_FMT(__func__, "Unable to %s(%s) %.*s Guid "FMT_U64" LID 0x%x Port %u",
 			StlPmMadMethodToText(method), StlPmMadAttributeToText(aid),
 			(int)sizeof(pmportp->pmnodep->nodeDesc.NodeString), pmportp->pmnodep->nodeDesc.NodeString,
-			pmportp->pmnodep->NodeGUID, pmportp->pmnodep->Image[pm->SweepIndex].lid, pmportp->portNum);
+			pmportp->pmnodep->NodeGUID, pm_port_lid(pmportp, pm->SweepIndex), pmportp->portNum);
 	} else {
 		IB_LOG_INFO_FMT(__func__, "Unable to %s(%s) %.*s Guid "FMT_U64" LID 0x%x Port %u",
 			StlPmMadMethodToText(method), StlPmMadAttributeToText(aid),
 			(int)sizeof(pmportp->pmnodep->nodeDesc.NodeString), pmportp->pmnodep->nodeDesc.NodeString,
-			pmportp->pmnodep->NodeGUID, pmportp->pmnodep->Image[pm->SweepIndex].lid, pmportp->portNum);
+			pmportp->pmnodep->NodeGUID, pm_port_lid(pmportp, pm->SweepIndex), pmportp->portNum);
 	}
 }
 

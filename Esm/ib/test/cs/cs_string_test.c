@@ -1,6 +1,7 @@
 /* BEGIN_ICS_COPYRIGHT7 ****************************************
 
 Copyright (c) 2015-2017, Intel Corporation
+Copyright (c) 2021-2026, Cornelis Networks
 
 Redistribution and use in source and binary forms, with or without
 modification, are permitted provided that the following conditions are met:
@@ -10,7 +11,7 @@ modification, are permitted provided that the following conditions are met:
     * Redistributions in binary form must reproduce the above copyright
       notice, this list of conditions and the following disclaimer in the
       documentation and/or other materials provided with the distribution.
-    * Neither the name of Intel Corporation nor the names of its contributors
+    * Neither the name of Cornelis Networks nor the names of its contributors
       may be used to endorse or promote products derived from this software
       without specific prior written permission.
 
@@ -35,7 +36,7 @@ OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 *      cs_string_test.c
 *
 * DESCRIPTION
-*      This file contains String Coversion common test routines.
+ *      This file contains String Conversion common test routines.
 *      These tests exercise the String Conversion services.
 *
 * DATA STRUCTURES
@@ -323,7 +324,7 @@ cs_strtoui8_2f (void)
   static const char passed[] = "cs_strtoui8:1:2.f PASSED";
   static const char failed[] = "cs_strtoui8:1:2.f FAILED";
 
-  /* set pointer to point to minimum valid hexdecimal number */
+  /* set pointer to point to minimum valid hexadecimal number */
   p = "0x00";
 
   ui8Value = cs_strtoui8 (p, RET_ON_ERROR_UINT8);
@@ -640,7 +641,7 @@ cs_strtoui16_2f (void)
   static const char passed[] = "cs_strtoui16:1:2.f PASSED";
   static const char failed[] = "cs_strtoui16:1:2.f FAILED";
 
-  /* set pointer to point to minimum valid hexdecimal number */
+  /* set pointer to point to minimum valid hexadecimal number */
   p = "0x00";
 
   ui16Value = cs_strtoui16 (p, RET_ON_ERROR_UINT16);
@@ -957,7 +958,7 @@ cs_strtoui32_2f (void)
   static const char passed[] = "cs_strtoui32:1:2.f PASSED";
   static const char failed[] = "cs_strtoui32:1:2.f FAILED";
 
-  /* set pointer to point to minimum valid hexdecimal number */
+  /* set pointer to point to minimum valid hexadecimal number */
   p = "0x00000000";
 
   ui32Value = cs_strtoui32 (p, RET_ON_ERROR_UINT32);
@@ -1299,7 +1300,7 @@ cs_strtoui64_2f (void)
   static const char passed[] = "cs_strtoui64:1:2.f PASSED";
   static const char failed[] = "cs_strtoui64:1:2.f FAILED";
 
-  /* set pointer to point to minimum valid hexdecimal number */
+  /* set pointer to point to minimum valid hexadecimal number */
   p = "0x0000000000000000";
 
   ui64Value = cs_strtoui64 (p, RET_ON_ERROR_UINT64);

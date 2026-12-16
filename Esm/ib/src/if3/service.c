@@ -1,6 +1,7 @@
 /* BEGIN_ICS_COPYRIGHT2 ****************************************
 
 Copyright (c) 2015-2017, Intel Corporation
+Copyright (c) 2021-2026, Cornelis Networks
 
 Redistribution and use in source and binary forms, with or without
 modification, are permitted provided that the following conditions are met:
@@ -10,7 +11,7 @@ modification, are permitted provided that the following conditions are met:
     * Redistributions in binary form must reproduce the above copyright
       notice, this list of conditions and the following disclaimer in the
       documentation and/or other materials provided with the distribution.
-    * Neither the name of Intel Corporation nor the names of its contributors
+    * Neither the name of Cornelis Networks nor the names of its contributors
       may be used to endorse or promote products derived from this software
       without specific prior written permission.
 
@@ -76,16 +77,16 @@ OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 #define	SM_KEY			0
 
 #define	SVC_SA_GET_SERV_CMASK	(STL_SERVICE_RECORD_COMP_SERVICENAME | STL_SERVICE_RECORD_COMP_SERVICEGID | STL_SERVICE_RECORD_COMP_SERVICEID)
-//#define	SVC_SA_GET_SERV_CMASK	0xe0  /* service name, service GID, serivce ID*/
+//#define	SVC_SA_GET_SERV_CMASK	0xe0  /* service name, service GID, service ID*/
 
 #define	SVC_SA_DEL_SERV_CMASK	(STL_SERVICE_RECORD_COMP_SERVICENAME | STL_SERVICE_RECORD_COMP_SERVICEGID | STL_SERVICE_RECORD_COMP_SERVICEID)
-//#define	SVC_SA_DEL_SERV_CMASK	0xe0  /* service name, service GID, serivce ID*/
+//#define	SVC_SA_DEL_SERV_CMASK	0xe0  /* service name, service GID, service ID*/
 
 #define	SVC_SA_GET_PATH_CMASK  (IB_PATH_RECORD_COMP_SGID | IB_PATH_RECORD_COMP_DGID | IB_PATH_RECORD_COMP_NUMBPATH)
 //#define	SVC_SA_GET_PATH_CMASK   0x100c /* SGID, DGID, numPath                  */
 
 
-#define MAX_RECORDS_SUPPORTED (8)            /* for querries                */
+#define MAX_RECORDS_SUPPORTED (8)            /* for queries                */
 #define MAX_BUFFER (MAX_RECORDS_SUPPORTED*sizeof(STL_SERVICE_RECORD)) 
 
 
@@ -117,7 +118,7 @@ if3_mngr_get_sa_classportInfo (ManagerInfo_t *fp)
     
     memset ((void*)buffer, 0, sizeof(buffer)); 
     
-    // initialize the commom mad header fields of the SA MAD
+    // initialize the common mad header fields of the SA MAD
     memset ((void *)(&mad),0,sizeof(mad)); 
     
     MAD_SET_METHOD_TYPE(&mad, SUBN_ADM_GET); 
@@ -170,7 +171,7 @@ if3_mngr_get_port_guid (ManagerInfo_t *fp)
         goto done;
     }
     
-    // initialize the commom mad header fields of the SA MAD
+    // initialize the common mad header fields of the SA MAD
     memset ((void*)(&mad), 0, sizeof(mad)); 
     
     MAD_SET_METHOD_TYPE(&mad, SUBN_ADM_GET); 
@@ -246,7 +247,7 @@ if3_mngr_reg_service (IBhandle_t fd, uint8_t *servName, uint64_t servID)
     memset ((void*)&sr, 0, sizeof(sr)); 
     memset ((void *)(&mad),0,sizeof(mad)); 
     
-    // verify access to the SA by querying the the Port GUID of the SA
+    // verify access to the SA by querying the Port GUID of the SA
     status = if3_mngr_get_port_guid(mi);
     if (status != VSTATUS_OK) {
         IB_LOG_INFO("could not get GUID info from SA (SM/SA may have moved) ", status); 
@@ -263,7 +264,7 @@ if3_mngr_reg_service (IBhandle_t fd, uint8_t *servName, uint64_t servID)
     // initialize SA MAD header fields, match on ID and GID    
     SA_MAD_SET_HEADER(&mad, SM_KEY, SVC_SA_DEL_SERV_CMASK); 
     
-    // initialize the commom mad header fields of the SA MAD
+    // initialize the common mad header fields of the SA MAD
     MAD_SET_METHOD_TYPE(&mad, SUBN_ADM_SET); 
     MAD_SET_VERSION_INFO(&mad, IB_BASE_VERSION, MCLASS_SUBN_ADM, IB_SUBN_ADM_CLASS_VERSION); 
     MAD_SET_ATTRIB_ID(&mad, SA_ATTRIB_SERVICE_RECORD); 
@@ -319,7 +320,7 @@ next:
     // initialize SA MAD header fields, match on ID and GID    
     SA_MAD_SET_HEADER(&mad, SM_KEY, SVC_SA_DEL_SERV_CMASK); 
     
-    // initialize the commom mad header fields of the SA MAD
+    // initialize the common mad header fields of the SA MAD
     MAD_SET_METHOD_TYPE(&mad, SUBN_ADM_DELETE); 
     MAD_SET_VERSION_INFO(&mad, IB_BASE_VERSION, MCLASS_SUBN_ADM, IB_SUBN_ADM_CLASS_VERSION); 
     MAD_SET_ATTRIB_ID(&mad, SA_ATTRIB_SERVICE_RECORD); 
@@ -414,7 +415,7 @@ if3_mngr_query_service (IBhandle_t fd,
     // build service record
     BuildRecord(&sr,servName,servID, mad.Data,mi); 
     
-    // initialize the commom mad header fields of the SA MAD
+    // initialize the common mad header fields of the SA MAD
     MAD_SET_METHOD_TYPE(&mad, SUBN_ADM_GETTABLE); 
     MAD_SET_VERSION_INFO(&mad, IB_BASE_VERSION, MCLASS_SUBN_ADM, IB_SUBN_ADM_CLASS_VERSION); 
     MAD_SET_ATTRIB_ID(&mad, SA_ATTRIB_SERVICE_RECORD); 
@@ -494,7 +495,7 @@ if3_mngr_query_srv_path(IBhandle_t fd, IB_SERVICE_RECORD *srp, STL_LID *lid , ui
     // initialize SA MAD header fields    
     SA_MAD_SET_HEADER(&mad, SM_KEY, SVC_SA_GET_PATH_CMASK); 
     
-    // initialize the commom mad header fields of the SA MAD
+    // initialize the common mad header fields of the SA MAD
     MAD_SET_METHOD_TYPE(&mad, SUBN_ADM_GET); 
     MAD_SET_VERSION_INFO(&mad, IB_BASE_VERSION, MCLASS_SUBN_ADM, IB_SUBN_ADM_CLASS_VERSION); 
     MAD_SET_ATTRIB_ID(&mad, SA_ATTRIB_PATH_RECORD); 

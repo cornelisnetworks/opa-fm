@@ -1,6 +1,7 @@
 /* BEGIN_ICS_COPYRIGHT7 ****************************************
 
 Copyright (c) 2015-2020, Intel Corporation
+Copyright (c) 2021-2026, Cornelis Networks
 
 Redistribution and use in source and binary forms, with or without
 modification, are permitted provided that the following conditions are met:
@@ -10,7 +11,7 @@ modification, are permitted provided that the following conditions are met:
     * Redistributions in binary form must reproduce the above copyright
       notice, this list of conditions and the following disclaimer in the
       documentation and/or other materials provided with the distribution.
-    * Neither the name of Intel Corporation nor the names of its contributors
+    * Neither the name of Cornelis Networks nor the names of its contributors
       may be used to endorse or promote products derived from this software
       without specific prior written permission.
 
@@ -48,6 +49,7 @@ BSWAP_STL_TRAP_CHANGE_CAPABILITY_DATA(STL_TRAP_CHANGE_CAPABILITY_DATA *Src)
 	Src->CapabilityMask.AsReg32 = ntoh32(Src->CapabilityMask.AsReg32);
 	Src->CapabilityMask3.AsReg16 = ntoh16(Src->CapabilityMask3.AsReg16);
 
+	Src->CapabilityMask4.AsReg32 = ntoh32(Src->CapabilityMask4.AsReg32);
 
 	Src->u.AsReg16 = ntoh16(Src->u.AsReg16);
 #endif
@@ -88,6 +90,68 @@ BSWAPCOPY_STL_TRAP_BAD_KEY_DATA(STL_TRAP_BAD_KEY_DATA *Src, STL_TRAP_BAD_KEY_DAT
 {
 	memcpy(Dest, Src, sizeof(STL_TRAP_BAD_KEY_DATA));
 	BSWAP_STL_TRAP_BAD_KEY_DATA(Dest);
+}
+
+/*
+ * IBTA Volume 1, Release 1.4, Annex A18.4.2.1.1, Table 633: VPort Local
+ * Change trap (1144) DataDetails.  Modeled directly on
+ * BSWAP_STL_TRAP_CHANGE_CAPABILITY_DATA above.
+ */
+static __inline void
+BSWAP_STL_TRAP_VPORT_LOCAL_CHANGE_DATA(STL_TRAP_VPORT_LOCAL_CHANGE_DATA *Src)
+{
+#if CPU_LE
+	Src->Lid = ntoh32(Src->Lid);
+	Src->u1.AsReg16 = ntoh16(Src->u1.AsReg16);
+	Src->u2.AsReg32 = ntoh32(Src->u2.AsReg32);
+#endif
+}
+
+static __inline void
+BSWAPCOPY_STL_TRAP_VPORT_LOCAL_CHANGE_DATA(STL_TRAP_VPORT_LOCAL_CHANGE_DATA *Src,
+	STL_TRAP_VPORT_LOCAL_CHANGE_DATA *Dest)
+{
+	memcpy(Dest, Src, sizeof(STL_TRAP_VPORT_LOCAL_CHANGE_DATA));
+	BSWAP_STL_TRAP_VPORT_LOCAL_CHANGE_DATA(Dest);
+}
+
+/*
+ * IBTA Volume 1, Release 1.4, Annex A18.4.2.1.3/.4, Table 634: VPort
+ * P_Key/Q_Key Violation traps (1257/1258) DataDetails.  Identical to
+ * BSWAP_STL_TRAP_BAD_KEY_DATA above, plus the additional VPortIndex field
+ * (offset 480 bits) that identifies which VPort raised the violation --
+ * this is also used as an array index by the caller, so it must not be
+ * forgotten.
+ */
+static __inline void
+BSWAP_STL_TRAP_VPORT_BAD_KEY_DATA(STL_TRAP_VPORT_BAD_KEY_DATA *Src)
+{
+#if CPU_LE
+	uint64_t temp;
+
+	Src->Lid1		= ntoh32(Src->Lid1);
+	Src->Lid2		= ntoh32(Src->Lid2);
+	Src->Key		= ntoh32(Src->Key);
+	// u
+	// Reserved[3]
+	temp = ntoh64(Src->Gid1.AsReg64s.H);
+	Src->Gid1.AsReg64s.H = ntoh64(Src->Gid1.AsReg64s.L);
+	Src->Gid1.AsReg64s.L = temp;
+	temp = ntoh64(Src->Gid2.AsReg64s.H);
+	Src->Gid2.AsReg64s.H = ntoh64(Src->Gid2.AsReg64s.L);
+	Src->Gid2.AsReg64s.L = temp;
+	Src->qp1.AsReg32 = ntoh32(Src->qp1.AsReg32);
+	Src->qp2.AsReg32 = ntoh32(Src->qp2.AsReg32);
+	Src->VPortIndex = ntoh16(Src->VPortIndex);
+#endif
+}
+
+static __inline void
+BSWAPCOPY_STL_TRAP_VPORT_BAD_KEY_DATA(STL_TRAP_VPORT_BAD_KEY_DATA *Src,
+	STL_TRAP_VPORT_BAD_KEY_DATA *Dest)
+{
+	memcpy(Dest, Src, sizeof(STL_TRAP_VPORT_BAD_KEY_DATA));
+	BSWAP_STL_TRAP_VPORT_BAD_KEY_DATA(Dest);
 }
 
 static __inline void
@@ -392,6 +456,9 @@ BSWAP_STL_SWITCH_INFO(STL_SWITCH_INFO *Dest)
 	Dest->MulticastFDBTop = ntoh32(Dest->MulticastFDBTop);
 	Dest->CollectiveCap = ntoh32(Dest->CollectiveCap);
 	Dest->CollectiveTop = ntoh32(Dest->CollectiveTop);
+	Dest->HierarchicalFDBCap = ntoh16(Dest->HierarchicalFDBCap);
+	Dest->HierarchicalOverrideCap = ntoh16(Dest->HierarchicalOverrideCap);
+	Dest->HierarchicalSelectCap = ntoh16(Dest->HierarchicalSelectCap);
 	Dest->PartitionEnforcementCap = ntoh16(Dest->PartitionEnforcementCap);
 	Dest->AdaptiveRouting.AsReg16 = ntoh16(Dest->AdaptiveRouting.AsReg16);
 	Dest->CapabilityMask.AsReg16 = ntoh16(Dest->CapabilityMask.AsReg16);
@@ -402,16 +469,10 @@ BSWAP_STL_SWITCH_INFO(STL_SWITCH_INFO *Dest)
 static __inline void
 ZERO_RSVD_STL_SWITCH_INFO(STL_SWITCH_INFO * Dest)
 {
-	Dest->Reserved = 0;
-
 	Dest->Reserved24 = 0;
 	Dest->Reserved26 = 0;
 	Dest->Reserved27 = 0;
 
-	Dest->Reserved28 = 0;
-	Dest->Reserved21 = 0;
-	Dest->Reserved22 = 0;
-	Dest->Reserved23 = 0;
 
 	Dest->u1.s.Reserved20 = 0;
 
@@ -420,6 +481,8 @@ ZERO_RSVD_STL_SWITCH_INFO(STL_SWITCH_INFO * Dest)
 	Dest->u2.s.Reserved22 = 0;
 	Dest->u2.s.Reserved23 = 0;
 	Dest->u2.s.Reserved = 0;
+
+	Dest->u3.s.Reserved = 0;
 
 	Dest->MultiCollectMask.Reserved = 0;
 	Dest->AdaptiveRouting.s.Reserved = 0;
@@ -488,6 +551,7 @@ BSWAP_STL_PORT_INFO(STL_PORT_INFO *Dest)
 	Dest->M_KeyLeasePeriod = ntoh16(Dest->M_KeyLeasePeriod);
 
 
+	Dest->CapabilityMask4.AsReg32 = ntoh32(Dest->CapabilityMask4.AsReg32);
 
 	Dest->BufferUnits.AsReg32 = ntoh32(Dest->BufferUnits.AsReg32);
 	Dest->MasterSMLID = ntoh32(Dest->MasterSMLID);
@@ -495,6 +559,7 @@ BSWAP_STL_PORT_INFO(STL_PORT_INFO *Dest)
 	Dest->SubnetPrefix = ntoh64(Dest->SubnetPrefix);
 	Dest->NeighborNodeGUID = ntoh64(Dest->NeighborNodeGUID);
 	Dest->CapabilityMask.AsReg32 = ntoh32(Dest->CapabilityMask.AsReg32);
+	Dest->CapabilityMask2.AsReg16 = ntoh16(Dest->CapabilityMask2.AsReg16);
 	Dest->CapabilityMask3.AsReg16 = ntoh16(Dest->CapabilityMask3.AsReg16);
 	Dest->OverallBufferSpace = ntoh16(Dest->OverallBufferSpace);
 	Dest->DiagCode.AsReg16 = ntoh16(Dest->DiagCode.AsReg16);
@@ -510,6 +575,7 @@ ZERO_RSVD_STL_PORT_INFO(STL_PORT_INFO * Dest)
 	Dest->MultiCollectMask.Reserved = 0;
 	Dest->s2.Reserved = 0;
 	Dest->s1.Reserved = 0;
+	Dest->CapabilityMask2.s.Reserved = 0;
 	Dest->s3.Reserved20 = 0;
 	Dest->s3.Reserved21 = 0;
 	Dest->s4.Reserved = 0;
@@ -518,6 +584,7 @@ ZERO_RSVD_STL_PORT_INFO(STL_PORT_INFO * Dest)
 	Dest->PortLinkMode.s.Reserved = 0;
 	Dest->PortLTPCRCMode.s.Reserved = 0;
 	Dest->PortMode.s.Reserved = 0;
+	Dest->PortMode.s.Reserved1 = 0;
 	Dest->PortMode.s.Reserved2 = 0;
 	Dest->PortMode.s.Reserved3 = 0;
 	Dest->FlitControl.Interleave.s.Reserved = 0;
@@ -529,12 +596,11 @@ ZERO_RSVD_STL_PORT_INFO(STL_PORT_INFO * Dest)
 	Dest->BufferUnits.s.Reserved = 0;
 
 	Dest->Reserved14 = 0;
-	Dest->BundleNextPort = 0;
-	Dest->BundleLane = 0;
+	Dest->Reserved29 = 0;
+	Dest->Reserved30 = 0;
 	// Reserved fields in the RO section
 	Dest->Reserved27 = 0;
 	Dest->Reserved28 = 0;
-	Dest->Reserved20 = 0;
 
 	Dest->CapabilityMask.s.CmReserved6 = 0;
 	Dest->CapabilityMask.s.CmReserved24 = 0;
@@ -555,9 +621,31 @@ ZERO_RSVD_STL_PORT_INFO(STL_PORT_INFO * Dest)
 	Dest->MTU.Reserved20 = 0;
 	Dest->Resp.Reserved = 0;
 	Dest->Reserved24 = 0;
-	Dest->Reserved25 = 0;
+	Dest->Rc29bControl.s.Reserved = 0;
 
-	Dest->Reserved23 = 0;
+	Dest->CapabilityMask4.s.CmReserved = 0;
+	Dest->CapabilityMask4.s.CmReserved3 = 0;
+	Dest->CapabilityMask4.s.CmReserved4 = 0;
+	Dest->CapabilityMask4.s.CmReserved5 = 0;
+}
+
+static __inline void
+BSWAP_STL_PORT_INFO_EXTENSION(STL_PORT_INFO_EXTENSION *Dest)
+{
+#if CPU_LE
+	Dest->TelemSrcSel.AsReg64 = ntoh64(Dest->TelemSrcSel.AsReg64);
+	Dest->VirtualLIDSubfields.SLIDCheck.AsReg64 = ntoh64(Dest->VirtualLIDSubfields.SLIDCheck.AsReg64);
+	Dest->VirtualLIDSubfields.DLIDCheck.AsReg64 = ntoh64(Dest->VirtualLIDSubfields.DLIDCheck.AsReg64);
+	Dest->VirtualLIDSubfields.DLIDTop.AsReg64 = ntoh64(Dest->VirtualLIDSubfields.DLIDTop.AsReg64);
+	Dest->PortSubdivision.PortSubdivisionPolicy.Supported = ntoh16(Dest->PortSubdivision.PortSubdivisionPolicy.Supported);
+	Dest->PortSubdivision.PortSubdivisionPolicy.Enabled = ntoh16(Dest->PortSubdivision.PortSubdivisionPolicy.Enabled);
+	Dest->PortSubdivision.PortSubdivisionPolicy.Active = ntoh16(Dest->PortSubdivision.PortSubdivisionPolicy.Active);
+#endif
+}
+
+static __inline void
+ZERO_RSVD_STL_PORT_INFO_EXTENSION(STL_PORT_INFO_EXTENSION * Dest)
+{
 }
 
 static __inline void
@@ -579,6 +667,121 @@ BSWAPCOPY_STL_PARTITION_TABLE(STL_PARTITION_TABLE *Src, STL_PARTITION_TABLE *Des
 {
 	if (Src != Dest) memcpy(Dest, Src, sizeof(STL_PARTITION_TABLE));
 	BSWAP_STL_PARTITION_TABLE(Dest);
+}
+
+
+/*
+ * IBTA Volume 1, Release 1.4, Annex A18.4.2 - Virtualization Subnet
+ * Management Attributes: BSWAP_STL_V and ZERO_RSVD_STL_V helpers.
+ */
+static __inline void
+BSWAP_STL_VIRTUALIZATION_INFO(STL_VIRTUALIZATION_INFO *Dest)
+{
+#if CPU_LE
+	Dest->VPortIndexCap = ntoh16(Dest->VPortIndexCap);
+	Dest->VPortIndexTop = ntoh16(Dest->VPortIndexTop);
+	Dest->u1.AsReg16 = ntoh16(Dest->u1.AsReg16);
+#endif
+}
+
+static __inline void
+ZERO_RSVD_STL_VIRTUALIZATION_INFO(STL_VIRTUALIZATION_INFO *Dest)
+{
+	Dest->u1.s.Reserved = 0;
+	memset(Dest->Reserved, 0, sizeof(Dest->Reserved));
+}
+
+static __inline void
+BSWAP_STL_VPORT_INFO(STL_VPORT_INFO *Dest)
+{
+#if CPU_LE
+	Dest->u2.AsReg16 = ntoh16(Dest->u2.AsReg16);
+	Dest->P_KeyViolations = ntoh16(Dest->P_KeyViolations);
+	Dest->Q_KeyViolations = ntoh16(Dest->Q_KeyViolations);
+	Dest->LID = ntoh32(Dest->LID);
+	Dest->LIDByVPortIndex = ntoh16(Dest->LIDByVPortIndex);
+	Dest->ProfileID = ntoh64(Dest->ProfileID);
+	Dest->SLMask = ntoh16(Dest->SLMask);
+#endif
+}
+
+static __inline void
+ZERO_RSVD_STL_VPORT_INFO(STL_VPORT_INFO *Dest)
+{
+	Dest->u1.s.Reserved = 0;
+	Dest->u2.s.Reserved = 0;
+	memset(Dest->Reserved1, 0, sizeof(Dest->Reserved1));
+	memset(Dest->Reserved2, 0, sizeof(Dest->Reserved2));
+	memset(Dest->Reserved3, 0, sizeof(Dest->Reserved3));
+}
+
+static __inline void
+BSWAP_STL_VNODE_INFO(STL_VNODE_INFO *Dest)
+{
+#if CPU_LE
+	Dest->PartitionCap = ntoh16(Dest->PartitionCap);
+	Dest->SystemImageGUID = ntoh64(Dest->SystemImageGUID);
+	Dest->NodeGUID = ntoh64(Dest->NodeGUID);
+	Dest->PortGUID = ntoh64(Dest->PortGUID);
+#endif
+}
+
+static __inline void
+BSWAP_STL_VPORT_STATE(STL_VPORT_STATE *Dest)
+{
+#if CPU_LE
+	/* PortState nibbles are packed byte-granular; nothing to swap */
+#endif
+}
+
+static __inline void
+BSWAP_STL_VNODE_DESCRIPTION(STL_VNODE_DESCRIPTION *Dest)
+{
+#if CPU_LE
+	/* pure text field, nothing to swap */
+#endif
+}
+
+static __inline void
+ZERO_RSVD_STL_VNODE_DESCRIPTION(STL_VNODE_DESCRIPTION *Dest)
+{
+}
+
+static __inline void
+BSWAP_STL_VPORT_GUID_INFO(STL_VPORT_GUID_INFO *Dest)
+{
+#if CPU_LE
+	uint32  i;
+
+	for (i = 0; i < STL_VPORT_GUID_INFO_BLOCK_SIZE; i++)
+	{
+		Dest->Gid[i] = ntoh64(Dest->Gid[i]);
+	}
+#endif
+}
+
+static __inline void
+ZERO_RSVD_STL_VPORT_GUID_INFO(STL_VPORT_GUID_INFO *Dest)
+{
+}
+
+static __inline void
+BSWAP_STL_VPORT_PARTITION_TABLE(STL_VPORT_PARTITION_TABLE *Dest)
+{
+#if CPU_LE
+	uint32  i;
+
+	for (i = 0; i < NUM_PKEY_ELEMENTS_BLOCK; i++)
+	{
+		Dest->PartitionTableBlock[i].AsReg16 = \
+			ntoh16(Dest->PartitionTableBlock[i].AsReg16);
+	}
+#endif
+}
+
+static __inline void
+ZERO_RSVD_STL_VPORT_PARTITION_TABLE(STL_VPORT_PARTITION_TABLE *Dest)
+{
 }
 
 
@@ -690,6 +893,34 @@ BSWAP_STL_SCSC_MULTISET(STL_SCSC_MULTISET *Dest)
 #endif
 }
 
+static __inline void
+BSWAP_STL_BW_ARB_TABLE(STL_BW_ARB_TABLE *Dest, uint8 section)
+{
+#if CPU_LE
+	int  i;
+
+   	if (section == STL_BWARB_BW_GROUP) {
+		for (i = 0; i < STL_MAX_BW_GROUPS; i++) {
+ 			Dest->BwGroup[i].VLMask = ntoh32(Dest->BwGroup[i].VLMask);
+		}
+
+   	} else if (section == STL_BWARB_PREEMPT_MATRIX) {
+       	for (i = 0; i < STL_MAX_VLS; i++) {
+           	Dest->Matrix[i] = ntoh32(Dest->Matrix[i]);
+		}
+	}
+#endif
+}
+
+static __inline void
+BSWAP_STL_BW_ARB(STL_BW_ARB *Dest, uint8 section)
+{
+#if CPU_LE
+	BSWAP_STL_PORT_SELECTMASK(Dest->PortSelectMask);
+ 	BSWAP_STL_BW_ARB_TABLE(&Dest->ArbBlock, section);
+#endif
+}
+
 
 static __inline void
 BSWAP_STL_LINEAR_FORWARDING_TABLE(STL_LINEAR_FORWARDING_TABLE *Dest)
@@ -699,6 +930,152 @@ BSWAP_STL_LINEAR_FORWARDING_TABLE(STL_LINEAR_FORWARDING_TABLE *Dest)
 #endif
 }
 
+
+static __inline void
+BSWAP_STL_HIERARCHICAL_CONTROL(STL_HIERARCHICAL_CONTROL *Dest)
+{
+#if CPU_LE
+	Dest->OportSelectMask.AsReg32 = ntoh32(Dest->OportSelectMask.AsReg32);
+	Dest->SelectTop = ntoh16(Dest->SelectTop);
+	Dest->HashID = ntoh32(Dest->HashID);
+#endif
+}
+
+static __inline void
+BSWAP_STL_HIERARCHICAL_TABLE_SELECT(STL_HIERARCHICAL_TABLE_SELECT *Dest, uint8 numEntries)
+{
+#if CPU_LE
+	int i;
+
+	for (i=0; i<numEntries; i++) {
+		Dest->HftSelect[i].Mask.AsReg32 = ntoh32(Dest->HftSelect[i].Mask.AsReg32);
+		Dest->HftSelect[i].Compare.AsReg32 = ntoh32(Dest->HftSelect[i].Compare.AsReg32);
+		Dest->HftSelect[i].Action = ntoh16(Dest->HftSelect[i].Action);
+	}
+#endif
+}
+
+static __inline void
+BSWAP_STL_HIERARCHICAL_TABLE_CONTROL(STL_HIERARCHICAL_TABLE_CONTROL *Dest)
+{
+#if CPU_LE
+	BSWAP_STL_PORT_SELECTMASK(Dest->PortSelectMask);
+	BSWAP_STL_PORT_SELECTMASK(Dest->SamePortsMask);
+
+	Dest->HftTableControl.AtTargetMask = ntoh32(Dest->HftTableControl.AtTargetMask);
+	Dest->HftTableControl.AtTargetCompare = ntoh32(Dest->HftTableControl.AtTargetCompare);
+
+	Dest->HftTableControl.FDBTop = ntoh16(Dest->HftTableControl.FDBTop);
+
+	Dest->HftTableControl.TableSelect.DSelect1.Mask =
+								ntoh32(Dest->HftTableControl.TableSelect.DSelect1.Mask);
+	Dest->HftTableControl.TableSelect.DSelect2.Mask =
+								ntoh32(Dest->HftTableControl.TableSelect.DSelect2.Mask);
+	Dest->HftTableControl.TableSelect.HashRand.Mask = 
+								ntoh64(Dest->HftTableControl.TableSelect.HashRand.Mask);
+	
+	Dest->HftTableControl.TableSelectAdaptive.DSelect1.Mask =
+								ntoh32(Dest->HftTableControl.TableSelectAdaptive.DSelect1.Mask);
+	Dest->HftTableControl.TableSelectAdaptive.DSelect2.Mask =
+								ntoh32(Dest->HftTableControl.TableSelectAdaptive.DSelect2.Mask);
+	Dest->HftTableControl.TableSelectAdaptive.HashRand.Mask =
+								ntoh64(Dest->HftTableControl.TableSelectAdaptive.HashRand.Mask);
+	
+	Dest->HftTableControl.OportSelect.DSelect1.Mask =
+								ntoh32(Dest->HftTableControl.OportSelect.DSelect1.Mask);
+	Dest->HftTableControl.OportSelect.DSelect2.Mask =
+								ntoh32(Dest->HftTableControl.OportSelect.DSelect2.Mask);
+	Dest->HftTableControl.OportSelect.HashRand.Mask = 
+								ntoh64(Dest->HftTableControl.OportSelect.HashRand.Mask);
+	
+	Dest->HftTableControl.OportSelectAdaptive.DSelect1.Mask =
+								ntoh32(Dest->HftTableControl.OportSelectAdaptive.DSelect1.Mask);
+	Dest->HftTableControl.OportSelectAdaptive.DSelect2.Mask =
+								ntoh32(Dest->HftTableControl.OportSelectAdaptive.DSelect2.Mask);
+	Dest->HftTableControl.OportSelectAdaptive.HashRand.Mask =
+								ntoh64(Dest->HftTableControl.OportSelectAdaptive.HashRand.Mask);
+#endif
+}
+
+static __inline void
+BSWAP_STL_HIERARCHICAL_FORWARDING_TABLE(STL_HIERARCHICAL_FORWARDING_TABLE *Dest, uint8 numBlocks)
+{
+#if CPU_LE
+	BSWAP_STL_PORT_SELECTMASK(Dest->PortSelectMask);
+	BSWAP_STL_PORT_SELECTMASK(Dest->SamePortsMask);
+#endif
+}
+
+static __inline void
+BSWAP_STL_HIERARCHICAL_OVERRIDE(STL_HIERARCHICAL_OVERRIDE *Dest, uint8 numEntries)
+{
+#if CPU_LE
+	int i;
+
+	BSWAP_STL_PORT_SELECTMASK(Dest->PortSelectMask);
+	BSWAP_STL_PORT_SELECTMASK(Dest->SamePortsMask);
+
+	for (i=0; i<numEntries; i++) {
+		Dest->HftOverride[i].Index = ntoh16(Dest->HftOverride[i].Index);
+		Dest->HftOverride[i].Mask.DLID = ntoh32(Dest->HftOverride[i].Mask.DLID);
+		Dest->HftOverride[i].Compare.DLID = ntoh32(Dest->HftOverride[i].Compare.DLID);
+	}
+#endif
+}
+
+static __inline void
+BSWAP_STL_HIERARCHICAL_BCAM_OVERRIDE(STL_HIERARCHICAL_BCAM_OVERRIDE *Dest, uint8 numEntries)
+{
+#if CPU_LE
+	int i;
+
+	BSWAP_STL_PORT_SELECTMASK(Dest->PortSelectMask);
+	BSWAP_STL_PORT_SELECTMASK(Dest->SamePortsMask);
+	
+	Dest->Mask.DLID = ntoh32(Dest->Mask.DLID);
+
+	for (i=0; i<numEntries; i++) {
+		Dest->HftOverride[i].Index = ntoh16(Dest->HftOverride[i].Index);
+	}
+#endif
+}
+
+static __inline void
+ZERO_RSVD_STL_SIT_SCVLTMAP(STL_SIT_SCVLTMAP *Dest)
+{
+	uint32 i;
+	for (i = 0; i < sizeof(Dest->SitSC2VLtMap)/sizeof(Dest->SitSC2VLtMap[0]); ++i) {
+		Dest->SitSC2VLtMap[i].s.Unused0 = 0;
+		Dest->SitSC2VLtMap[i].s.Unused1 = 0;
+		Dest->SitSC2VLtMap[i].s.Unused2 = 0;
+		Dest->SitSC2VLtMap[i].s.Unused3 = 0;
+	}
+}
+
+static __inline void
+BSWAP_STL_SIT_SCVLTMAP(STL_SIT_SCVLTMAP *Dest)
+{
+#if CPU_LE
+	int sc;
+	for (sc = 0; sc < STL_MAX_SCS; sc++) {
+			Dest->SitSC2VLtMap[sc].AsReg64 = ntoh64(Dest->SitSC2VLtMap[sc].AsReg64);
+	}
+#endif
+}
+
+static __inline void
+BSWAP_STL_SIT_SCVLTMAP_MULTISET(STL_SIT_SCVLTMAP_MULTISET *Dest)
+{
+#if CPU_LE
+	BSWAP_STL_PORT_SELECTMASK(Dest->IngressPortMask);
+	BSWAP_STL_PORT_SELECTMASK(Dest->EgressPortMask);
+
+	int sc;
+	for (sc = 0; sc < STL_MAX_SCS; sc++) {
+			Dest->SitSC2VLtMap[sc].AsReg64 = ntoh64(Dest->SitSC2VLtMap[sc].AsReg64);
+	}
+#endif
+}
 
 static __inline void
 BSWAP_STL_MULTICAST_FORWARDING_TABLE(STL_MULTICAST_FORWARDING_TABLE *Dest)
@@ -813,6 +1190,89 @@ BSWAP_STL_PORT_GROUP_TABLE(STL_PORT_GROUP_TABLE *Dest)
 	for (i = 0; i < NUM_PGT_ELEMENTS_BLOCK; i++)
 	{
 		Dest->PgtBlock[i] = ntoh64(Dest->PgtBlock[i]);
+	}
+#endif
+}
+
+
+static __inline void
+BSWAP_STL_SWITCH_CONG_EXG_BLK(STL_SWITCH_CONG_EXG_BLK *Dest)
+{
+#if CPU_LE
+	int i;
+
+	for (i=0; i<STL_NUM_CONG_TABLE_ENTRIES; i++) {
+		Dest->LocalThreshold[i].AsReg16 = ntoh16(Dest->LocalThreshold[i].AsReg16);
+		Dest->RemoteThreshold[i] = ntoh16(Dest->RemoteThreshold[i]);
+	}
+	BSWAP_STL_PORT_SELECTMASK(Dest->DownstreamPortEnable);
+#endif 
+}
+
+static __inline void
+BSWAP_STL_SWITCH_CONGESTION_EXCHANGE(STL_SWITCH_CONGESTION_EXCHANGE *Dest, uint8 numBlocks)
+{
+#if CPU_LE
+	int i;
+
+	BSWAP_STL_PORT_SELECTMASK(Dest->PortSelectMask);
+
+	for (i=0; i<numBlocks; i++) {
+		BSWAP_STL_SWITCH_CONG_EXG_BLK(&Dest->Congestion[i]);
+	}
+#endif
+}
+
+static __inline void
+BSWAP_STL_SWITCH_TELEM_EXG_CONFIG(STL_SWITCH_TELEM_EXG_CONFIG *Dest)
+{
+#if CPU_LE
+	uint32 i;
+	Dest->ConfigurableAverageScalingPeriod.AsReg64 = ntoh64(Dest->ConfigurableAverageScalingPeriod.AsReg64);
+	for (i = 0; i < STL_TELEM_MAX_COORD; i++) {
+		uint32 j;
+		Dest->DownstreamPortEnable[i].High.AsReg64 = ntoh64(Dest->DownstreamPortEnable[i].High.AsReg64);
+		Dest->DownstreamPortEnable[i].Low.AsReg64 = ntoh64(Dest->DownstreamPortEnable[i].Low.AsReg64);
+		for (j = 0; j < STL_TELEM_MAX_SCALING_THRESHOLD; j++) {
+			Dest->ScaleThreshCoord[i].ScaleThresh[j].AsReg64 = ntoh64(Dest->ScaleThreshCoord[i].ScaleThresh[j].AsReg64);
+		}
+	}
+#endif
+}
+
+static __inline void
+BSWAP_STL_SWITCH_TELEM_EXG_MONITOR(STL_SWITCH_TELEM_EXG_MONITOR *Dest)
+{
+#if CPU_LE
+	uint32 i;
+	for (i = 0; i < STL_TELEM_MAX_COORD; i++) {
+		Dest->TVL[i].AsReg64 = ntoh64(Dest->TVL[i].AsReg64);
+	}
+#endif
+}
+
+static __inline void
+BSWAP_STL_SWITCH_TELEM_EXG_TX_PORT_BLK(STL_SWITCH_TELEM_EXG_TX_PORT_BLK *Dest)
+{
+#if CPU_LE
+	Dest->Vlt2TvlSel.AsReg64 = ntoh64(Dest->Vlt2TvlSel.AsReg64);
+	Dest->Vlr2TvlMap.AsReg64 = ntoh64(Dest->Vlr2TvlMap.AsReg64);
+#endif 
+}
+
+static __inline void
+BSWAP_STL_SWITCH_TELEMETRY_EXCHANGE(STL_SWITCH_TELEMETRY_EXCHANGE *Dest, uint8 numBlocks)
+{
+#if CPU_LE
+	int i;
+
+	BSWAP_STL_PORT_SELECTMASK(Dest->PortSelectMask);
+
+	BSWAP_STL_SWITCH_TELEM_EXG_CONFIG(&Dest->TelemetryConfig);
+	BSWAP_STL_SWITCH_TELEM_EXG_MONITOR(&Dest->TelemetryMonitor);
+
+	for (i=0; i<numBlocks; i++) {
+		BSWAP_STL_SWITCH_TELEM_EXG_TX_PORT_BLK(&Dest->TelemetryTxPort[i]);
 	}
 #endif
 }
@@ -949,6 +1409,18 @@ BSWAP_STL_HFI_CONGESTION_CONTROL_TABLE(STL_HFI_CONGESTION_CONTROL_TABLE *Dest, u
 				ntoh16(Dest->CCT_Block_List[i].CCT_Entry_List[j].AsReg16);
 		}
 	}
+#endif
+}
+
+static __inline void
+BSWAP_STL_HFI_CONGESTION_CONTROL_EXCHANGE(STL_HFI_CONGESTION_CONTROL_EXCHANGE *Dest)
+{
+#if CPU_LE
+	Dest->SendCcBecnDownCount = ntoh16(Dest->SendCcBecnDownCount);
+	Dest->SendCcDelayDownCountInitial = ntoh16(Dest->SendCcDelayDownCountInitial);
+	Dest->SendCcDelayDownCountReloadInitial = ntoh16(Dest->SendCcDelayDownCountReloadInitial);
+	Dest->SendCcDelayDownCountReloadInc = ntoh16(Dest->SendCcDelayDownCountReloadInc);
+	Dest->SendCcDelayDownCountReloadDec = ntoh16(Dest->SendCcDelayDownCountReloadDec);
 #endif
 }
 

@@ -1,6 +1,7 @@
 /* BEGIN_ICS_COPYRIGHT2 ****************************************
 
 Copyright (c) 2015-2017, Intel Corporation
+Copyright (c) 2021-2026, Cornelis Networks
 
 Redistribution and use in source and binary forms, with or without
 modification, are permitted provided that the following conditions are met:
@@ -10,7 +11,7 @@ modification, are permitted provided that the following conditions are met:
     * Redistributions in binary form must reproduce the above copyright
       notice, this list of conditions and the following disclaimer in the
       documentation and/or other materials provided with the distribution.
-    * Neither the name of Intel Corporation nor the names of its contributors
+    * Neither the name of Cornelis Networks nor the names of its contributors
       may be used to endorse or promote products derived from this software
       without specific prior written permission.
 
@@ -113,7 +114,7 @@ OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
  * Retrieves port's SM lid for an open in-band port.
  * @param port           previously initialized port object for an in-band
  *  					 connection
- * @param sm_lid         SM lid to be retruned
+ * @param sm_lid         SM lid to be returned
  * @return OMGT_STATUS_T
  */
 OMGT_STATUS_T omgt_port_get_port_sm_lid(struct omgt_port *port, uint32_t *sm_lid);
@@ -122,7 +123,7 @@ OMGT_STATUS_T omgt_port_get_port_sm_lid(struct omgt_port *port, uint32_t *sm_lid
  * Retrieves port's LMC for an open in-band port.
  * @param port           previously initialized port object for an in-band
  *  					 connection
- * @param port_lmc       LMC to be retruned
+ * @param port_lmc       LMC to be returned
  * @return OMGT_STATUS_T
  */
 OMGT_STATUS_T omgt_port_get_port_lmc(struct omgt_port *port, uint32_t *port_lmc);
@@ -131,7 +132,7 @@ OMGT_STATUS_T omgt_port_get_port_lmc(struct omgt_port *port, uint32_t *port_lmc)
  * Retrieves port's SM sl for an open in-band port.
  * @param port           previously initialized port object for an in-band
  *  					 connection
- * @param sm_sl          SM sl to be retruned
+ * @param sm_sl          SM sl to be returned
  * @return OMGT_STATUS_T
  */
 OMGT_STATUS_T omgt_port_get_port_sm_sl(struct omgt_port *port, uint8_t *sm_sl);
@@ -213,7 +214,7 @@ extern uint16_t omgt_get_mgmt_pkey(struct omgt_port *port, STL_LID dlid, uint8_t
  */
 
 /**
- * bind a list of managment classes/methods with the omgt_port object
+ * bind a list of management classes/methods with the omgt_port object
  *
  * "bind" must be done if a client wants to respond to unsolicited MAD's
  * 
@@ -228,7 +229,7 @@ extern uint16_t omgt_get_mgmt_pkey(struct omgt_port *port, STL_LID dlid, uint8_t
  * are set, methods are set automatically as documented for the client.
  *
  * @param   port          port opened by omgt_open_port_*
- * @param  *mgmt_classes  pointer to a list of managment classes to be registered.
+ * @param  *mgmt_classes  pointer to a list of management classes to be registered.
  *						  The list is terminated by a record that has 0 for the 
  *						  base_version.
  * 
@@ -239,7 +240,7 @@ struct omgt_class_args {
 	uint8_t  base_version;                       // IB_BASE_VERSION or STL_BASE_VERSION
 	uint8_t  mgmt_class;                         // MCLASS_SUBN_ADM, STL_SA_CLASS, etc...
 	uint8_t  class_version;                      // IB_BM_CLASS_VERSION, STL_SA_CLASS_VERSION, etc...
-	int      is_responding_client;               // client responds to get's and sets
+	int      is_responding_client;               // client responds to gets and sets
                                                  //     GET && SET
                                                  //        if (SA class)
 												 //            GET && SET && GET_TABLE && DELETE && GET_TRACE_TABLE
@@ -366,7 +367,7 @@ FSTATUS omgt_send_mad2(struct omgt_port *port, uint8_t *send_mad, size_t send_si
  * 					MAD attempting to be allocated), but no MAD is returned
  *
  * For the FTIMEOUT, FREJECT and FSUCCESS return cases, *recv_mad will be
- * updated with pointer to the MAD (coallesced RMPP if applicable).  Caller
+ * updated with pointer to the MAD (coalesced RMPP if applicable).  Caller
  * must free() this buffer.  *recv_size will indicate the length of the MAD.
  *
  * FTIMEOUT - a previous send's response exceeded timeout/retry, the sent MAD

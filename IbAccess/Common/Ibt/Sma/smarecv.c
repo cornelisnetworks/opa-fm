@@ -1,6 +1,7 @@
 /* BEGIN_ICS_COPYRIGHT4 ****************************************
 
 Copyright (c) 2015, Intel Corporation
+Copyright (c) 2021-2026, Cornelis Networks
 
 Redistribution and use in source and binary forms, with or without
 modification, are permitted provided that the following conditions are met:
@@ -10,7 +11,7 @@ modification, are permitted provided that the following conditions are met:
     * Redistributions in binary form must reproduce the above copyright
       notice, this list of conditions and the following disclaimer in the
      documentation and/or other materials provided with the distribution.
-    * Neither the name of Intel Corporation nor the names of its contributors
+    * Neither the name of Cornelis Networks nor the names of its contributors
       may be used to endorse or promote products derived from this software
       without specific prior written permission.
 
@@ -41,10 +42,10 @@ OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 //
 // SmaPostRecv
 //
-//	The caller can notify the SMA to recieve these many requests on this port. 
+//	The caller can notify the SMA to receive these many requests on this port. 
 //	If the caller is expecting a known number of replies/receives, it should 
 //	inform the SMA in advance to queue additional receives so as not to drop 
-//	them. This call does not gaurantee that the SMA will not drop all incoming 
+//	them. This call does not guarantee that the SMA will not drop all incoming 
 //	requests. However, it can help the SMA decide the traffic on this port.
 //
 //
@@ -107,7 +108,7 @@ iba_smi_post_recv(
 		// get port info
 		pCaPortTbl = (SMA_PORT_TABLE_PRIV *)pCaObj->CaPublic.PortTbl;
 
-		// Only process Qp if not in Destory state
+		// Only process Qp if not in Destroy state
 		if ( QP_DESTROY != pCaPortTbl[PortNumber-1].PortBlock->Qp0Control )
 		{
 			smps = AtomicRead(&pCaPortTbl[PortNumber-1].PortBlock->Qp0RecvQTop);
@@ -217,7 +218,7 @@ iba_smi_post_recv(
 			workRequest->MessageLen = sizeof(IB_GRH) + sizeof(STL_SMP);
 
 			//
-			// set Id to request stucture to unload
+			// set Id to request structure to unload
 			//
 
 			ASSERT_VALID_WORKREQID((uintn)pSmpBlock);
@@ -286,7 +287,7 @@ iba_smi_post_recv(
 //
 //
 // RETURNS:
-// 	FNOT_DONE - not implemented due to present SMI queing model
+// 	FNOT_DONE - not implemented due to present SMI queueing model
 // 		hence never finds any data available to return
 //
 //

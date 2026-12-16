@@ -1,6 +1,7 @@
 /* BEGIN_ICS_COPYRIGHT2 ****************************************
 
 Copyright (c) 2015-2020, Intel Corporation
+Copyright (c) 2021-2026, Cornelis Networks
 
 Redistribution and use in source and binary forms, with or without
 modification, are permitted provided that the following conditions are met:
@@ -10,7 +11,7 @@ modification, are permitted provided that the following conditions are met:
     * Redistributions in binary form must reproduce the above copyright
       notice, this list of conditions and the following disclaimer in the
       documentation and/or other materials provided with the distribution.
-    * Neither the name of Intel Corporation nor the names of its contributors
+    * Neither the name of Cornelis Networks nor the names of its contributors
       may be used to endorse or promote products derived from this software
       without specific prior written permission.
 
@@ -105,7 +106,7 @@ typedef struct MadAddrStruct_ {
 		union AddrType_ {
 			struct Smi_ {
 				STL_LID		SourceLid;		/* SLID */
-				uint8		PortNumber;		/* Incomming PortNumber		 */
+				uint8		PortNumber;		/* Incoming PortNumber		 */
 											/* Returned on RecvCompletion */
 											/* not required for Sends */
 				}Smi;
@@ -161,7 +162,7 @@ typedef struct MadtEventRecordStruct_ {
 *
 * RETURNS: 
 *	FSUCCESS				: Operation was successful
-*	FINVALID_PARAMETER		: Invalid argumetns
+*	FINVALID_PARAMETER		: Invalid arguments
 *	FINSUFFICIENT_RESOURCES	: Insufficient resource
 *
 * Environment : User Mode
@@ -199,7 +200,7 @@ IBA_API UMADT_REGISTER iba_umadt_register;
 *	
 * RETURNS: 
 *	FSUCCESS				: Operation was successful
-*	FINVALID_PARAMETER		: Invalid argumetns
+*	FINVALID_PARAMETER		: Invalid arguments
 *	FUNAVAILABLE			: SendMad unavailable
 *
 * Environment : User Mode
@@ -235,7 +236,7 @@ IBA_API UMADT_GETSENDMAD iba_umadt_get_sendmad;
 *
 * RETURNS: 
 *	FSUCCESS				: Operation was successful
-*	FINVALID_PARAMETER		: Invalid argumetns
+*	FINVALID_PARAMETER		: Invalid arguments
 * Environment : User Mode
 *
 * NOTES:
@@ -269,7 +270,7 @@ IBA_API UMADT_RELEASESENDMAD iba_umadt_release_sendmad;
 *
 * RETURNS: 
 *	FSUCCESS				: Operation was successful
-*	FINVALID_PARAMETER		: Invalid argumetns
+*	FINVALID_PARAMETER		: Invalid arguments
 * Environment : User Mode
 *
 * NOTES:
@@ -287,7 +288,7 @@ IBA_API UMADT_RELEASERECVMAD iba_umadt_release_recvmad;
 *
 * DESCRIPTION :
 *
-* This routine sends a management datatgram out on the wire.
+* This routine sends a management datagram out on the wire.
 * This routine may perform a kernel mode context switch.
 *
 * PARAMETERS :
@@ -304,7 +305,7 @@ IBA_API UMADT_RELEASERECVMAD iba_umadt_release_recvmad;
 *
 * RETURNS: 
 *	FSUCCESS				: Operation was successful
-*	FINVALID_PARAMETER		: Invalid argumetns
+*	FINVALID_PARAMETER		: Invalid arguments
 *	FERROR					: Error while posting
 *	FINSUFFICIENT_RESOURCES	: Insufficient resource
 * 
@@ -341,7 +342,7 @@ IBA_API UMADT_POSTSEND iba_umadt_post_send;
 *
 * RETURNS: 
 *	FSUCCESS				: Operation was successful
-*	FINVALID_PARAMETER		: Invalid argumetns
+*	FINVALID_PARAMETER		: Invalid arguments
 *	FERROR					: Error while posting
 *	FINSUFFICIENT_RESOURCES	: Insufficient resource
 * 
@@ -411,7 +412,7 @@ IBA_API UMADT_POLLFORSENDCOMPLETION iba_umadt_poll_send_compl;
 *
 * RETURNS: 
 *	FSUCCESS				: Operation was successful
-*	FINVALID_PARAMETER		: Invalid argumetns
+*	FINVALID_PARAMETER		: Invalid arguments
 *   FNOT_FOUND				: No more to packets
 * 
 * Environment : User Mode
@@ -447,7 +448,7 @@ IBA_API UMADT_POLLFORRECVCOMPLETION iba_umadt_poll_recv_compl;
 *
 * RETURNS: 
 *	FSUCCESS				: Operation was successful
-*	FINVALID_PARAMETER		: Invalid argumetns
+*	FINVALID_PARAMETER		: Invalid arguments
 *   FNOT_FOUND				: No more to packets
 * 
 * Environment : User Mode
@@ -514,7 +515,7 @@ IBA_API UMADT_WAITFORANYCOMPLETION iba_umadt_wait_any_compl;
 * PARAMETERS :
 * INPUTS :
 *	serviceHandle			: The handle got in Register Call 
-*	completionType			: Bit map identifies the wait object to retrive
+* 	completionType			: Bit map identifies the wait object to retrieve
 *
 * OUTPUTS:
 *	syncType				: Type of OS specific sync object
@@ -522,7 +523,7 @@ IBA_API UMADT_WAITFORANYCOMPLETION iba_umadt_wait_any_compl;
 *
 * RETURNS: 
 *	FSUCCESS				: Operation was successful
-*   FINVALID_PARAMETER		: Invalid argumetns
+*   FINVALID_PARAMETER		: Invalid arguments
 * 
 * Environment : User Mode
 *
@@ -558,7 +559,7 @@ IBA_API UMADT_QUERYOSSYNCOBJECT iba_umadt_query_sync_object;
 *
 * RETURNS: 
 *	FSUCCESS				: Operation was successful
-*	FINVALID_PARAMETER		: Invalid argumetns
+*	FINVALID_PARAMETER		: Invalid arguments
 *
 * Environment : User Mode
 *

@@ -1,6 +1,7 @@
 /* BEGIN_ICS_COPYRIGHT7 ****************************************
 
 Copyright (c) 2015-2020, Intel Corporation
+Copyright (c) 2021-2026, Cornelis Networks
 
 Redistribution and use in source and binary forms, with or without
 modification, are permitted provided that the following conditions are met:
@@ -10,7 +11,7 @@ modification, are permitted provided that the following conditions are met:
     * Redistributions in binary form must reproduce the above copyright
       notice, this list of conditions and the following disclaimer in the
       documentation and/or other materials provided with the distribution.
-    * Neither the name of Intel Corporation nor the names of its contributors
+    * Neither the name of Cornelis Networks nor the names of its contributors
       may be used to endorse or promote products derived from this software
       without specific prior written permission.
 
@@ -139,7 +140,7 @@ Status_t stl_sm_cca_configure_hfi(ParallelSweepContext_t *psc, SmMaiHandle_t *fd
 	Status_t status;
 	Port_t *portp;
 	STL_HFI_CONGESTION_SETTING hfiCongSett;
-	STL_LID dlid;
+	SmpAddr_t addr;
 
 	// Can be called for ESP0. Return if Switch port 0 has no congestion table capacity.
 	if(nodep->nodeInfo.NodeType==STL_NODE_SW) {
@@ -155,6 +156,20 @@ Status_t stl_sm_cca_configure_hfi(ParallelSweepContext_t *psc, SmMaiHandle_t *fd
 								 sizeof(STL_HFI_CONGESTION_CONTROL_TABLE_BLOCK); // Maximum number of blocks we can fit in a single MAD;
 		unsigned int i;
 
+		STL_HFI_CONGESTION_CONTROL_EXCHANGE hfiCongCtrlExchange;
+
+		/* Initialize the default HFI Congestion Control Exchange settings to be
+		 * used for each port.
+		 */
+		memset(&hfiCongCtrlExchange, 0, sizeof(STL_HFI_CONGESTION_CONTROL_EXCHANGE));
+
+		hfiCongCtrlExchange.SendCcDelayEnabled = sm_config.congestion.ca.send_delay_enabled;
+		hfiCongCtrlExchange.SendCcBecnDownCount = sm_config.congestion.ca.send_becn_down_count;
+		hfiCongCtrlExchange.SendCcDelayDownCountInitial = sm_config.congestion.ca.send_delay_down_count_initial;
+		hfiCongCtrlExchange.SendCcDelayDownCountReloadInitial = sm_config.congestion.ca.send_delay_down_count_reload_initial;
+		hfiCongCtrlExchange.SendCcDelayDownCountReloadInc = sm_config.congestion.ca.send_delay_down_count_reload_inc;
+		hfiCongCtrlExchange.SendCcDelayDownCountReloadDec = sm_config.congestion.ca.send_delay_down_count_reload_dec;
+
 		/* Build the congestion control table for each end port. */
 		for_all_end_ports(nodep, portp) {
 
@@ -169,7 +184,6 @@ Status_t stl_sm_cca_configure_hfi(ParallelSweepContext_t *psc, SmMaiHandle_t *fd
 			build_cca_congestion_control_table(nodep, portp, congConRefCount, numBlocks);
 
 			if (!portp->portData->congConRefCount || 0 != memcmp(portp->portData->congConRefCount, congConRefCount, tableSize)) { // if not same
-				dlid = portp->portData->lid;
 				// CCTI_Limit is max valid index = num valid entries-1
 				numBlocks = MIN(numBlocks, (congConRefCount->hfiCongCon.CCTI_Limit + STL_NUM_CONGESTION_CONTROL_ELEMENTS_BLOCK_ENTRIES) / STL_NUM_CONGESTION_CONTROL_ELEMENTS_BLOCK_ENTRIES);
 				for(i = 0; i < numBlocks;){
@@ -179,7 +193,9 @@ Status_t stl_sm_cca_configure_hfi(ParallelSweepContext_t *psc, SmMaiHandle_t *fd
 					payloadBlocks = numBlocks - i;  // Calculate how many blocks are left to be sent
 					payloadBlocks = MIN(payloadBlocks, maxBlocks);  // Limit the number of blocks to be sent
 					amod = payloadBlocks << 24 | i;
-					SmpAddr_t addr = SMP_ADDR_CREATE_LR(sm_lid, dlid);
+
+					smp_addr_set_stl_lr(sm_topop, sm_lid, portp->portData->lid, portp, &addr);
+
 					psc_unlock(psc);
 					status = SM_Set_HfiCongestionControl(fd, congConRefCount->hfiCongCon.CCTI_Limit,
 							payloadBlocks, amod, &addr,
@@ -202,6 +218,24 @@ Status_t stl_sm_cca_configure_hfi(ParallelSweepContext_t *psc, SmMaiHandle_t *fd
 				portp->portData->congConRefCount = congConRefCount;
 			} else
 				stl_sm_cca_hfi_ref_release(&congConRefCount);
+
+			if (0 != memcmp(&portp->portData->hfiCongCtrlExchange, &hfiCongCtrlExchange, sizeof(STL_HFI_CONGESTION_CONTROL_EXCHANGE))) { // if not same
+				smp_addr_set_stl_lr(sm_topop, sm_lid, portp->portData->lid, portp, &addr);
+
+				psc_unlock(psc);
+				uint32_t amod = (1<<24) | portp->index;
+				status = SM_Set_HfiCongestionControlExchange(fd, amod, &addr, &hfiCongCtrlExchange, sm_config.mkey);
+				psc_lock(psc);
+				if (status != VSTATUS_OK) {
+					IB_LOG_ERROR_FMT(__func__,
+						"Failed to set HFI Congestion Control Exchange for NodeGUID "FMT_U64" [%s]: port %d"FMT_PN"; rc: %d",
+						nodep->nodeInfo.NodeGUID, sm_nodeDescString(nodep),
+						portp->index, sm_GetLogPortName(portp), status);
+					return status;
+				}
+			
+				memcpy(&portp->portData->hfiCongCtrlExchange, &hfiCongCtrlExchange, sizeof(STL_HFI_CONGESTION_CONTROL_EXCHANGE));
+			}
 		}
 
 
@@ -229,8 +263,8 @@ Status_t stl_sm_cca_configure_hfi(ParallelSweepContext_t *psc, SmMaiHandle_t *fd
 
 
 	if (0 != memcmp(&nodep->hfiCongestionSetting, &hfiCongSett, sizeof(STL_HFI_CONGESTION_SETTING))) { // if not same
-		dlid = portp->portData->lid;
-		SmpAddr_t addr = SMP_ADDR_CREATE_LR(sm_lid, dlid);
+		smp_addr_set_stl_lr(sm_topop, sm_lid, portp->portData->lid, portp, &addr);
+
 		psc_unlock(psc);
 		status = SM_Set_HfiCongestionSetting(fd, 0, &addr, &hfiCongSett, sm_config.mkey);
 		psc_lock(psc);
@@ -253,6 +287,10 @@ uint16 stl_sm_cca_resolve_marking_rate(Node_t *nodep, uint16 rate)
 	// PRR limitation of 0-255 for Marking_Rate (HSD 291608)
 	uint16 new_rate = MIN(255,rate);
 
+	// Limitation was removed in APR and tied to CongExch capability mask
+	if (nodep->switchInfo.CapabilityMask.s.IsCongestionExchangeSupported == 1){
+		new_rate = rate;
+	}
 
 	return new_rate;
 }
@@ -265,8 +303,8 @@ Status_t stl_sm_cca_configure_sw(ParallelSweepContext_t *psc, SmMaiHandle_t *fd,
 	STL_SWITCH_PORT_CONGESTION_SETTING * swPortSet;
 	const uint8_t port_count = nodep->nodeInfo.NumPorts + 1; // index 0 reserved for SWP0.
 	uint8_t i;
-	STL_LID dlid;
 	Port_t *portp;
+	SmpAddr_t addr;
 
 	if (nodep->switchInfo.u2.s.EnhancedPort0) 
 		stl_sm_cca_configure_hfi(psc, fd, nodep);
@@ -305,9 +343,9 @@ Status_t stl_sm_cca_configure_sw(ParallelSweepContext_t *psc, SmMaiHandle_t *fd,
 		return VSTATUS_BAD;
 	}
 
-	dlid = portp->portData->lid;
 	if (0 != memcmp(&nodep->swCongestionSetting, &setting, sizeof(STL_SWITCH_CONGESTION_SETTING))) { // if not same
-		SmpAddr_t addr = SMP_ADDR_CREATE_LR(sm_lid, dlid);
+		smp_addr_set_stl_lr(sm_topop, sm_lid, portp->portData->lid, portp, &addr);
+
 		psc_unlock(psc);
 		status = SM_Set_SwitchCongestionSetting(fd, 0, &addr, &setting, sm_config.mkey);
 		psc_lock(psc);
@@ -330,7 +368,8 @@ Status_t stl_sm_cca_configure_sw(ParallelSweepContext_t *psc, SmMaiHandle_t *fd,
 		return VSTATUS_NOMEM;
 	}
 
-	SmpAddr_t addr = SMP_ADDR_CREATE_LR(sm_lid, dlid);
+	smp_addr_set_stl_lr(sm_topop, sm_lid, portp->portData->lid, portp, &addr);
+
 	psc_unlock(psc);
 	status = SM_Get_SwitchPortCongestionSetting(fd, ((uint32_t)port_count)<<24, &addr, swPortSet);
 	psc_lock(psc);

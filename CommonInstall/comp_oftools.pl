@@ -2,6 +2,7 @@
 # BEGIN_ICS_COPYRIGHT8 ****************************************
 #
 # Copyright (c) 2015-2020, Intel Corporation
+# Copyright (c) 2021-2026, Cornelis Networks
 #
 # Redistribution and use in source and binary forms, with or without
 # modification, are permitted provided that the following conditions are met:
@@ -11,7 +12,7 @@
 #     * Redistributions in binary form must reproduce the above copyright
 #       notice, this list of conditions and the following disclaimer in the
 #       documentation and/or other materials provided with the distribution.
-#     * Neither the name of Intel Corporation nor the names of its contributors
+#     * Neither the name of Cornelis Networks nor the names of its contributors
 #       may be used to endorse or promote products derived from this software
 #       without specific prior written permission.
 #
@@ -50,19 +51,22 @@ sub available_oftools
 # util_component.pl and simply put a list of rpms in the ComponentInfo
 # as well as perhaps config files
 	my $srcdir=$ComponentInfo{'oftools'}{'SrcDir'};
-	return ((rpm_resolve("$srcdir/RPMS/*/opa-basic-tools", "any") ne "")
+	return ((rpm_resolve("$srcdir/RPMS/*/opa-commands-cn5k6k", "any") ne "")
+			&& (rpm_resolve("$srcdir/RPMS/*/opa-commands-opa100", "any") ne "")
 			&& (rpm_resolve("$srcdir/RPMS/*/opa-address-resolution", "any") ne "" ));
 }
 
 sub installed_oftools
 {
-	return rpm_is_installed("opa-basic-tools", "any");
+	return (rpm_is_installed("opa-commands-cn5k6k", "any") &&
+			rpm_is_installed("opa-commands-opa100", "any"));
 }
 
 # only called if installed_oftools is true
 sub installed_version_oftools
 {
-	my $version = rpm_query_version_release_pkg("opa-basic-tools");
+	# Both packages are versioned together; query cn5k6k as the primary.
+	my $version = rpm_query_version_release_pkg("opa-commands-cn5k6k");
 	return dot_version("$version");
 }
 
@@ -70,7 +74,7 @@ sub installed_version_oftools
 sub media_version_oftools
 {
 	my $srcdir=$ComponentInfo{'oftools'}{'SrcDir'};
-	my $rpmfile = rpm_resolve("$srcdir/RPMS/*/opa-basic-tools", "any");
+	my $rpmfile = rpm_resolve("$srcdir/RPMS/*/opa-commands-cn5k6k", "any");
 	my $version= rpm_query_version_release("$rpmfile");
 	# assume media properly built with matching versions for all rpms
 	return dot_version("$version");
@@ -113,7 +117,7 @@ sub install_oftools
 	#LogPrint "Installing $ComponentInfo{'oftools'}{'Name'} $version $DBG_FREE for $CUR_OS_VER\n";
 	LogPrint "Installing $ComponentInfo{'oftools'}{'Name'} $version $DBG_FREE for $CUR_DISTRO_VENDOR $CUR_VENDOR_VER\n";
 
-	# RHEL7.4 and older in-distro IFS defines opa-address-resolution depends on opa-basic-tools with exact version match
+	# RHEL7.4 and older in-distro IFS defines opa-address-resolution depends on opa-commands-cn5k6k (formerly opa-basic-tools) with exact version match
 	# that will fail our installation because of dependency check. We need to use '-nodeps' to force the installation
 	install_comp_rpms('oftools', " -U --nodeps ", $install_list);
 

@@ -43,7 +43,7 @@ certs		= $dir/certs		# Where the issued certs are kept
 crl_dir		= $dir/crl		# Where the issued crl are kept
 database	= $dir/index.txt	# database index file.
 #unique_subject	= no			# Set to 'no' to allow creation of
-					# several ctificates with same subject.
+					# several certificates with same subject.
 new_certs_dir	= $dir/newcerts		# default place for new certs.
 
 certificate	= $dir/cacert.pem 	# The CA certificate
@@ -54,7 +54,7 @@ crl		= $dir/crl.pem 		# The current CRL
 private_key	= $dir/private/cakey.pem# The private key
 RANDFILE	= $dir/private/.rand	# private random number file
 
-x509_extensions	= opa_ca_cert_extensions        # The extentions to add to the cert
+x509_extensions	= opa_ca_cert_extensions        # The extensions to add to the cert
 
 # Comment out the following two lines for the "traditional"
 # (and highly broken) format.
@@ -95,7 +95,7 @@ default_md		= Recommend referencing https://www.ssl.com/guide/ssl-best-practices
 default_keyfile 	= /root/opaCA/private/cakey.pem
 distinguished_name	= opa_ca_distinguished_name
 attributes		= req_attributes
-x509_extensions	= opa_ca_extensions	# The extentions to add to the self signed cert
+x509_extensions	= opa_ca_extensions	# The extensions to add to the self signed cert
 prompt                  	= no
 
 # Passwords for private keys if not present they will be prompted for

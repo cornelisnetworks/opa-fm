@@ -1,6 +1,7 @@
 /* BEGIN_ICS_COPYRIGHT2 ****************************************
 
 Copyright (c) 2015-2020, Intel Corporation
+Copyright (c) 2021-2026, Cornelis Networks
 
 Redistribution and use in source and binary forms, with or without
 modification, are permitted provided that the following conditions are met:
@@ -10,7 +11,7 @@ modification, are permitted provided that the following conditions are met:
     * Redistributions in binary form must reproduce the above copyright
       notice, this list of conditions and the following disclaimer in the
       documentation and/or other materials provided with the distribution.
-    * Neither the name of Intel Corporation nor the names of its contributors
+    * Neither the name of Cornelis Networks nor the names of its contributors
       may be used to endorse or promote products derived from this software
       without specific prior written permission.
 
@@ -178,7 +179,7 @@ typedef struct sa_cntxt {
 	uint64_t	tid ;		// Tid for hash table search
 	STL_LID		lid ;		// Lid for hash table search
     uint16_t    method;     // initial method requested by initiator
-    IBhandle_t	sendFd;     // mai handle to use for sending packets (fd_sa for 1st seg and fd_sa_w threafter)
+    IBhandle_t	sendFd;     // mai handle to use for sending packets (fd_sa for 1st seg and fd_sa_w thereafter)
 	uint8_t		hashed ;	// Entry is inserted into the hash table
 	uint32_t	ref ;		// Reference count for the structure
     uint32_t    reqDataLen; // length of the getMulti request MAD
@@ -190,7 +191,7 @@ typedef struct sa_cntxt {
     /* 1.1 related fields */
     uint32_t    WF;         // Window First: segNum that is first packet in current window
     uint32_t    WL;         // Window Last: segNum that is last packet in current window
-    uint32_t    NS;         // Next segNum to be tranmitted by Sender
+     uint32_t    NS;         // Next segNum to be transmitted by Sender
     uint32_t    ES;         // segNum expected next (Receiver side)
     uint16_t    isDS;       // Double sided getMulti in effect
     uint16_t    reqInProg;  // receipt of request in progress
@@ -294,7 +295,7 @@ void lid_iterator_next1(lid_iterator_t *iter, STL_LID *dlid);
 extern SubscriberTable_t   saSubscribers;
 extern ServiceRecTable_t   saServiceRecords;
 extern  uint32_t    saDebugRmpp;    // controls output of SA INFO RMPP+ messages
-extern uint32_t     saRmppCheckSum; // rmppp response checksum control
+extern uint32_t     saRmppCheckSum; // rmpp response checksum control
 extern	uint8_t		*sa_data;
 extern SACache_t	saCache;
 extern SACacheBuildFunc_t	saCacheBuildFunctions[];	
@@ -334,6 +335,12 @@ Status_t	sa_InformInfo(Mai_t *, sa_cntxt_t* );
 Status_t	sa_InformRecord(Mai_t *, sa_cntxt_t* );
 Status_t	sa_LFTableRecord(Mai_t *, sa_cntxt_t* );
 
+Status_t	sa_HFTableRecord(Mai_t *, sa_cntxt_t* );
+Status_t	sa_HFTControlRecord(Mai_t *, sa_cntxt_t* );
+Status_t	sa_HFTableSelectRecord(Mai_t *, sa_cntxt_t* );
+Status_t	sa_HFTableControlRecord(Mai_t *, sa_cntxt_t* );
+Status_t	sa_HFTOverrideRecord(Mai_t *, sa_cntxt_t* );
+Status_t	sa_HFTBcamOverrideRecord(Mai_t *, sa_cntxt_t* );
 
 Status_t	sa_LinkRecord(Mai_t *, sa_cntxt_t* );
 Status_t	sa_McMemberRecord(Mai_t *, sa_cntxt_t* );
@@ -347,6 +354,14 @@ Status_t	sa_SCSCTableRecord(Mai_t *, sa_cntxt_t* );
 Status_t	sa_SLSCTableRecord(Mai_t *, sa_cntxt_t* );
 Status_t	sa_SCSLTableRecord(Mai_t *, sa_cntxt_t* );
 Status_t	sa_SCVLTableRecord(Mai_t *, sa_cntxt_t* );
+
+Status_t	sa_SitSCVLTTableRecord(Mai_t *, sa_cntxt_t* );
+Status_t	sa_VirtualizationInfoRecord(Mai_t *, sa_cntxt_t *);
+Status_t	sa_VNodeRecord(Mai_t *, sa_cntxt_t *);
+Status_t	sa_VPortInfoRecord(Mai_t *, sa_cntxt_t *);
+Status_t	sa_VPortGUIDInfoRecord(Mai_t *, sa_cntxt_t *);
+Status_t	sa_VPortPartitionTableRecord(Mai_t *, sa_cntxt_t *);
+
 Status_t	sa_SMInfoRecord(Mai_t *, sa_cntxt_t* );
 Status_t	sa_ServiceRecord(Mai_t *, sa_cntxt_t* );
 Status_t    sa_ServiceRecord_Age(uint32_t *);
@@ -354,6 +369,7 @@ Status_t	sa_SwitchInfoRecord(Mai_t *, sa_cntxt_t* );
 Status_t	sa_Trap(Mai_t *);
 Status_t	sa_VLArbitrationRecord(Mai_t *, sa_cntxt_t* );
 
+Status_t	sa_BwArbitrationRecord(Mai_t *, sa_cntxt_t* );
 
 Status_t	sa_TraceRecord(Mai_t *, sa_cntxt_t* );
 Status_t	sa_VFabricRecord(Mai_t *, sa_cntxt_t* );
@@ -364,6 +380,8 @@ Status_t	sa_CongInfoRecord(Mai_t *, sa_cntxt_t* );
 Status_t	sa_CableInfoRecord(Mai_t *, sa_cntxt_t* );
 Status_t	sa_SwitchCongRecord(Mai_t *, sa_cntxt_t* );
 Status_t	sa_SwitchPortCongRecord(Mai_t *, sa_cntxt_t* );
+Status_t	sa_SwitchCongExchRecord(Mai_t *, sa_cntxt_t* );
+Status_t    sa_HfiCongCtrlExchRecord(Mai_t *maip, sa_cntxt_t* sa_cntxt );
 Status_t	sa_HFICongRecord(Mai_t *, sa_cntxt_t* );
 Status_t	sa_HFICongCtrlRecord(Mai_t *, sa_cntxt_t* );
 Status_t	sa_BufferControlTableRecord(Mai_t *, sa_cntxt_t* );

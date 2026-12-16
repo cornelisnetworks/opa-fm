@@ -1,6 +1,7 @@
 /* BEGIN_ICS_COPYRIGHT5 ****************************************
 
 Copyright (c) 2015-2020, Intel Corporation
+Copyright (c) 2021-2026, Cornelis Networks
 
 Redistribution and use in source and binary forms, with or without
 modification, are permitted provided that the following conditions are met:
@@ -10,7 +11,7 @@ modification, are permitted provided that the following conditions are met:
     * Redistributions in binary form must reproduce the above copyright
       notice, this list of conditions and the following disclaimer in the
       documentation and/or other materials provided with the distribution.
-    * Neither the name of Intel Corporation nor the names of its contributors
+    * Neither the name of Cornelis Networks nor the names of its contributors
       may be used to endorse or promote products derived from this software
       without specific prior written permission.
 
@@ -33,7 +34,7 @@ OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 //    cs_utility.c								//
 //										//
 // DESCRIPTION									//
-//    This file contains miscellaneous utility routiness.			//
+//    This file contains miscellaneous utility routines.			//
 //										//
 // DATA STRUCTURES								//
 //    None									//
@@ -104,7 +105,7 @@ cs_log_get_module_prefix(uint32_t modid)
 	case VIEO_BM_MOD_ID:	return "BM: ";
 	case VIEO_FE_MOD_ID:	return "FE: ";
 	case VIEO_APP_MOD_ID:	return "APP: ";
-	default:				return "Unkwn: ";
+	default:				return "Unknown: ";
 	}
 }
 
@@ -128,7 +129,7 @@ cs_log_get_module_name(uint32_t modid)
 	case VIEO_BM_MOD_ID:	return "BM";
 	case VIEO_FE_MOD_ID:	return "FE";
 	case VIEO_APP_MOD_ID:	return "APP";
-	default:				return "Unkwn";
+	default:				return "Unknown";
 	}
 }
 
@@ -375,7 +376,7 @@ cs_convert_status (Status_t status) {
 	case VSTATUS_QP_BUSY: return "86: Queue Pair is already opened";
 	case VSTATUS_RDMA_NOTSUP: return "87: Remote DMA operations not supported";
 	case VSTATUS_RD_NOTSUP: return "88: Reliable Datagram transport not supported";
-	case VSTATUS_SG_TOOMANY: return "89: To many scatter/gather entries";
+	case VSTATUS_SG_TOOMANY: return "89: Too many scatter/gather entries";
 	case VSTATUS_WQ_RESIZE_NOTSUP: return "90: Work queue resizing not supported";
 	case VSTATUS_WR_TOOMANY: return "91: Work queue size not supported";
 	case VSTATUS_INVALID_NODE: return "92: Node index invalid";
@@ -466,7 +467,14 @@ char *cs_getAidName(uint16_t aidClass, uint16_t aid) {
 		CASE_STL_MCLASS_AID(HFI_CONGESTION_LOG);
 		CASE_STL_MCLASS_AID(HFI_CONGESTION_SETTING);
 		CASE_STL_MCLASS_AID(HFI_CONGESTION_CONTROL_TABLE);
+		CASE_STL_MCLASS_AID(BW_ARBITRATION);
+		CASE_STL_MCLASS_AID(HIERARCHICAL_FWD_TABLE);
 		CASE_STL_MCLASS_AID(SC_SC_MULTI_SET);
+		CASE_STL_MCLASS_AID(SWITCH_CONGESTION_EXCHANGE);
+		CASE_STL_MCLASS_AID(HIER_CONTROL);
+		CASE_STL_MCLASS_AID(HIER_TBL_SELECT);
+		CASE_STL_MCLASS_AID(HIER_TBL_CONTROL);
+		CASE_STL_MCLASS_AID(HIER_OVERRIDE);
 
 		// IB AIDs that do not conflict with STL AIDs
 		CASE_MCLASS_AID(GUID_INFO);
@@ -527,15 +535,23 @@ char *cs_getAidName(uint16_t aidClass, uint16_t aid) {
         CASE_STL_SA_AID(PORTGROUP_TABLE_RECORD);
         CASE_STL_SA_AID(BUFF_CTRL_TAB_RECORD);
         CASE_STL_SA_AID(FABRICINFO_RECORD);
+        CASE_STL_SA_AID(BW_ARBTABLE_RECORD);
+        CASE_STL_SA_AID(SW_CONG_EXCH_RECORD);
         CASE_STL_SA_AID(QUARANTINED_NODE_RECORD);
         CASE_STL_SA_AID(CONGESTION_INFO_RECORD);
         CASE_STL_SA_AID(SWITCH_CONG_RECORD);
         CASE_STL_SA_AID(SWITCH_PORT_CONG_RECORD);
         CASE_STL_SA_AID(HFI_CONG_RECORD);
         CASE_STL_SA_AID(HFI_CONG_CTRL_RECORD);
+        CASE_STL_SA_AID(HIERARCHICAL_FWDTBL_RECORD);
+        CASE_STL_SA_AID(HIERARCHICAL_CONTROL_RECORD);
+        CASE_STL_SA_AID(HIERARCHICAL_TABSEL_RECORD);
+        CASE_STL_SA_AID(HIERARCHICAL_TABCTRL_RECORD);
         CASE_STL_SA_AID(DG_MEMBER_RECORD);
         CASE_STL_SA_AID(DG_NAME_RECORD);
         CASE_STL_SA_AID(DT_MEMBER_RECORD);
+        CASE_STL_SA_AID(HIER_OVERRIDE_RECORD);
+        CASE_STL_SA_AID(HIER_BCAM_OVERRIDE_RECORD);
 		default:
 			break;
         }
@@ -648,7 +664,7 @@ char *cs_getMethodText(uint8_t method) {
 }
 
 
-/* Computational Utilty Functions */
+/* Computational Utility Functions */
 
 // This is the smallest switch we will see in clusters moving forward.
 // These computations will be slightly high for 36 port switches, but

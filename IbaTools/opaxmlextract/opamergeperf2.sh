@@ -2,6 +2,7 @@
 # BEGIN_ICS_COPYRIGHT8 ****************************************
 #
 # Copyright (c) 2015-2020, Intel Corporation
+# Copyright (c) 2021-2026, Cornelis Networks
 #
 # Redistribution and use in source and binary forms, with or without
 # modification, are permitted provided that the following conditions are met:
@@ -11,7 +12,7 @@
 #     * Redistributions in binary form must reproduce the above copyright
 #       notice, this list of conditions and the following disclaimer in the
 #       documentation and/or other materials provided with the distribution.
-#     * Neither the name of Intel Corporation nor the names of its contributors
+#     * Neither the name of Cornelis Networks nor the names of its contributors
 #       may be used to endorse or promote products derived from this software
 #       without specific prior written permission.
 #
@@ -111,7 +112,7 @@ IFS=';'
 
 # omit heading line
 # add sequencing number and line number before desc;type;guid;port so same
-# device in each file will sort next to eachother and f1 sorts before f2.
+# device in each file will sort next to each other and f1 sorts before f2.
 nl -s';' "$f1"|tail -n+2 | sed -e 's/^ */1;/'|sort --field-separator=';' --key='5,6' > ${tempfile}.prefix1
 nl -s';' "$f2"|tail -n+2 | sed -e 's/^ */2;/'|sort --field-separator=';' --key='5,6' > ${tempfile}.prefix2
 # some debug code which can help identify nodes which are not in both files
@@ -129,7 +130,7 @@ IFS=';'
 head -1 "$f1"
 # compute counter differences f2 - f1
 use_2=n # do _2 variables potentially have 1st line ("1") for a port
-# sort by guid;port then prefix, this puts same ports next to eachother with
+# sort by guid;port then prefix, this puts same ports next to each other with
 # line from f1 before line from f2
 # the loop must handle cases where a device appears only in f1 or f2
 # as well as where the neighbor to a device has changed between f1 and f2
@@ -162,7 +163,7 @@ do
 		#echo "process num_1=2" >&2
 		if [ "$use_2" != y  ]
 		then
-			# "2" without a preceeding "1", skip line just read into _1
+			# "2" without a preceding "1", skip line just read into _1
 			echo "$cmd: Warning: skipping unmatched line $lineno_1 in after: $NodeDesc_1;$NodeType_1;$NodeGUID_1;$PortNum_1" >&2
 		else
 			# _2 has our "1", _1 has our "2"

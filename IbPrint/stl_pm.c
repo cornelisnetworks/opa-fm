@@ -1,6 +1,7 @@
 /* BEGIN_ICS_COPYRIGHT7 ****************************************
 
 Copyright (c) 2015-2020, Intel Corporation
+Copyright (c) 2021-2026, Cornelis Networks
 
 Redistribution and use in source and binary forms, with or without
 modification, are permitted provided that the following conditions are met:
@@ -10,7 +11,7 @@ modification, are permitted provided that the following conditions are met:
     * Redistributions in binary form must reproduce the above copyright
       notice, this list of conditions and the following disclaimer in the
       documentation and/or other materials provided with the distribution.
-    * Neither the name of Intel Corporation nor the names of its contributors
+    * Neither the name of Cornelis Networks nor the names of its contributors
       may be used to endorse or promote products derived from this software
       without specific prior written permission.
 
@@ -282,6 +283,31 @@ void PrintStlClearPortStatus(PrintDest_t *dest, int indent, const STL_CLEAR_PORT
 		indent, "",
 		pStlClearPortStatus->CounterSelectMask.AsReg32,
 		buf);
+}
+
+/* IBTA Annex A18.6 Table 662 VPortCounters. Counters the device does not
+ * implement read as zero (the spec marks several as Optional). */
+void PrintStlVPortCounters(PrintDest_t *dest, int indent, const STL_VPORT_COUNTERS *pVPortCounters)
+{
+	PrintFunc(dest, "%*sVPort Counters (Annex A18.6)\n", indent, "");
+	PrintFunc(dest, "%*s Xmit Data            %20"PRIu64" (Flits)\n",
+		indent, "", pVPortCounters->PortXmitData);
+	PrintFunc(dest, "%*s Rcv Data             %20"PRIu64" (Flits)\n",
+		indent, "", pVPortCounters->PortRcvData);
+	PrintFunc(dest, "%*s Xmit Pkts            %20"PRIu64"\n",
+		indent, "", pVPortCounters->PortXmitPkts);
+	PrintFunc(dest, "%*s Rcv Pkts             %20"PRIu64"\n",
+		indent, "", pVPortCounters->PortRcvPkts);
+	PrintFunc(dest, "%*s Unicast Xmit Pkts    %20"PRIu64"\n",
+		indent, "", pVPortCounters->PortUnicastXmitPkts);
+	PrintFunc(dest, "%*s Unicast Rcv Pkts     %20"PRIu64"\n",
+		indent, "", pVPortCounters->PortUnicastRcvPkts);
+	PrintFunc(dest, "%*s Multicast Xmit Pkts  %20"PRIu64"\n",
+		indent, "", pVPortCounters->PortMultiCastXmitPkts);
+	PrintFunc(dest, "%*s Multicast Rcv Pkts   %20"PRIu64"\n",
+		indent, "", pVPortCounters->PortMultiCastRcvPkts);
+	PrintFunc(dest, "%*s Relay Errors         %20"PRIu64"\n",
+		indent, "", pVPortCounters->PortRelayErrors);
 }
 
 void PrintStlDataPortCountersRsp(PrintDest_t *dest, int indent, const STL_DATA_PORT_COUNTERS_RSP *pStlDataPortCountersRsp)
@@ -821,6 +847,504 @@ void PrintStlErrorInfoRsp(PrintDest_t *dest, int indent, const STL_ERROR_INFO_RS
 						"N/A");
 				}
 				k++;
+			}
+		}
+	}
+	return;
+}
+
+/* Attributes Added in Gen2 */
+void PrintStl2AllCountersRsp(PrintDest_t *dest, int indent, const STL2_ALL_COUNTERS_RSP *pStl2AllCountersRsp)
+{
+	int i, j;
+	uint32 vlSelectMask;
+
+	PrintFunc(dest, "%*sPort Number             %u\n",
+		indent, "",
+		pStl2AllCountersRsp->PortNumber);
+	PrintFunc(dest, "%*sVL Select Mask      0x%08x\n",
+		indent+4, "",
+		pStl2AllCountersRsp->VLSelectMask);
+	PrintFunc(dest, "%*s    NodeClocks             %20"PRIu64"\n",
+		indent+4, "",
+		pStl2AllCountersRsp->NodeClocks);
+	PrintFunc(dest, "%*sPerformance: Transmit\n",
+		indent+4, "");
+	PrintFunc(dest, "%*s    Xmit Data              %20"PRIu64" MB (%"PRIu64" Flits)\n",
+		indent+4, "",
+		pStl2AllCountersRsp->PortXmitData/FLITS_PER_MB,
+		pStl2AllCountersRsp->PortXmitData);
+	PrintFunc(dest, "%*s    Xmit Pkts              %20"PRIu64"\n",
+		indent+4, "",
+		pStl2AllCountersRsp->PortXmitPkts);
+	PrintFunc(dest, "%*s    MC Xmt Pkts            %20"PRIu64"\n",
+		indent+4, "",
+		pStl2AllCountersRsp->PortMulticastXmitPkts);
+	PrintFunc(dest, "%*s    Xmit Reliable LTPs     %20"PRIu64" MB (%"PRIu64" LTPs)\n",
+		indent+4, "",
+		pStl2AllCountersRsp->PortXmitReliableLTPs/LTPS_PER_MB,
+		pStl2AllCountersRsp->PortXmitReliableLTPs);
+	PrintFunc(dest, "%*sPerformance: Receive\n",
+		indent+4, "");
+	PrintFunc(dest, "%*s    Rcv Data               %20"PRIu64" MB (%"PRIu64" Flits)\n",
+		indent+4, "",
+		pStl2AllCountersRsp->PortRcvData/FLITS_PER_MB,
+		pStl2AllCountersRsp->PortRcvData);
+	PrintFunc(dest, "%*s    Rcv Pkts               %20"PRIu64"\n",
+		indent+4, "",
+		pStl2AllCountersRsp->PortRcvPkts);
+	PrintFunc(dest, "%*s    MC Rcv Pkts            %20"PRIu64"\n",
+		indent+4, "",
+		pStl2AllCountersRsp->PortMulticastRcvPkts);
+	PrintFunc(dest, "%*s    Rcv Reliable LTPs      %20"PRIu64" MB (%"PRIu64" LTPs)\n",
+		indent+4, "",
+		pStl2AllCountersRsp->PortRcvReliableLTPs/LTPS_PER_MB,
+		pStl2AllCountersRsp->PortRcvReliableLTPs);
+	PrintFunc(dest, "%*sErrors: Signal Integrity\n",
+		indent+4, "");
+	PrintFunc(dest, "%*s    Link Qual Indicator    %20u (%s)\n",
+		indent+4, "",
+		pStl2AllCountersRsp->lq.s.LinkQualityIndicator,
+		StlLinkQualToText(pStl2AllCountersRsp->lq.s.LinkQualityIndicator));
+	PrintFunc(dest, "%*s    Uncorrectable Errors   %20u\n",  //8 bit
+		indent+4, "",
+		pStl2AllCountersRsp->UncorrectableErrors);
+	PrintFunc(dest, "%*s    Link Downed            %20u\n",  // 32 bit
+		indent+4, "",
+		pStl2AllCountersRsp->LinkDowned);
+	PrintFunc(dest, "%*s    Rcv Errors             %20"PRIu64"\n",
+		indent+4, "",
+		pStl2AllCountersRsp->PortRcvErrors);
+	PrintFunc(dest, "%*s    Exc. Buffer Overrun    %20"PRIu64"\n",
+		indent+4, "",
+		pStl2AllCountersRsp->ExcessiveBufferOverruns);
+	PrintFunc(dest, "%*s    FM Config Errors       %20"PRIu64"\n",
+		indent+4, "",
+		pStl2AllCountersRsp->FMConfigErrors);
+	PrintFunc(dest, "%*s    Local Link Integ Err   %20"PRIu64"\n",
+		indent+4, "",
+		pStl2AllCountersRsp->LocalLinkIntegrityErrors);
+	PrintFunc(dest, "%*s    Link Error Recovery    %20u\n",  // 32 bit
+		indent+4, "",
+		pStl2AllCountersRsp->LinkErrorRecovery);
+	PrintFunc(dest, "%*s    Rcv Rmt Phys Err       %20"PRIu64"\n",
+		indent+4, "",
+		pStl2AllCountersRsp->PortRcvRemotePhysicalErrors);
+
+	PrintFunc(dest, "%*sErrors: Security\n",
+		indent+4, "");
+	PrintFunc(dest, "%*s    Xmit Constraint        %20"PRIu64"\n",
+		indent+4, "",
+		pStl2AllCountersRsp->PortXmitConstraintErrors);
+	PrintFunc(dest, "%*s    Rcv Constraint         %20"PRIu64"\n",
+		indent+4, "",
+		pStl2AllCountersRsp->PortRcvConstraintErrors);
+
+	PrintFunc(dest, "%*sErrors: Routing and Other Errors\n",
+		indent+4, "");
+	PrintFunc(dest, "%*s    Rcv Sw Relay Err       %20"PRIu64"\n",
+		indent+4, "",
+		pStl2AllCountersRsp->PortRcvSwitchRelayErrors);
+	PrintFunc(dest, "%*s    Xmit Discards          %20"PRIu64"\n",
+		indent+4, "",
+		pStl2AllCountersRsp->PortXmitDiscards);
+
+	PrintFunc(dest, "%*sPerformance: Congestion\n",
+		indent+4, "");
+	PrintFunc(dest, "%*s    Congestion Discards    %20"PRIu64"\n",
+		indent+4, "",
+		pStl2AllCountersRsp->SwPortCongestion);
+	PrintFunc(dest, "%*s    Rcv FECN               %20"PRIu64"\n",
+		indent+4, "",
+		pStl2AllCountersRsp->PortRcvFECN);
+	PrintFunc(dest, "%*s    Rcv BECN               %20"PRIu64"\n",
+		indent+4, "",
+		pStl2AllCountersRsp->PortRcvBECN);
+	PrintFunc(dest, "%*s    Mark FECN              %20"PRIu64"\n",
+		indent+4, "",
+		pStl2AllCountersRsp->PortMarkFECN);
+	PrintFunc(dest, "%*s    Xmit Time Congestion   %20"PRIu64"\n",
+		indent+4, "",
+		pStl2AllCountersRsp->PortXmitTimeCong);
+	PrintFunc(dest, "%*s    Xmit Wait              %20"PRIu64"\n",
+		indent+4, "",
+		pStl2AllCountersRsp->PortXmitWait);
+
+	PrintFunc(dest, "%*sPerformance: Bubbles\n",
+		indent+4, "");
+	PrintFunc(dest, "%*s    Xmit Wasted BW         %20"PRIu64"\n",
+		indent+4, "",
+		pStl2AllCountersRsp->PortXmitWastedBW);
+	PrintFunc(dest, "%*s    Xmit Wait Data         %20"PRIu64"\n",
+		indent+4, "",
+		pStl2AllCountersRsp->PortXmitWaitData);
+	PrintFunc(dest, "%*s    Rcv Bubble             %20"PRIu64"\n",
+		indent+4, "",
+		pStl2AllCountersRsp->PortRcvBubble);
+
+	/* per_VL counters */
+	vlSelectMask = pStl2AllCountersRsp->VLSelectMask;
+	for (i = 0, j = 0; vlSelectMask && i < 32; i++, vlSelectMask >>= (uint32)1) {
+		if (vlSelectMask & (uint32)1) {
+			PrintFunc(dest, "\n");
+			PrintFunc(dest, "%*s    VL Number    %d\n",
+				indent+4, "",
+				i);
+			PrintFunc(dest, "%*s    Performance: Transmit\n",
+				indent+8, "");
+			PrintFunc(dest, "%*s        Xmit Data              %20"PRIu64" MB (%"PRIu64" Flits)\n",
+				indent+8, "",
+				pStl2AllCountersRsp->VLs[j].PortVLXmitData/FLITS_PER_MB,
+				pStl2AllCountersRsp->VLs[j].PortVLXmitData);
+			PrintFunc(dest, "%*s        Xmit Pkts              %20"PRIu64"\n",
+				indent+8, "",
+				pStl2AllCountersRsp->VLs[j].PortVLXmitPkts);
+
+			PrintFunc(dest, "%*s    Performance: Receive\n",
+				indent+8, "");
+			PrintFunc(dest, "%*s        Rcv Data               %20"PRIu64" MB (%"PRIu64" Flits)\n",
+				indent+8, "",
+				pStl2AllCountersRsp->VLs[j].PortVLRcvData/FLITS_PER_MB,
+				pStl2AllCountersRsp->VLs[j].PortVLRcvData);
+			PrintFunc(dest, "%*s        Rcv Pkts               %20"PRIu64"\n",
+				indent+8, "",
+				pStl2AllCountersRsp->VLs[j].PortVLRcvPkts);
+
+			PrintFunc(dest, "%*s    Performance: Congestion\n",
+				indent+8, "");
+			PrintFunc(dest, "%*s        Congestion Discards    %20"PRIu64"\n",
+				indent+8, "",
+				pStl2AllCountersRsp->VLs[j].SwPortVLCongestion);
+			PrintFunc(dest, "%*s        Rcv FECN               %20"PRIu64"\n",
+				indent+8, "",
+				pStl2AllCountersRsp->VLs[j].PortVLRcvFECN);
+			PrintFunc(dest, "%*s        Rcv BECN               %20"PRIu64"\n",
+				indent+8, "",
+				pStl2AllCountersRsp->VLs[j].PortVLRcvBECN);
+			PrintFunc(dest, "%*s        Mark FECN              %20"PRIu64"\n",
+				indent+8, "",
+				pStl2AllCountersRsp->VLs[j].PortVLMarkFECN);
+			PrintFunc(dest, "%*s        Xmit Time Congestion   %20"PRIu64"\n",
+				indent+8, "",
+				pStl2AllCountersRsp->VLs[j].PortVLXmitTimeCong);
+			PrintFunc(dest, "%*s        Xmit Wait              %20"PRIu64"\n",
+				indent+8, "",
+				pStl2AllCountersRsp->VLs[j].PortVLXmitWait);
+
+			PrintFunc(dest, "%*s    Performance: Bubbles\n",
+				indent+8, "");
+			PrintFunc(dest, "%*s        Xmit Wasted BW         %20"PRIu64"\n",
+				indent+8, "",
+				pStl2AllCountersRsp->VLs[j].PortVLXmitWastedBW);
+			PrintFunc(dest, "%*s        Xmit Wait Data         %20"PRIu64"\n",
+				indent+8, "",
+				pStl2AllCountersRsp->VLs[j].PortVLXmitWaitData);
+			PrintFunc(dest, "%*s        Rcv Bubble             %20"PRIu64"\n",
+				indent+8, "",
+				pStl2AllCountersRsp->VLs[j].PortVLRcvBubble);
+
+			PrintFunc(dest, "%*s    Errors: Other\n",
+				indent+8, "");
+			PrintFunc(dest, "%*s        Xmit Discards          %20"PRIu64"\n",
+				indent+8, "",
+				pStl2AllCountersRsp->VLs[j].PortVLXmitDiscards);
+
+			j++;
+		}
+	}
+	return;
+}
+
+void PrintStl2FrequentCountersRsp(PrintDest_t *dest, int indent, const STL2_FREQUENT_COUNTERS_RSP *pStl2FrequentCountersRsp)
+{
+	int i, j, ii, jj;
+	STL2_FREQUENT_COUNTERS_PORT *port;
+	uint64 portSelectMask;
+	uint32 vlSelectMask;
+
+
+	if (pStl2FrequentCountersRsp->PortSelectMask[0]) {
+		PrintFunc(dest, "%*s Port Select Mask   0x%016"PRIx64" %016"PRIx64" %016"PRIx64" %016"PRIx64"\n",
+			indent, "",
+			pStl2FrequentCountersRsp->PortSelectMask[0],
+			pStl2FrequentCountersRsp->PortSelectMask[1],
+			pStl2FrequentCountersRsp->PortSelectMask[2],
+			pStl2FrequentCountersRsp->PortSelectMask[3]);
+	} else if (pStl2FrequentCountersRsp->PortSelectMask[1]) {
+		PrintFunc(dest, "%*s Port Select Mask   0x%016"PRIx64" %016"PRIx64" %016"PRIx64"\n",
+			indent, "",
+			pStl2FrequentCountersRsp->PortSelectMask[1],
+			pStl2FrequentCountersRsp->PortSelectMask[2],
+			pStl2FrequentCountersRsp->PortSelectMask[3]);
+	} else if (pStl2FrequentCountersRsp->PortSelectMask[2]) {
+		PrintFunc(dest, "%*s Port Select Mask   0x%016"PRIx64" %016"PRIx64"\n",
+			indent, "",
+			pStl2FrequentCountersRsp->PortSelectMask[2],
+			pStl2FrequentCountersRsp->PortSelectMask[3]);
+	} else {
+		PrintFunc(dest, "%*s Port Select Mask   0x%016"PRIx64"\n",
+			indent, "",
+			pStl2FrequentCountersRsp->PortSelectMask[3]);
+	}
+	PrintFunc(dest, "%*s VL Select Mask     0x%08x\n",
+		indent, "",
+		pStl2FrequentCountersRsp->VLSelectMask);
+	PrintFunc(dest, "%*s LocalLinkIntegrity Resolution %20u\n",
+		indent, "",
+		StlShiftToResolution(pStl2FrequentCountersRsp->res.s.LocalLinkIntegrityResolution, RES_ADDER_LLI));
+	PrintFunc(dest, "%*s LinkErrorRecovery Resolution  %20u\n",
+		indent, "",
+		StlShiftToResolution(pStl2FrequentCountersRsp->res.s.LinkErrorRecoveryResolution, RES_ADDER_LER));
+	PrintFunc(dest, "%*s    NodeClocks             %20"PRIu64"\n",
+		indent, "",
+		pStl2FrequentCountersRsp->NodeClocks);
+
+	/* Count the bits in the mask and process the ports in succession */
+	/* Assume that even though port numbers may not be contiguous, that entries */
+	/*   in the array are */
+	port = (STL2_FREQUENT_COUNTERS_PORT *)&(pStl2FrequentCountersRsp->Ports[0]);
+	for (i = 3; i >= 0; i--) {
+		portSelectMask = pStl2FrequentCountersRsp->PortSelectMask[i];
+		for (j = 0; portSelectMask && j < 64; j++, portSelectMask >>= 1) {
+			if (portSelectMask & (uint64)1) {
+				PrintFunc(dest, "\n");
+				PrintFunc(dest, "%*s    Port Number     %u\n",
+					indent, "",
+					(3 - i) * 64 + j);
+				PrintFunc(dest, "%*s    Xmit Data              %20"PRIu64" MB (%"PRIu64" Flits)\n",
+					indent+4, "",
+					port->PortXmitData/FLITS_PER_MB,
+					port->PortXmitData);
+				PrintFunc(dest, "%*s    Rcv Data               %20"PRIu64" MB (%"PRIu64" Flits)\n",
+					indent+4, "",
+					port->PortRcvData/FLITS_PER_MB,
+					port->PortRcvData);
+				PrintFunc(dest, "%*s    Xmit Pkts              %20"PRIu64"\n",
+					indent+4, "",
+					port->PortXmitPkts);
+				PrintFunc(dest, "%*s    Rcv Pkts               %20"PRIu64"\n",
+					indent+4, "",
+					port->PortRcvPkts);
+				PrintFunc(dest, "%*s    MC Xmit Pkts           %20"PRIu64"\n",
+					indent+4, "",
+					port->PortMulticastXmitPkts);
+				PrintFunc(dest, "%*s    MC Rcv Pkts            %20"PRIu64"\n",
+					indent+4, "",
+					port->PortMulticastRcvPkts);
+				PrintFunc(dest, "%*s    Xmit Reliable LTPs     %20"PRIu64"\n",
+					indent+4, "",
+					port->PortXmitReliableLTPs);
+				PrintFunc(dest, "%*s    Rcv Reliable LTPs      %20"PRIu64"\n",
+					indent+4, "",
+					port->PortRcvReliableLTPs);
+				PrintFunc(dest, "%*s    Signal Integrity: \n",
+					indent, "");
+				PrintFunc(dest, "%*s    Link Qual. Indicator   %20u (%s)\n",
+					indent+4, "",
+					port->lq.s.LinkQualityIndicator,
+					StlLinkQualToText(port->lq.s.LinkQualityIndicator));
+				PrintFunc(dest, "%*s    Congestion: \n",
+					indent, "");
+				PrintFunc(dest, "%*s    Xmit Wait              %20"PRIu64"\n",
+					indent+4, "",
+					port->PortXmitWait);
+				PrintFunc(dest, "%*s    Xmit Time Cong         %20"PRIu64"\n",
+					indent+4, "",
+					port->PortXmitTimeCong);
+				PrintFunc(dest, "%*s    Bubbles: \n",
+					indent, "");
+				PrintFunc(dest, "%*s    Xmit Wasted BW         %20"PRIu64"\n",
+					indent+4, "",
+					port->PortXmitWastedBW);
+				PrintFunc(dest, "%*s    Xmit Wait Data         %20"PRIu64"\n",
+					indent+4, "",
+					port->PortXmitWaitData);
+				PrintFunc(dest, "%*s    Rcv Bubble             %20"PRIu64"\n",
+					indent+4, "",
+					port->PortRcvBubble);
+				PrintFunc(dest, "%*s    Infrequent Cntr Sum    %20"PRIu64"\n",
+					indent+4, "",
+					port->InfrequentCounterSummary);
+				/* Count the bits in the mask and process the VLs in succession */
+				/* Assume that even though VL numbers may not be contiguous, that entries */
+				/*   in the array are */
+				vlSelectMask = pStl2FrequentCountersRsp->VLSelectMask;
+				for (ii = 0, jj = 0; vlSelectMask && ii < 32; ii++, vlSelectMask >>= (uint32)1) {
+					if (vlSelectMask & (uint32)1) {
+						PrintFunc(dest, "\n");
+						PrintFunc(dest, "%*s    VL Number     %d\n",
+							indent+4, "",
+							ii);
+						PrintFunc(dest, "%*s    Xmit Data              %20"PRIu64" MB (%"PRIu64" Flits)\n",
+							indent+8, "",
+							port->VLs[jj].PortVLXmitData/FLITS_PER_MB,
+							port->VLs[jj].PortVLXmitData);
+						PrintFunc(dest, "%*s    Rcv Data               %20"PRIu64" MB (%"PRIu64" Flits)\n",
+							indent+8, "",
+							port->VLs[jj].PortVLRcvData/FLITS_PER_MB,
+							port->VLs[jj].PortVLRcvData);
+						PrintFunc(dest, "%*s    Xmit Pkts              %20"PRIu64"\n",
+							indent+8, "",
+							port->VLs[jj].PortVLXmitPkts);
+						PrintFunc(dest, "%*s    Rcv Pkts               %20"PRIu64"\n",
+							indent+8, "",
+							port->VLs[jj].PortVLRcvPkts);
+						PrintFunc(dest, "%*s    Xmit Wait              %20"PRIu64"\n",
+							indent+8, "",
+							port->VLs[jj].PortVLXmitWait);
+						PrintFunc(dest, "%*s    Xmit Time Cong         %20"PRIu64"\n",
+							indent+8, "",
+							port->VLs[jj].PortVLXmitTimeCong);
+						PrintFunc(dest, "%*s    Xmit Wasted BW         %20"PRIu64"\n",
+							indent+8, "",
+							port->VLs[jj].PortVLXmitWastedBW);
+						PrintFunc(dest, "%*s    Xmit Wait Data         %20"PRIu64"\n",
+							indent+8, "",
+							port->VLs[jj].PortVLXmitWaitData);
+						PrintFunc(dest, "%*s    Rcv Bubble             %20"PRIu64"\n",
+							indent+8, "",
+							port->VLs[jj].PortVLRcvBubble);
+						jj++;
+					}
+				}
+				port = (STL2_FREQUENT_COUNTERS_PORT *)&(port->VLs[jj]);
+			}
+		}
+	}
+}
+
+void PrintStl2InfrequentCountersRsp(PrintDest_t *dest, int indent, const STL2_INFREQUENT_COUNTERS_RSP *pStl2InfrequentCountersRsp)
+{
+	int i, j, ii, jj;
+	STL2_INFREQUENT_COUNTERS_PORT *ePort;
+	uint64 portSelectMask;
+	uint32 vlSelectMask;
+
+	if (pStl2InfrequentCountersRsp->PortSelectMask[0]) {
+		PrintFunc(dest, "%*s Port Select Mask   0x%016"PRIx64" %016"PRIx64" %016"PRIx64" %016"PRIx64"\n",
+			indent, "",
+			pStl2InfrequentCountersRsp->PortSelectMask[0],
+			pStl2InfrequentCountersRsp->PortSelectMask[1],
+			pStl2InfrequentCountersRsp->PortSelectMask[2],
+			pStl2InfrequentCountersRsp->PortSelectMask[3]);
+	} else if (pStl2InfrequentCountersRsp->PortSelectMask[1]) {
+		PrintFunc(dest, "%*s Port Select Mask   0x%016"PRIx64" %016"PRIx64" %016"PRIx64"\n",
+			indent, "",
+			pStl2InfrequentCountersRsp->PortSelectMask[1],
+			pStl2InfrequentCountersRsp->PortSelectMask[2],
+			pStl2InfrequentCountersRsp->PortSelectMask[3]);
+	} else if (pStl2InfrequentCountersRsp->PortSelectMask[2]) {
+		PrintFunc(dest, "%*s Port Select Mask   0x%016"PRIx64" %016"PRIx64"\n",
+			indent, "",
+			pStl2InfrequentCountersRsp->PortSelectMask[2],
+			pStl2InfrequentCountersRsp->PortSelectMask[3]);
+	} else {
+		PrintFunc(dest, "%*s Port Select Mask   0x%016"PRIx64"\n",
+			indent, "",
+			pStl2InfrequentCountersRsp->PortSelectMask[3]);
+	}
+	PrintFunc(dest, "%*s VL Select Mask     0x%08x\n",
+		indent, "",
+		pStl2InfrequentCountersRsp->VLSelectMask);
+
+	/* Count the bits in the mask and process the ports in succession */
+	/* Assume that even though port numbers may not be contiguous, that entries */
+	/*   in the array are */
+	ePort = (STL2_INFREQUENT_COUNTERS_PORT *)&pStl2InfrequentCountersRsp->Ports[0];
+	for (i = 3; i >= 0; i--) {
+		portSelectMask = pStl2InfrequentCountersRsp->PortSelectMask[i];
+		for (j = 0; portSelectMask && j < 64; j++, portSelectMask >>= (uint64)1) {
+			if (portSelectMask & (uint64)1) {
+				PrintFunc(dest, "\n");
+				PrintFunc(dest, "%*s   Port Number     %u\n",
+					indent + 1, "",
+					(3 - i) * 64 + j);
+				PrintFunc(dest, "%*s    Signal Integrity Errors: \n",
+					indent, "");
+				PrintFunc(dest, "%*s    Uncorrectable Errors   %20u\n", // 8-bit
+					indent+4, "",
+					ePort->UncorrectableErrors);
+				PrintFunc(dest, "%*s    Link Downed            %20u\n", // 32-bit
+					indent+4, "",
+					ePort->LinkDowned);
+				PrintFunc(dest, "%*s    Rcv Errors             %20"PRIu64"\n",
+					indent+4, "",
+					ePort->PortRcvErrors);
+				PrintFunc(dest, "%*s    Exc. Buffer Overrun    %20"PRIu64"\n",
+					indent+4, "",
+					ePort->ExcessiveBufferOverruns);
+				PrintFunc(dest, "%*s    FM Config Errors       %20"PRIu64"\n",
+					indent+4, "",
+					ePort->FMConfigErrors);
+				PrintFunc(dest, "%*s    Link Error Recovery    %20u\n", // 32-bit
+					indent+4, "",
+					ePort->LinkErrorRecovery);
+				PrintFunc(dest, "%*s    Local Link Integrity   %20"PRIu64"\n",
+					indent+4, "",
+					ePort->LocalLinkIntegrityErrors);
+				PrintFunc(dest, "%*s    Rcv Rmt Phys. Errors   %20"PRIu64"\n",
+					indent+4, "",
+					ePort->PortRcvRemotePhysicalErrors);
+				PrintFunc(dest, "%*s    Congestion:\n",
+					indent, "");
+				PrintFunc(dest, "%*s    Congestion Discards    %20"PRIu64"\n",
+					indent+4, "",
+					ePort->SwPortCongestion);
+				PrintFunc(dest, "%*s    Rcv FECN               %20"PRIu64"\n",
+					indent+4, "",
+					ePort->PortRcvFECN);
+				PrintFunc(dest, "%*s    Rcv BECN               %20"PRIu64"\n",
+					indent+4, "",
+					ePort->PortRcvBECN);
+				PrintFunc(dest, "%*s    Mark FECN              %20"PRIu64"\n",
+					indent+4, "",
+					ePort->PortMarkFECN);
+
+				PrintFunc(dest, "%*s    Security Errors: \n",
+					indent, "");
+				PrintFunc(dest, "%*s    Xmit Constraint Errors %20"PRIu64"\n",
+					indent+4, "",
+					ePort->PortXmitConstraintErrors);
+				PrintFunc(dest, "%*s    Rcv Constraint Errors  %20"PRIu64"\n",
+					indent+4, "",
+					ePort->PortRcvConstraintErrors);
+				PrintFunc(dest, "%*s    Routing and Other Errors: \n",
+					indent, "");
+				PrintFunc(dest, "%*s    Rcv Switch Relay       %20"PRIu64"\n",
+					indent+4, "",
+					ePort->PortRcvSwitchRelayErrors);
+				PrintFunc(dest, "%*s    Xmit Discards          %20"PRIu64"\n",
+					indent+4, "",
+					ePort->PortXmitDiscards);
+				/* Count the bits in the mask and process the VLs in succession */
+				/* Assume that even though VL numbers may not be contiguous, that entries */
+				/*   in the array are */
+				vlSelectMask = pStl2InfrequentCountersRsp->VLSelectMask;
+				for (ii = 0, jj = 0; vlSelectMask && ii < 32; ii++, vlSelectMask >>= (uint32)1) {
+					if (vlSelectMask & (uint32)1) {
+						PrintFunc(dest, "\n");
+						PrintFunc(dest, "%*s    VL Number     %d\n",
+							indent+4, "",
+							ii);
+						PrintFunc(dest, "%*s    Xmit Discards          %20"PRIu64"\n",
+							indent+8, "",
+							ePort->VLs[jj].PortVLXmitDiscards);
+						PrintFunc(dest, "%*s    Congestion Discards    %20"PRIu64"\n",
+							indent+8, "",
+							ePort->VLs[jj].SwPortVLCongestion);
+						PrintFunc(dest, "%*s    Rcv FECN               %20"PRIu64"\n",
+							indent+8, "",
+							ePort->VLs[jj].PortVLRcvFECN);
+						PrintFunc(dest, "%*s    Rcv BECN               %20"PRIu64"\n",
+							indent+8, "",
+							ePort->VLs[jj].PortVLRcvBECN);
+						PrintFunc(dest, "%*s    Mark FECN              %20"PRIu64"\n",
+							indent+8, "",
+							ePort->VLs[jj].PortVLMarkFECN);
+						jj++;
+					}
+				}
+				ePort = (STL2_INFREQUENT_COUNTERS_PORT *)&ePort->VLs[jj];
 			}
 		}
 	}

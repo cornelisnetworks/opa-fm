@@ -1,6 +1,7 @@
 /* BEGIN_ICS_COPYRIGHT7 ****************************************
 
 Copyright (c) 2015-2020, Intel Corporation
+Copyright (c) 2021-2026, Cornelis Networks
 
 Redistribution and use in source and binary forms, with or without
 modification, are permitted provided that the following conditions are met:
@@ -10,7 +11,7 @@ modification, are permitted provided that the following conditions are met:
     * Redistributions in binary form must reproduce the above copyright
       notice, this list of conditions and the following disclaimer in the
       documentation and/or other materials provided with the distribution.
-    * Neither the name of Intel Corporation nor the names of its contributors
+    * Neither the name of Cornelis Networks nor the names of its contributors
       may be used to endorse or promote products derived from this software
       without specific prior written permission.
 
@@ -354,6 +355,78 @@ void PrintQueryResultValue(PrintDest_t *dest, int indent, PrintDest_t *dbgDest,
 		}
 		break;
 		}
+	case OutputTypeStlSitSCVLtTableRecord:
+		{
+		STL_SIT_SC2VLT_MAPPING_TABLE_RECORD_RESULTS *p = (STL_SIT_SC2VLT_MAPPING_TABLE_RECORD_RESULTS*)pResult->QueryResult;
+		uint32_t lid = p->SitSCVLtRecords[0].RID.LID;
+		for (i=0; i<p->NumSitSCVLtTableRecords; i++) {
+			if (lid!=p->SitSCVLtRecords[i].RID.LID) {
+				PrintSeparator(dest);
+				lid=p->SitSCVLtRecords[i].RID.LID;
+			}
+			PrintStlSitSCVLtTableRecord(dest, indent, &p->SitSCVLtRecords[i], STL_MCLASS_ATTRIB_ID_SIT_SC_VLT_MAPPING_TABLE);
+		}
+		break;
+		}
+	case OutputTypeStlVLid:
+		{
+		STL_LID_RESULTS *p = (STL_LID_RESULTS*)pResult->QueryResult;
+		for (i=0; i<p->NumLids; ++i)
+		{
+			PrintStlLid(dest, indent, p->Lids[i], 0);
+		}
+		break;
+		}
+	case OutputTypeStlVirtualizationInfoRecord:
+		{
+		STL_VIRTUALIZATION_INFO_RECORD_RESULTS *p = (STL_VIRTUALIZATION_INFO_RECORD_RESULTS*)pResult->QueryResult;
+		for (i=0; i<p->NumVirtualizationInfoRecords; ++i)
+		{
+			if (i) PrintSeparator(dest);
+			PrintStlVirtualizationInfoRecord(dest, indent, &p->VirtualizationInfoRecords[i]);
+		}
+		break;
+		}
+	case OutputTypeStlVNodeRecord:
+		{
+		STL_VNODE_RECORD_RESULTS *p = (STL_VNODE_RECORD_RESULTS*)pResult->QueryResult;
+		for (i=0; i<p->NumVNodeRecords; ++i)
+		{
+			if (i) PrintSeparator(dest);
+			PrintStlVNodeRecord(dest, indent, &p->VNodeRecords[i]);
+		}
+		break;
+		}
+	case OutputTypeStlVPortInfoRecord:
+		{
+		STL_VPORT_INFO_RECORD_RESULTS *p = (STL_VPORT_INFO_RECORD_RESULTS*)pResult->QueryResult;
+		for (i=0; i<p->NumVPortInfoRecords; ++i)
+		{
+			if (i) PrintSeparator(dest);
+			PrintStlVPortInfoRecord(dest, indent, &p->VPortInfoRecords[i]);
+		}
+		break;
+		}
+	case OutputTypeStlVPortGUIDInfoRecord:
+		{
+		STL_VPORT_GUID_INFO_RECORD_RESULTS *p = (STL_VPORT_GUID_INFO_RECORD_RESULTS*)pResult->QueryResult;
+		for (i=0; i<p->NumVPortGUIDInfoRecords; ++i)
+		{
+			if (i) PrintSeparator(dest);
+			PrintStlVPortGUIDInfoRecord(dest, indent, &p->VPortGUIDInfoRecords[i]);
+		}
+		break;
+		}
+	case OutputTypeStlVPortPartitionTableRecord:
+		{
+		STL_VPORT_PARTITION_TABLE_RECORD_RESULTS *p = (STL_VPORT_PARTITION_TABLE_RECORD_RESULTS*)pResult->QueryResult;
+		for (i=0; i<p->NumVPortPartitionTableRecords; ++i)
+		{
+			if (i) PrintSeparator(dest);
+			PrintStlVPortPartitionTableRecord(dest, indent, &p->VPortPartitionTableRecords[i]);
+		}
+		break;
+		}
 	case OutputTypeSwitchInfoRecord:
 		{
 		SWITCHINFO_RECORD_RESULTS *p = (SWITCHINFO_RECORD_RESULTS*)pResult->QueryResult;
@@ -385,6 +458,66 @@ void PrintQueryResultValue(PrintDest_t *dest, int indent, PrintDest_t *dbgDest,
 		}
 		break;
 		}
+	case OutputTypeStlHftRecord:
+		{
+		STL_HIERARCHICAL_FDB_RECORD_RESULTS *p = (STL_HIERARCHICAL_FDB_RECORD_RESULTS*)pResult->QueryResult;
+		for (i=0; i<p->NumHierarchicalFDBRecords; ++i)
+		{
+			if (i) PrintSeparator(dest);
+			PrintStlHierarchicalFDBRecord(dest, indent, &p->HierarchicalFDBRecords[i]);
+		}
+		break;
+		}
+	case OutputTypeStlHftControlRecord:
+		{
+		STL_HIERARCHICAL_CONTROL_RECORD_RESULTS *p = (STL_HIERARCHICAL_CONTROL_RECORD_RESULTS*)pResult->QueryResult;
+		for (i=0; i<p->NumHierarchicalControlRecords; ++i)
+		{
+			if (i) PrintSeparator(dest);
+			PrintStlHierarchicalControlRecord(dest, indent, &p->HierarchicalControlRecords[i]);
+		}
+		break;
+		}
+	case OutputTypeStlHftTableSelectRecord:
+		{
+		STL_HIERARCHICAL_TABLE_SELECT_RECORD_RESULTS *p = (STL_HIERARCHICAL_TABLE_SELECT_RECORD_RESULTS*)pResult->QueryResult;
+		for (i=0; i<p->NumHierarchicalTableSelectRecords; ++i)
+		{
+			if (i) PrintSeparator(dest);
+			PrintStlHierarchicalTableSelectRecord(dest, indent, &p->HierarchicalTableSelectRecords[i]);
+		}
+		break;
+		}
+	case OutputTypeStlHftTableControlRecord:
+		{
+		STL_HIERARCHICAL_TABLE_CONTROL_RECORD_RESULTS *p = (STL_HIERARCHICAL_TABLE_CONTROL_RECORD_RESULTS*)pResult->QueryResult;
+		for (i=0; i<p->NumHierarchicalTableControlRecords; ++i)
+		{
+			if (i) PrintSeparator(dest);
+			PrintStlHierarchicalTableControlRecord(dest, indent, &p->HierarchicalTableControlRecords[i]);
+		}
+		break;
+		}
+	case OutputTypeStlHftOverrideRecord:
+		{
+		STL_HIERARCHICAL_OVERRIDE_RECORD_RESULTS *p = (STL_HIERARCHICAL_OVERRIDE_RECORD_RESULTS*)pResult->QueryResult;
+		for (i=0; i<p->NumHierarchicalOverrideRecords; ++i)
+		{
+			if (i) PrintSeparator(dest);
+			PrintStlHierarchicalOverrideRecord(dest, indent, &p->HierarchicalOverrideRecords[i]);
+		}
+		break;
+		}
+	case OutputTypeStlHftBcamOverrideRecord:
+		{
+		STL_HIERARCHICAL_BCAM_OVERRIDE_RECORD_RESULTS *p = (STL_HIERARCHICAL_BCAM_OVERRIDE_RECORD_RESULTS*)pResult->QueryResult;
+		for (i=0; i<p->NumHierarchicalBcamOverrideRecords; ++i)
+		{
+			if (i) PrintSeparator(dest);
+			PrintStlHierarchicalBcamOverrideRecord(dest, indent, &p->HierarchicalBcamOverrideRecords[i]);
+		}
+		break;
+		}
 	case OutputTypeRandomFDBRecord:
 		{
 		RANDOM_FDB_RECORD_RESULTS *p = (RANDOM_FDB_RECORD_RESULTS*)pResult->QueryResult;
@@ -412,6 +545,16 @@ void PrintQueryResultValue(PrintDest_t *dest, int indent, PrintDest_t *dbgDest,
 		{
 			if (i) PrintSeparator(dest);
 			PrintStlVLArbTableRecord(dest, indent, &p->VLArbTableRecords[i]);
+		}
+		break;
+		}
+	case OutputTypeStlBwArbTableRecord:
+		{
+		STL_BW_ARBTABLE_RECORD_RESULTS *p = (STL_BW_ARBTABLE_RECORD_RESULTS*)pResult->QueryResult;
+		for (i=0; i<p->NumBwArbTableRecords; ++i)
+		{
+			if (i) PrintSeparator(dest);
+			PrintStlBwArbTableRecord(dest, indent, &p->BwArbTableRecords[i]);
 		}
 		break;
 		}
@@ -503,6 +646,37 @@ void PrintQueryResultValue(PrintDest_t *dest, int indent, PrintDest_t *dbgDest,
             PrintStlSwitchCongestionSettingRecord(dest, indent, &p->Records[i]);
         }
 		break;
+		}
+	case OutputTypeStlSwitchCongExchRecord:
+		{
+        STL_SWITCH_CONGESTION_EXCHANGE_RECORD_RESULTS *p = (STL_SWITCH_CONGESTION_EXCHANGE_RECORD_RESULTS*)pResult->QueryResult;
+        for(i = 0; i < p->NumRecords; ++i)
+        {
+            if (i) PrintSeparator(dest);
+            PrintStlSwitchCongestionExchRecord(dest, indent, &p->Records[i]);
+        }
+		break;
+		}
+
+	case OutputTypeStlSwitchTelemExchRecord:
+		{
+        STL_SWITCH_TELEMETRY_EXCHANGE_RECORD_RESULTS *p = (STL_SWITCH_TELEMETRY_EXCHANGE_RECORD_RESULTS*)pResult->QueryResult;
+        for(i = 0; i < p->NumRecords; ++i)
+        {
+            if (i) PrintSeparator(dest);
+            PrintStlSwitchTelemetryExchRecord(dest, indent, &p->Records[i]);
+        }
+		break;
+		}
+	case OutputTypeStlHfiCongControlExchRecord:
+		{
+			STL_HFI_CONGESTION_CONTROL_EXCHANGE_RECORD_RESULTS *p = (STL_HFI_CONGESTION_CONTROL_EXCHANGE_RECORD_RESULTS*)pResult->QueryResult;
+			for(i = 0; i < p->NumHFICongControlExchangeRecords; ++i)
+			{
+				if (i) PrintSeparator(dest);
+				PrintStlHfiCongestionControlExchangeRecord(dest, indent, &p->HFICongestionControlExchangeRecords[i]);
+			}
+			break;
 		}
 	case OutputTypeStlSwitchPortCongRecord:
 		{

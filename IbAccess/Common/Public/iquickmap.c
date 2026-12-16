@@ -1,6 +1,7 @@
 /* BEGIN_ICS_COPYRIGHT6 ****************************************
 
 Copyright (c) 2015-2020, Intel Corporation
+Copyright (c) 2021-2026, Cornelis Networks
 
 Redistribution and use in source and binary forms, with or without
 modification, are permitted provided that the following conditions are met:
@@ -10,7 +11,7 @@ modification, are permitted provided that the following conditions are met:
     * Redistributions in binary form must reproduce the above copyright
       notice, this list of conditions and the following disclaimer in the
       documentation and/or other materials provided with the distribution.
-    * Neither the name of Intel Corporation nor the names of its contributors
+    * Neither the name of Cornelis Networks nor the names of its contributors
       may be used to endorse or promote products derived from this software
       without specific prior written permission.
 
@@ -882,7 +883,7 @@ __cl_qmap_delta_move(
 	 * a valid item upon return from the function.
 	 */
 	p_next = cl_qmap_next( *pp_item );
-	/* Move the old item from its current map the the old map. */
+	/* Move the old item from its current map to the old map. */
 	cl_qmap_remove_item( p_src, *pp_item );
 	p_temp = cl_qmap_insert( p_dest, cl_qmap_key( *pp_item ), *pp_item );
 	/* We should never have duplicates. */
@@ -1931,7 +1932,7 @@ __cl_fmap_delta_move(
 	 * a valid item upon return from the function.
 	 */
 	p_next = cl_fmap_next( *pp_item );
-	/* Move the old item from its current map the the old map. */
+	/* Move the old item from its current map to the old map. */
 	cl_fmap_remove_item( p_src, *pp_item );
 	p_temp = cl_fmap_insert( p_dest, cl_fmap_key( *pp_item ), *pp_item );
 	/* We should never have duplicates. */

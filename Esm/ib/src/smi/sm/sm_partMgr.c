@@ -1,6 +1,7 @@
 /* BEGIN_ICS_COPYRIGHT7 ****************************************
 
 Copyright (c) 2015-2020, Intel Corporation
+Copyright (c) 2021-2026, Cornelis Networks
 
 Redistribution and use in source and binary forms, with or without
 modification, are permitted provided that the following conditions are met:
@@ -10,7 +11,7 @@ modification, are permitted provided that the following conditions are met:
     * Redistributions in binary form must reproduce the above copyright
       notice, this list of conditions and the following disclaimer in the
       documentation and/or other materials provided with the distribution.
-    * Neither the name of Intel Corporation nor the names of its contributors
+    * Neither the name of Cornelis Networks nor the names of its contributors
       may be used to endorse or promote products derived from this software
       without specific prior written permission.
 
@@ -49,9 +50,34 @@ OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 
 static uint16_t defaultPKeys[SM_PKEYS] = { STL_DEFAULT_APP_PKEY, STL_DEFAULT_PKEY };
 
-#define SET_PORT_STL_PKEY(key1, key2) { \
-			pkeyEntry1[STL_DEFAULT_CLIENT_PKEY_IDX].AsReg16 = key1; \
-			pkeyEntry2[STL_DEFAULT_CLIENT_PKEY_IDX].AsReg16 = key1; \
+static boolean sm_use_one_mngnt_pkey(Node_t *nodep, Port_t *portp)
+{
+#if 0
+	/*
+	 * WORKAROUND: compile-time switch to two management PKEY entries
+	 *
+	 * This is a temporary workaround to force the usage of the legacy method, to
+	 * insert two management pkey entries into the PKey Table.  This workaround will
+	 * be used, until support for a single management pkey entry has been
+	 * implemented in all software components (i.e., JKR/CYR Host Driver,
+	 * MYR switch firmware, etc.).
+	 */
+	// Currently JKR and CYR HFIs have 2 ports, and WFR HFI (opa100) has 1 port. 
+	// If a future next-gen HFI has a single port, then a node specific
+	// capability bit for management pkey support will need to be created for CAs.
+	if ((nodep->nodeInfo.NodeType == NI_TYPE_CA && nodep->nodeInfo.NumPorts > 1) ||
+		(nodep->nodeInfo.NodeType == NI_TYPE_SWITCH &&
+		((portp) && (portp->index > 0 && nodep->switchInfo.CapabilityMask.s.IsFineGrainedSupported)))) {
+		return TRUE;
+	}
+#endif	/* WORKAROUND */
+
+	return FALSE;
+}
+
+#define SET_PORT_STL_PKEY(single, key1, key2) { \
+			pkeyEntry1[STL_DEFAULT_CLIENT_PKEY_IDX].AsReg16 = (single) ? 0 : key1; \
+			pkeyEntry2[STL_DEFAULT_CLIENT_PKEY_IDX].AsReg16 = (single) ? 0 : key1; \
 			pkeyEntry1[STL_DEFAULT_FM_PKEY_IDX].AsReg16 = key2; \
 			pkeyEntry2[STL_DEFAULT_FM_PKEY_IDX].AsReg16 = key2; \
 }
@@ -65,8 +91,9 @@ typedef struct {
 static void sm_set_port_stl_mngnt_pkey(Node_t *nodep, Port_t *portp, uint16_t pkey,
 									   STL_PKEY_ELEMENT *pkeyEntry1, STL_PKEY_ELEMENT *pkeyEntry2)
 {
+	uint8_t singleMgtKey = sm_use_one_mngnt_pkey(nodep, portp);
 
-    // Section 15.4.2 Switch of the STL Volumne 1g1 Specification:
+    // Section 15.4.2 Switch of the STL Volume 1g1 Specification:
     // Port 0 is a special "internal port" inside a switch ASIC which is not externally accessible. This port is the
     // path to the firmware inside the switch and is where the switch management agents reside. Port 0 is
     // inside the fabric trust boundary, as such it can send packets with P_Key M, and is required to as part of
@@ -80,29 +107,34 @@ static void sm_set_port_stl_mngnt_pkey(Node_t *nodep, Port_t *portp, uint16_t pk
         portp->index == 0 &&
         !nodep->switchInfo.u2.s.EnhancedPort0) {
         // set pkeys for Switch Port 0
-        SET_PORT_STL_PKEY(0, STL_DEFAULT_FM_PKEY);
+        SET_PORT_STL_PKEY(singleMgtKey, 0, STL_DEFAULT_FM_PKEY);
     } else if (PKEY_TYPE(pkey) != PKEY_TYPE_FULL) {
 		// set pkeys for non-managed node 
-		SET_PORT_STL_PKEY(STL_DEFAULT_CLIENT_PKEY, 0);
+		SET_PORT_STL_PKEY(singleMgtKey, STL_DEFAULT_CLIENT_PKEY, 0);
 	} else {
 		// set pkeys for managed node
 		if ((nodep->nodeInfo.NodeType == NI_TYPE_CA) ||
 			(nodep->nodeInfo.NodeType == NI_TYPE_SWITCH && (portp->index == 0 && nodep->switchInfo.u2.s.EnhancedPort0))) {
 			// HFIs and switches with enhancedPort0 enabled
-			SET_PORT_STL_PKEY(STL_DEFAULT_CLIENT_PKEY, STL_DEFAULT_FM_PKEY);
+			SET_PORT_STL_PKEY(singleMgtKey, STL_DEFAULT_CLIENT_PKEY, STL_DEFAULT_FM_PKEY);
 			if ((nodep->index == 0) && (portp->index == sm_config.port)) {
-				setPKey(STL_DEFAULT_CLIENT_PKEY_IDX, STL_DEFAULT_CLIENT_PKEY, 0);
-				setPKey(STL_DEFAULT_FM_PKEY_IDX, STL_DEFAULT_FM_PKEY, 0);
+				if (sm_use_one_mngnt_pkey(nodep, portp)) {		
+					// Full-management capabilities only requires the FM PKey.
+					setPKey(STL_DEFAULT_FM_PKEY_IDX, STL_DEFAULT_FM_PKEY, 0);
+				} else {
+					setPKey(STL_DEFAULT_CLIENT_PKEY_IDX, STL_DEFAULT_CLIENT_PKEY, 0);
+					setPKey(STL_DEFAULT_FM_PKEY_IDX, STL_DEFAULT_FM_PKEY, 0);
+				}
 			}
 		} else {
 			// switches connected to managed HFIs
-			SET_PORT_STL_PKEY(0, STL_DEFAULT_FM_PKEY);
+			SET_PORT_STL_PKEY(singleMgtKey, 0, STL_DEFAULT_FM_PKEY);
 		}
 	}
 }
 
 // sm_truncate_Pkeys()
-// - Truncates the SMA and SA Pkey tables for the given capacities, while preserving managment
+// - Truncates the SMA and SA Pkey tables for the given capacities, while preserving management
 //   pkey entries.
 //
 //   Parameters:
@@ -211,6 +243,12 @@ VfMapped(bitset_t *list, VirtualFabrics_t *VirtualFabrics, int vfIdx, uint16_t *
 	bitset_clear(list, vfIdx);
 }
 
+static boolean
+_pkey_full(bitset_t *full, bitset_t *exclude, int vf)
+{
+	return bitset_test(full, vf) && !(exclude && bitset_test(exclude, vf));
+}
+
 // sm_compute_portPkeys()
 // - Computes the actual SMA PKey table and SA Pkey table for a given port.
 //
@@ -239,13 +277,14 @@ sm_compute_portPkeys(Node_t *nodep, Port_t *portp, Node_t *linkedNodep, Port_t *
 	int pkIdx, vfIdx, vfLoop;
 	uint16_t pk;
 	boolean fullMgmt = FALSE;
-	bitset_t *vfMember, *fullPKeyMember;
+	bitset_t *vfMember, *fullPKeyMember, *vportOnlyFull = NULL;
 	bitset_t unmappedVfs;
 	int cap; 		// Size of this PKey table
 	int freePkeys;	// Number of PKeys slots we can use
 	char *nodeName = NULL;
 	Guid_t nodeGuid;
 	uint8_t portNum;
+	Port_t *portForLog;
 	int missedVfs = 0;
 
 	bitset_clear_all(&portp->portData->pkey_idxs);
@@ -271,6 +310,7 @@ sm_compute_portPkeys(Node_t *nodep, Port_t *portp, Node_t *linkedNodep, Port_t *
 		nodeName = sm_nodeDescString(linkedNodep);
 		nodeGuid = linkedNodep->nodeInfo.NodeGUID;
 		portNum = linkedPortp->index;
+		portForLog = linkedPortp;
 	} else {
 		if (is_swport0(portp)) {
 			cap = freePkeys = nodep->nodeInfo.PartitionCap;
@@ -284,9 +324,13 @@ sm_compute_portPkeys(Node_t *nodep, Port_t *portp, Node_t *linkedNodep, Port_t *
 		}
 		vfMember = &portp->portData->vfMember;
 		fullPKeyMember = &portp->portData->fullPKeyMember;
+		// Full only for a VPort: the switch port must admit Limited peers
+		// of that VPort, but the parent's own entry stays Limited.
+		vportOnlyFull = &portp->portData->vportOnlyFullMember;
 		nodeName = sm_nodeDescString(nodep);
 		nodeGuid = nodep->nodeInfo.NodeGUID;
 		portNum = portp->index;
+		portForLog = portp;
 		// We won't be updating enforcePkey if this is an HFI
 		enforcePkey = NULL;
 	}
@@ -304,7 +348,7 @@ sm_compute_portPkeys(Node_t *nodep, Port_t *portp, Node_t *linkedNodep, Port_t *
 		pk = PKEY_VALUE(VirtualFabrics->v_fabric_all[vfIdx].pkey);
 
 		// If we are a full member of this VF or if we are a limited member of a non-security VF
-		if (bitset_test(fullPKeyMember,vfIdx) || PKEY_TYPE(VirtualFabrics->v_fabric_all[vfIdx].pkey))
+		if (_pkey_full(fullPKeyMember, vportOnlyFull, vfIdx) || PKEY_TYPE(VirtualFabrics->v_fabric_all[vfIdx].pkey))
 			full_member = TRUE;
 
 		// Management pkeys are handled special
@@ -329,7 +373,7 @@ sm_compute_portPkeys(Node_t *nodep, Port_t *portp, Node_t *linkedNodep, Port_t *
 		for (vfLoop = vfIdx+1; (vfLoop = bitset_find_next_one(&unmappedVfs, vfLoop)) != -1; vfLoop++) {
 			if (pk == PKEY_VALUE(VirtualFabrics->v_fabric_all[vfLoop].pkey)) {
 				// If we are a full member of this VF or if we are a limited member of a non-security VF
-				if (bitset_test(fullPKeyMember,vfLoop) || PKEY_TYPE(VirtualFabrics->v_fabric_all[vfLoop].pkey))
+				if (_pkey_full(fullPKeyMember, vportOnlyFull, vfLoop) || PKEY_TYPE(VirtualFabrics->v_fabric_all[vfLoop].pkey))
 					full_member = TRUE;
 				// Processed this VF's pkey, don't have to process it later.
 				VfMapped(&unmappedVfs, VirtualFabrics, vfLoop, vlHighLimit, enforcePkey);
@@ -345,9 +389,9 @@ sm_compute_portPkeys(Node_t *nodep, Port_t *portp, Node_t *linkedNodep, Port_t *
 
 	if (missedVfs) {
 		IB_LOG_WARN_FMT(__func__,
-						"Node %s ["FMT_U64":%d] Unable to add node "
+						"Node %s ["FMT_U64":%d"FMT_PN"] Unable to add node "
 						"to %d VF%s (too many unique PKEYs defined in VFs), MAX of %d",
-						nodeName, nodeGuid, portNum, missedVfs, (missedVfs>1)?"s":"", cap);
+						nodeName, nodeGuid, portNum, sm_GetLogPortName(portForLog), missedVfs, (missedVfs>1)?"s":"", cap);
 	}
 
 	bitset_free(&unmappedVfs);
@@ -358,6 +402,32 @@ management_pkeys:
 
 	return bitset_find_last_one(&portp->portData->pkey_idxs) + 1;
 }
+
+static void
+sm_normalize_pkeytable_mngnt_pkeys(Node_t *nodep, Port_t *portp, STL_PKEY_ELEMENT *pkeyTable, uint8_t *enforcePkey)
+{
+	if ((!portp->portData->isIsl) || (enforcePkey && *enforcePkey)) {
+		/* Sanity Check, Make sure at least Default Pkey(s) are present */
+		if (nodep->nodeInfo.NodeType == STL_NODE_SW) {
+			if (pkeyTable[STL_DEFAULT_CLIENT_PKEY_IDX].AsReg16 == 0)
+				pkeyTable[STL_DEFAULT_CLIENT_PKEY_IDX].AsReg16 = STL_DEFAULT_CLIENT_PKEY;
+			if (pkeyTable[STL_DEFAULT_FM_PKEY_IDX].AsReg16 == 0)
+				pkeyTable[STL_DEFAULT_FM_PKEY_IDX].AsReg16 = STL_DEFAULT_FM_PKEY;
+		} else if (pkeyTable[STL_DEFAULT_CLIENT_PKEY_IDX].AsReg16 == 0 &&
+			pkeyTable[STL_DEFAULT_FM_PKEY_IDX].AsReg16 == 0) {
+			pkeyTable[STL_DEFAULT_CLIENT_PKEY_IDX].AsReg16 = STL_DEFAULT_CLIENT_PKEY;
+		}
+
+		if (sm_use_one_mngnt_pkey(nodep, portp)) {
+			/* Full-management capabilities only requires the FM PKey. */
+			if (pkeyTable[STL_DEFAULT_FM_PKEY_IDX].AsReg16 != 0 &&
+				pkeyTable[STL_DEFAULT_CLIENT_PKEY_IDX].AsReg16 != 0) {
+				pkeyTable[STL_DEFAULT_CLIENT_PKEY_IDX].AsReg16 = 0;
+			}
+		}
+	}
+}
+
 static void sm_set_delayed_pkeys_callback(cntxt_entry_t *cntxt, Status_t status, void *data, Mai_t *mad)
 {
 	set_pkey_context_t *ctx = (set_pkey_context_t *)data;
@@ -383,6 +453,7 @@ Status_t sm_set_delayed_pkeys(void)
 	Port_t *portp, *lidportp;
 	Status_t status;
 	set_pkey_context_t *ctx;
+	SmpAddr_t addr;
 #if defined(IB_STACK_OPENIB)
 	boolean refreshDevPort = FALSE;
 #endif
@@ -397,26 +468,7 @@ Status_t sm_set_delayed_pkeys(void)
 			if (!sm_valid_port(portp)) continue;
 			if (!portp->portData->delayedPkeyWrite) continue;
 
-			status = vs_pool_alloc(&sm_pool, sizeof(set_pkey_context_t), (void**) &ctx);
-			if (status != VSTATUS_OK) {
-				IB_LOG_ERROR_FMT(__func__,
-						"Failed to allocate memory for set_pkey_context, rc: %s",
-						cs_convert_status(status));
-				sm_dispatch_clear(&sm_asyncDispatch);
-				(void)vs_rwunlock(&old_topology_lock);
-				return status;
-			}
-
-			ctx->nodeGUID = nodep->nodeInfo.NodeGUID;
-			ctx->portIndex = portp->index;
-
-			uint8_t numPkeys = bitset_find_last_one(&portp->portData->pkey_idxs) + 1;
-			uint8_t numBlocks = (numPkeys + (NUM_PKEY_ELEMENTS_BLOCK - 1)) / NUM_PKEY_ELEMENTS_BLOCK;
-
-			uint32_t amod = (nodep->nodeInfo.NodeType == STL_NODE_SW ? portp->index << 16 : 0);
-			amod |= (numBlocks << 24);
-
-			SmpAddr_t addr = SMP_ADDR_CREATE_LR(sm_lid, lidportp->portData->lid);
+			smp_addr_set_stl_lr(&old_topology, sm_lid, lidportp->portData->lid, lidportp, &addr);
 
 			/* Sanity Check, Make sure at least Default Pkey(s) are present */
 			if (nodep->nodeInfo.NodeType == STL_NODE_SW) {
@@ -429,16 +481,53 @@ Status_t sm_set_delayed_pkeys(void)
 				portp->portData->pPKey[STL_DEFAULT_CLIENT_PKEY_IDX].AsReg16 = STL_DEFAULT_CLIENT_PKEY;
 			}
 
-			status = SM_Set_PKeyTable_Dispatch(fd_topology, amod, &addr,
-				(STL_PARTITION_TABLE *)portp->portData->pPKey, sm_config.mkey,
-				nodep, &sm_asyncDispatch, sm_set_delayed_pkeys_callback, ctx);
-			if (status != VSTATUS_OK) {
-				vs_pool_free(&sm_pool, ctx);
-				IB_LOG_ERROR_FMT(__func__,
-					"Failed to Send Set PkeyTable (Additions) on port %u of node %s nodeGuid "FMT_U64": %s",
-					portp->index, sm_nodeDescString(nodep), nodep->nodeInfo.NodeGUID, cs_convert_status(status));
-				break;
+			if (sm_use_one_mngnt_pkey(nodep, portp)) {		
+				/* Full-management capabilities only requires the FM PKey. */
+				if (portp->portData->pPKey[STL_DEFAULT_FM_PKEY_IDX].AsReg16 != 0 &&
+					portp->portData->pPKey[STL_DEFAULT_CLIENT_PKEY_IDX].AsReg16 != 0) {
+					portp->portData->pPKey[STL_DEFAULT_CLIENT_PKEY_IDX].AsReg16 = 0;
+				}
 			}
+
+			uint32_t amod;
+			uint16_t currPkeyBlkNum, currPkey;
+			uint16_t numPkeys = bitset_find_last_one(&portp->portData->pkey_idxs) + 1;
+
+			/* Also cover removed entries (see sm_set_portPkey()) so they are zeroed. */
+			numPkeys = MAX(numPkeys, portp->portData->delayedPkeyWriteCnt);
+
+			for_all_pkey_tbl_blks(currPkey, currPkeyBlkNum, numPkeys, status) {
+				/* Allocate context for dispatch callback function. */
+				status = vs_pool_alloc(&sm_pool, sizeof(set_pkey_context_t), (void**) &ctx);
+				if (status != VSTATUS_OK) {
+					IB_LOG_ERROR_FMT(__func__,
+							"Failed to allocate memory for set_pkey_context, rc: %s",
+							cs_convert_status(status));
+					sm_dispatch_clear(&sm_asyncDispatch);
+					(void)vs_rwunlock(&old_topology_lock);
+					return status;
+				}
+
+				ctx->nodeGUID = nodep->nodeInfo.NodeGUID;
+				ctx->portIndex = portp->index;
+
+				/* Set Attribute Modifier */
+				(void)sm_get_port_pkey_table_amod(portp->index, currPkey, currPkeyBlkNum, numPkeys, &amod);
+
+				status = SM_Set_PKeyTable_Dispatch(fd_topology, amod, &addr,
+					(STL_PARTITION_TABLE *)&portp->portData->pPKey[currPkey].AsReg16, sm_config.mkey,
+					nodep, &sm_asyncDispatch, sm_set_delayed_pkeys_callback, ctx);
+
+				if (status != VSTATUS_OK) {
+					vs_pool_free(&sm_pool, ctx);
+					IB_LOG_ERROR_FMT(__func__,
+						"Failed to Send Set PkeyTable (Additions) on port %u of node %s nodeGuid "FMT_U64": %s",
+						portp->index, sm_nodeDescString(nodep), nodep->nodeInfo.NodeGUID, cs_convert_status(status));
+
+					// Process next port
+					break;
+				}
+			} // for_all_pkey_tbl_blks
 
 #if defined(IB_STACK_OPENIB)
 			/* If Set(PkeyTable) was sent to local HFI, then refresh port */
@@ -446,8 +535,9 @@ Status_t sm_set_delayed_pkeys(void)
 				refreshDevPort = TRUE;
 			}
 #endif
-		}
-	}
+		} // for_all_ports
+	} // for_all_nodes
+
 	(void)vs_rwunlock(&old_topology_lock);
 
 	status = sm_dispatch_wait(&sm_asyncDispatch);
@@ -471,12 +561,30 @@ Status_t sm_set_delayed_pkeys(void)
 	return status;
 }
 
+void
+sm_get_port_pkey_table_amod(const uint8_t portIndex, uint16_t currPkey,
+							uint16_t currPkeyBlkNum, uint16_t pkeyCap, uint32_t * amodp)
+{
+	size_t pkeyBlkCnt;
+
+	*amodp = 0;
+	if (currPkey + NUM_PKEYS_PER_MAD <= pkeyCap) {
+		pkeyBlkCnt = NUM_PKEY_ELEMENTS_BLOCK_PER_MAD;
+	} else {
+		pkeyBlkCnt = (pkeyCap - currPkey) / NUM_PKEY_ELEMENTS_BLOCK;
+		if ((pkeyCap - currPkey) % NUM_PKEY_ELEMENTS_BLOCK)
+			pkeyBlkCnt++;
+	}
+
+	// PKey Table AMOD Format: NNNN NNNN PPPP PPPP 0000 0BBB BBBB BBBB
+	*amodp = ((0xff & pkeyBlkCnt)<<24) | (portIndex<<16) | (currPkeyBlkNum);
+}
+
 Status_t
 sm_set_portPkey(
 	ParallelSweepContext_t *psc, SmMaiHandle_t *fd, Topology_t *topop, Node_t *nodep, Port_t *portp, Node_t *linkedNodep, Port_t *linkedPortp,
 	SmpAddr_t *addr, uint8_t *enforcePkey, uint16_t	*vlHighLimit)
 {
-	uint32_t   	 	amod;
 	Status_t		status=VSTATUS_OK;
 #ifdef __VXWORKS__
 	STL_PKEY_ELEMENT *otherPkey, *pkeyTable;
@@ -486,9 +594,8 @@ sm_set_portPkey(
 #endif /* __VXWORKS__ */
 	int			pkeyCap=0;
 	int			pkeyEntryCntr=0;
-	static int		pkeyExceededAlarm=0;
-	uint8_t			numBlocks=1;
-	uint8_t			pkeyWriteCnt;
+	static int	pkeyExceededAlarm=0;
+	uint16_t	pkeyWriteCnt;
 
 	/* Set up the pkey port table */
 #ifdef __VXWORKS__
@@ -527,8 +634,8 @@ sm_set_portPkey(
 		/* It is generalizing, but we could safely say 3 is the min for all end points. */
 		if (pkeyCap < STL_MIN_PKEY_COUNT) {
 			IB_LOG_ERROR_FMT(__func__,
-					"Node %s ["FMT_U64":%d] invalid partition cap = %d",
-					sm_nodeDescString(nodep), nodep->nodeInfo.NodeGUID, portp->index, pkeyCap);
+					"Node %s ["FMT_U64":%d"FMT_PN"] invalid partition cap = %d",
+					sm_nodeDescString(nodep), nodep->nodeInfo.NodeGUID, portp->index, sm_GetLogPortName(portp), pkeyCap);
 			return VSTATUS_BAD;
 		}
 
@@ -537,14 +644,14 @@ sm_set_portPkey(
 				*enforcePkey = 0;
 				if (pkeyExceededAlarm++ < 20) {
 					IB_LOG_ERROR_FMT(__func__,
-						"Switch %s ["FMT_U64":%d] partition cap = %d, pkeys configured for use = %d on remote FI port, no enforcement",
-						sm_nodeDescString(nodep), nodep->nodeInfo.NodeGUID, portp->index, pkeyCap, pkeyEntryCntr);
+						"Switch %s ["FMT_U64":%d"FMT_PN"] partition cap = %d, pkeys configured for use = %d on remote FI port, no enforcement",
+						sm_nodeDescString(nodep), nodep->nodeInfo.NodeGUID, portp->index, sm_GetLogPortName(portp), pkeyCap, pkeyEntryCntr);
 				}
 			} else if (pkeyExceededAlarm++ < 20) {
 				IB_LOG_ERROR_FMT(__func__,
-						"Node %s ["FMT_U64":%d] partition cap = %d, pkeys configured for use = %d, truncating pkey table, "
+						"Node %s ["FMT_U64":%d"FMT_PN"] partition cap = %d, pkeys configured for use = %d, truncating pkey table, "
 						"Virtual Fabric memberships may be affected!",
-						sm_nodeDescString(nodep), nodep->nodeInfo.NodeGUID, portp->index, pkeyCap, pkeyEntryCntr);
+						sm_nodeDescString(nodep), nodep->nodeInfo.NodeGUID, portp->index, sm_GetLogPortName(portp), pkeyCap, pkeyEntryCntr);
 			}
 
 			sm_truncate_Pkeys(portp, pkeyCap, pkeyEntryCntr, pkeyTable, otherPkey);
@@ -552,24 +659,46 @@ sm_set_portPkey(
 
 		}
 		IB_LOG_DEBUG1_FMT(__func__,
-			"Node %s ["FMT_U64":%d] partition cap = %d, pkey = 0x%x",
-			sm_nodeDescString(nodep), nodep->nodeInfo.NodeGUID, portp->index, pkeyCap, otherPkey[0].AsReg16);
+			"Node %s ["FMT_U64":%d"FMT_PN"] partition cap = %d, pkey = 0x%x",
+			sm_nodeDescString(nodep), nodep->nodeInfo.NodeGUID, portp->index, sm_GetLogPortName(portp), pkeyCap, otherPkey[0].AsReg16);
 
-		if (!portp->portData->current.pkeys)
+		if (!portp->portData->current.pkeys) {
+			IB_LOG_WARN_FMT(__func__,
+				   "Partition Table not current for node %s guid "FMT_U64" port index %d"FMT_PN,
+				   sm_nodeDescString(nodep), nodep->nodeInfo.NodeGUID, portp->index, sm_GetLogPortName(portp));
 			return VSTATUS_BAD;
+		}
 
-		if (sm_config.forceAttributeRewrite || nodep->nodeInfo.NodeType == STL_NODE_SW)
+		if (sm_config.forceAttributeRewrite || nodep->nodeInfo.NodeType == STL_NODE_SW) {
 			pkeyWriteCnt = pkeyCap;
-		else
-			pkeyWriteCnt = bitset_find_last_one(&portp->portData->pkey_idxs) + 1;
+		} else {
+			int i;
 
-		numBlocks = (pkeyWriteCnt + NUM_PKEY_ELEMENTS_BLOCK - 1) / NUM_PKEY_ELEMENTS_BLOCK;
-		amod = (nodep->nodeInfo.NodeType == STL_NODE_SW ? portp->index << 16 : 0) | ((0xff & numBlocks)<<24);
+			pkeyWriteCnt = bitset_find_last_one(&portp->portData->pkey_idxs) + 1;
+			/*
+			 * Cover entries still on the device past the new last index (a
+			 * removed vFabric's pkey), so the compare sees them and the write
+			 * zeroes them.  Otherwise they survive a reconfig.
+			 */
+			for (i = MIN(pkeyCap, SM_PKEYS) - 1; i >= (int)pkeyWriteCnt; --i) {
+				if (portp->portData->pPKey[i].AsReg16) {
+					pkeyWriteCnt = i + 1;
+					break;
+				}
+			}
+		}
+		
+		/* Sanity Check, Make sure at least Default Pkey(s) are present */
+		sm_normalize_pkeytable_mngnt_pkeys(nodep, portp, pkeyTable, enforcePkey);
+		sm_normalize_pkeytable_mngnt_pkeys(nodep, portp, otherPkey, enforcePkey);
 
 		if (memcmp((void *)portp->portData->pPKey, pkeyTable, pkeyWriteCnt * sizeof(STL_PKEY_ELEMENT)) || sm_config.forceAttributeRewrite) {
 			boolean SendUpdateNow = TRUE;
+			boolean PkeyTableUpdated = FALSE;
+
 			/* Removed Delayed PkeyWrite Bit */
 			portp->portData->delayedPkeyWrite = 0;
+			portp->portData->delayedPkeyWriteCnt = pkeyWriteCnt;
 			if (!portp->portData->isIsl || *enforcePkey) {
 				if (portp->state == IB_PORT_ACTIVE && portp->portData->current.pkeys
 				&& nodep->nodeInfo.NodeType == STL_NODE_SW) {
@@ -577,6 +706,7 @@ sm_set_portPkey(
 					   after Release of topology */
 					int i, j, old_cnt = 0;
 					boolean isFound;
+					PkeyTableUpdated = TRUE;
 
 					memset(pkeyTable, 0, pkeyWriteCnt * sizeof(STL_PKEY_ELEMENT));
 
@@ -589,7 +719,7 @@ sm_set_portPkey(
 						if (otherPkey[i].AsReg16 == 0) continue;
 
 						for (j = 0; j < pkeyWriteCnt; j++) {
-							// If Pkey Changed removed from Set and set delayed Wrtie
+							// If Pkey Changed removed from Set and set delayed Write
 							if (otherPkey[i].AsReg16 == oldpkeys[j].AsReg16) {
 								isFound = TRUE;
 								pkeyTable[j].AsReg16 = oldpkeys[j].AsReg16;
@@ -623,27 +753,34 @@ sm_set_portPkey(
 				}
 
 				if (SendUpdateNow) {
-					/* Sanity Check, Make sure at least Default Pkey(s) are present */
-					if (nodep->nodeInfo.NodeType == STL_NODE_SW) {
-						if (pkeyTable[STL_DEFAULT_CLIENT_PKEY_IDX].AsReg16 == 0)
-							pkeyTable[STL_DEFAULT_CLIENT_PKEY_IDX].AsReg16 = STL_DEFAULT_CLIENT_PKEY;
-						if (pkeyTable[STL_DEFAULT_FM_PKEY_IDX].AsReg16 == 0)
-							pkeyTable[STL_DEFAULT_FM_PKEY_IDX].AsReg16 = STL_DEFAULT_FM_PKEY;
-					} else if (pkeyTable[STL_DEFAULT_CLIENT_PKEY_IDX].AsReg16 == 0 &&
-						pkeyTable[STL_DEFAULT_FM_PKEY_IDX].AsReg16 == 0) {
-						pkeyTable[STL_DEFAULT_CLIENT_PKEY_IDX].AsReg16 = STL_DEFAULT_CLIENT_PKEY;
+					/* Re-normalize after scratch table rebuild — memset above
+					 * zeroed management keys.
+					 */
+					if (PkeyTableUpdated) {
+						/* Sanity Check, Make sure at least Default Pkey(s) are present */
+						sm_normalize_pkeytable_mngnt_pkeys(nodep, portp, pkeyTable, enforcePkey);
 					}
 
-					psc_unlock(psc);
-					status = SM_Set_PKeyTable(fd ? fd : fd_topology, amod, addr, (STL_PARTITION_TABLE *)pkeyTable, sm_config.mkey);
-					psc_lock(psc);
+					uint32_t amod;
+					uint16_t currPkeyBlkNum, currPkey;
 
-					if (status != VSTATUS_OK) {
-						IB_LOG_WARN_FMT(__func__,
-							   "Failed to set Partition Table for node %s guid "FMT_U64" node index %d port index %d",
-							   sm_nodeDescString(nodep), nodep->nodeInfo.NodeGUID, nodep->index, portp->index);
-						return(status);
-					}
+					for_all_pkey_tbl_blks(currPkey, currPkeyBlkNum, pkeyWriteCnt, status) {
+						/* Set Attribute Modifier */
+						(void)sm_get_port_pkey_table_amod(portp->index, currPkey, currPkeyBlkNum, pkeyWriteCnt, &amod);
+
+						psc_unlock(psc);
+						status = SM_Set_PKeyTable(fd ? fd : fd_topology, amod, addr,
+							(STL_PARTITION_TABLE *)&pkeyTable[currPkey].AsReg16, sm_config.mkey);
+						psc_lock(psc);
+
+						if (status != VSTATUS_OK) {
+							IB_LOG_WARN_FMT(__func__,
+								   "Failed to set Partition Table for node %s guid "FMT_U64" node index %d port index %d"FMT_PN,
+								   sm_nodeDescString(nodep), nodep->nodeInfo.NodeGUID, nodep->index, portp->index, sm_GetLogPortName(portp));
+							return(status);
+						}
+					} // for_all_pkey_tbl_blks
+
 #if defined(IB_STACK_OPENIB)
 					if ((nodep->index == 0) && (portp->index == sm_config.port)) {
 						IB_LOG_INFINI_INFO0("sm pkey table refresh");
@@ -654,8 +791,12 @@ sm_set_portPkey(
 					}
 #endif
 				}
-				// Overwrite the SA repository PKey value, as we just reprogrammed the one on the device.
-				memcpy(portp->portData->pPKey, otherPkey, numBlocks * sizeof(STL_PARTITION_TABLE));
+
+				/* SA repo tracks otherPkey (expected/target state), not pkeyTable (scratch/device table).
+				 * Both are equivalent at this point, but otherPkey is used here so delayed writes
+				 * (sm_set_delayed_pkeys) send the correct target state. See STL-77704.
+				 */
+				memcpy(portp->portData->pPKey, otherPkey, pkeyWriteCnt * sizeof(STL_PKEY_ELEMENT));
 			}
 
 			// For ISLs or ports w/o PKey enforcement, leave SA repository PKey values as they are.
@@ -673,44 +814,80 @@ sm_set_portPkey(
 }
 
 Status_t
-sm_set_local_port_pkey(STL_NODE_INFO *nodeInfop)
+sm_set_local_port_pkey(Node_t *nodep, STL_NODE_INFO *nodeInfop)
 {
-	Status_t	status=VSTATUS_OK;
-    STL_PARTITION_TABLE pkeyTable = {{{0}}};
-	uint8_t		path[64] = {0};
-	uint8		needsSet = 0;
-	SmpAddr_t	addr = SMP_ADDR_CREATE_DR(path);
+	Status_t status = VSTATUS_OK;
+	STL_PKEY_ELEMENT pkeyTable[SM_PKEYS];
+	uint8_t	path[64] = {0};
+	uint8_t	needsSet = 0;
+	uint16_t pkeyCap = nodeInfop->PartitionCap;
+	uint16_t currPkeyBlkNum, currPkey;
+	uint32_t amod;
+	SmpAddr_t addr = SMP_ADDR_CREATE_DR(path);
 
-	status = SM_Get_PKeyTable(fd_topology, 1<<24, &addr, &pkeyTable);
-	if (status != VSTATUS_OK) {
-		IB_LOG_WARN_FMT(__func__,
-						"Failed to get Partition Table for local node guid "FMT_U64" port index %d",
-						nodeInfop->NodeGUID, sm_config.port);
-		return(status);
+	memset(pkeyTable, 0, sizeof(pkeyTable));
+
+	/*
+	 * Get the PKey Table of the local SM port
+	 */
+	for_all_pkey_tbl_blks(currPkey, currPkeyBlkNum, pkeyCap, status) {
+		/* Set Attribute Modifier */
+		(void)sm_get_port_pkey_table_amod(sm_config.port, currPkey, currPkeyBlkNum, pkeyCap, &amod);
+
+		status = SM_Get_PKeyTable(fd_topology, amod, &addr,
+			(STL_PARTITION_TABLE *)&pkeyTable[currPkey].AsReg16);
+
+		if (status != VSTATUS_OK) {
+			IB_LOG_WARN_FMT(__func__,
+				"Failed to get Partition Table for local node guid "FMT_U64" port index %d",
+				nodeInfop->NodeGUID, sm_config.port);
+			return(status);
+		}
 	}
-	if (pkeyTable.PartitionTableBlock[STL_DEFAULT_CLIENT_PKEY_IDX].AsReg16 != STL_DEFAULT_CLIENT_PKEY) {
-		pkeyTable.PartitionTableBlock[STL_DEFAULT_CLIENT_PKEY_IDX].AsReg16 = STL_DEFAULT_CLIENT_PKEY;
+
+	if (pkeyTable[STL_DEFAULT_CLIENT_PKEY_IDX].AsReg16 != STL_DEFAULT_CLIENT_PKEY) {
+		pkeyTable[STL_DEFAULT_CLIENT_PKEY_IDX].AsReg16 = STL_DEFAULT_CLIENT_PKEY;
 		needsSet = 1;
 	}
-	if (pkeyTable.PartitionTableBlock[STL_DEFAULT_FM_PKEY_IDX].AsReg16 != STL_DEFAULT_FM_PKEY) {
-		pkeyTable.PartitionTableBlock[STL_DEFAULT_FM_PKEY_IDX].AsReg16 = STL_DEFAULT_FM_PKEY;
+	if (pkeyTable[STL_DEFAULT_FM_PKEY_IDX].AsReg16 != STL_DEFAULT_FM_PKEY) {
+		pkeyTable[STL_DEFAULT_FM_PKEY_IDX].AsReg16 = STL_DEFAULT_FM_PKEY;
 		needsSet = 1;
+	}
+
+	if (sm_use_one_mngnt_pkey(nodep, NULL)) {
+		/* Full-management capabilities only requires the FM PKey. */
+		if (pkeyTable[STL_DEFAULT_FM_PKEY_IDX].AsReg16 != 0 &&
+			pkeyTable[STL_DEFAULT_CLIENT_PKEY_IDX].AsReg16 != 0) {
+			pkeyTable[STL_DEFAULT_CLIENT_PKEY_IDX].AsReg16 = 0;
+		}
 	}
 
     IB_LOG_INFO_FMT(__func__,
            "Local node ["FMT_U64":%d] partition cap = %d, pkey = 0x%x", 
-           nodeInfop->NodeGUID, sm_config.port, nodeInfop->PartitionCap, pkeyTable.PartitionTableBlock[0].AsReg16);
+           nodeInfop->NodeGUID, sm_config.port, nodeInfop->PartitionCap, pkeyTable[0].AsReg16);
 	if (!needsSet) {
         IB_LOG_INFINI_INFO0("sm pkey table already set");
 		return(status);
 	}
-	status = SM_Set_PKeyTable(fd_topology, 1<<24, &addr, &pkeyTable, sm_config.mkey);
-	if (status != VSTATUS_OK) {
-		IB_LOG_WARN_FMT(__func__,
-			   "Failed to set Partition Table for local node guid "FMT_U64" port index %d",
-			   nodeInfop->NodeGUID, sm_config.port);
-		return(status);
+
+	/*
+	 * Update the PKey Table of the local SM port
+	 */
+	for_all_pkey_tbl_blks(currPkey, currPkeyBlkNum, pkeyCap, status) {
+		/* Set Attribute Modifier */
+		(void)sm_get_port_pkey_table_amod(sm_config.port, currPkey, currPkeyBlkNum, pkeyCap, &amod);
+
+		status = SM_Set_PKeyTable(fd_topology, amod, &addr,
+			(STL_PARTITION_TABLE *)&pkeyTable[currPkey].AsReg16, sm_config.mkey);
+
+		if (status != VSTATUS_OK) {
+			IB_LOG_WARN_FMT(__func__,
+				   "Failed to set Partition Table for local node guid "FMT_U64" port index %d",
+				   nodeInfop->NodeGUID, sm_config.port);
+			return(status);
+		}
 	}
+
 #if defined(IB_STACK_OPENIB)
 	IB_LOG_INFINI_INFO0("sm pkey table refresh");
 	status = ib_refresh_devport();
@@ -791,6 +968,108 @@ smCheckPortPKey(uint16_t pkey, Port_t* portp)
 	return 0;
 }
 
+/*
+ * Look up pkey (by value) in the endpoint's own table.  Returns 1 if present.
+ * When isFull is non-NULL it is set to 1 if a matching entry is a Full
+ * member, else 0.
+ */
+static int
+smEndpointPKeyLookup(uint16_t pkey, Port_t *portp, VPort_t *vport, int *isFull)
+{
+	int i;
+	int found = 0;
+	STL_PKEY_ELEMENT *pkeys;
+
+	if (isFull)
+		*isFull = 0;
+
+	/*
+	 * CA18-17 requires a VPort's own Partition Table to govern membership.
+	 * A not-yet-fetched table is therefore a failed authorization, never a
+	 * fallback to the parent physical-port table.
+	 */
+	if (vport && !vport->pkeyValid)
+		return 0;
+
+	pkeys = sm_endpoint_pkeys(portp, vport);
+	if (!pkeys)
+		return 0;
+	for (i = 0; i < SM_PKEYS; ++i) {
+		if (PKEY_VALUE(pkeys[i].AsReg16) != PKEY_VALUE(pkey))
+			continue;
+		found = 1;
+		if (!isFull)
+			break;
+		if (PKEY_TYPE(pkeys[i].AsReg16) == PKEY_TYPE_FULL) {
+			*isFull = 1;
+			break;
+		}
+	}
+	return found;
+}
+
+int
+smCheckEndpointPKey(uint16_t pkey, Port_t *portp, VPort_t *vport)
+{
+	return smEndpointPKeyLookup(pkey, portp, vport, NULL);
+}
+
+/*
+ * Pairwise membership check for an explicit P_Key (IBTA 1.2 C15-0.1.21 and
+ * A18.5.2.4/CA18-17): both endpoints must hold the P_Key in their own table
+ * and at least one of them must be a Full member.  Two Limited members never
+ * authorize each other, regardless of how their parent physical ports are
+ * programmed.  An endpoint always authorizes itself.
+ */
+int
+smCheckEndpointPairPKey(uint16_t pkey, Port_t *p1, VPort_t *v1, Port_t *p2, VPort_t *v2)
+{
+	int full1 = 0, full2 = 0;
+
+	if (!smEndpointPKeyLookup(pkey, p1, v1, &full1))
+		return 0;
+	if (sm_same_endpoint(p1, v1, p2, v2))
+		return 1;
+	if (!smEndpointPKeyLookup(pkey, p2, v2, &full2))
+		return 0;
+	return full1 || full2;
+}
+
+/*
+ * Per-VF membership of an endpoint.  A physical endpoint uses the VF
+ * membership bitsets computed by the SM.  A VPort must additionally hold the
+ * VF's P_Key in its own Partition Table (CA18-17); its parent's membership is
+ * necessary but never sufficient, and a VPort's Full/Limited status comes
+ * from its own table entry, not from the parent's fullPKeyMember bit.
+ */
+static int
+smEndpointVfMember(Port_t *portp, VPort_t *vport, VirtualFabrics_t *vfs, int vf)
+{
+	if (!bitset_test(&portp->portData->vfMember, vf))
+		return 0;
+	if (!vport) {
+		/* Bits a named VPort added to its parent do not make the PF a member. */
+		return !bitset_test(&portp->portData->vportOnlyVfMember, vf);
+	}
+	return smEndpointPKeyLookup(vfs->v_fabric_all[vf].pkey, portp, vport, NULL);
+}
+
+static int
+smEndpointVfFull(Port_t *portp, VPort_t *vport, VirtualFabrics_t *vfs, int vf)
+{
+	int full = 0;
+
+	if (!vport) {
+		if (bitset_test(&portp->portData->vportOnlyFullMember, vf))
+			return 0;
+		return bitset_test(&portp->portData->fullPKeyMember, vf);
+	}
+	if (!bitset_test(&portp->portData->vfMember, vf))
+		return 0;
+	(void)smEndpointPKeyLookup(vfs->v_fabric_all[vf].pkey, portp, vport, &full);
+	return full;
+}
+
 int
 smValidatePortPKey(uint16_t pkey, Port_t* portp)
 {
@@ -807,13 +1086,47 @@ smValidatePortPKey(uint16_t pkey, Port_t* portp)
 }
 
 int
+smValidateEndpointPKey(uint16_t pkey, Port_t *portp, VPort_t *vport)
+{
+	int i;
+	STL_PKEY_ELEMENT *pkeys;
+
+	/* See smCheckEndpointPKey(): missing VPort state must fail closed. */
+	if (vport && !vport->pkeyValid)
+		return 0;
+
+	pkeys = sm_endpoint_pkeys(portp, vport);
+	if (!pkeys)
+		return 0;
+	for (i = 0; i < SM_PKEYS; ++i) {
+		if ((PKEY_VALUE(pkeys[i].AsReg16) == PKEY_VALUE(pkey)) &&
+			((PKEY_TYPE(pkey) == PKEY_TYPE_FULL) ||
+			 (PKEY_TYPE(pkeys[i].AsReg16) == PKEY_TYPE_FULL))) {
+			return 1;
+		}
+	}
+	return 0;
+}
+
+int
 smValidateGsiMadPKey(Mai_t *maip, uint8_t mgmntAllowedRequired, uint8_t antiSpoof)
 { 
+#if 1
+    /*
+     * WORKAROUND: PM pm_async_rcv: error on mai_recv for PM async receive rc: 1: Bad status
+     *
+     * This is a temporary workaround to ignore the invalid management PKEY in the
+     * response packets of GSI related FM components (i.e., PM, SA, PA, and
+     * FE), until the bug is fixed in the JKR Host Driver.
+     */
+    return 1;
+#else
+
     int valid = 0; 
     Node_t *pNode; 
     Port_t *pPort; 
 
-    // Anti-spoof checking disabled; just check the pkey in the mad packet for managment allowed.
+    // Anti-spoof checking disabled; just check the pkey in the mad packet for management allowed.
     if (antiSpoof == 0) {
         if (mgmntAllowedRequired) {
             if (maip->addrInfo.pkey==STL_DEFAULT_FM_PKEY)
@@ -869,6 +1182,7 @@ smValidateGsiMadPKey(Mai_t *maip, uint8_t mgmntAllowedRequired, uint8_t antiSpoo
     (void)vs_rwunlock(&old_topology_lock);
     
     return valid;
+#endif	/* WORKAROUND */
 }
 
 int
@@ -878,7 +1192,7 @@ smValidatePortPKey2Way(uint16_t pkey, Port_t* port1p, Port_t* port2p)
 
 	if (port1p == port2p) return 1;
 
-	// Special handling required for managment pkey.
+	// Special handling required for management pkey.
 	if (IB_EXPECT_FALSE(PKEY_VALUE(pkey) == STL_DEFAULT_CLIENT_PKEY)) {
 		// A special case may exist where the FM PKEY is actually in index 1 instead of 2.
 		if (port1p->portData->pPKey[STL_DEFAULT_FM_PKEY_IDX].AsReg16 == STL_DEFAULT_FM_PKEY ||
@@ -887,6 +1201,7 @@ smValidatePortPKey2Way(uint16_t pkey, Port_t* port1p, Port_t* port2p)
 		else
 			return smValidatePortPKey(STL_DEFAULT_CLIENT_PKEY, port2p);
 	}
+
 	for (i=0; i<SM_PKEYS; ++i) {
 		if (PKEY_VALUE(port1p->portData->pPKey[i].AsReg16) == PKEY_VALUE(pkey)) {
 			for (j=0; j<SM_PKEYS; ++j) {
@@ -958,7 +1273,7 @@ uint16_t getDefaultPKey(void)
 }
 
 
-// is Service ID explictly in VF
+// is Service ID explicitly in VF
 // does not cover unmatchedServiceId option
 bool_t
 smCheckServiceId(int vf, uint64_t serviceId, VirtualFabrics_t *VirtualFabrics)
@@ -1015,10 +1330,14 @@ smVFValidateVfServiceId(int vf, uint64_t serviceId)
 //     call this function to filter down to a list of VFs (via a bitmask)
 //     for each VF in bitmask
 //         routing.select_path_lids(....,vf)
-//             [lids returned could be controled by vf.SecondaryRouteOnly]
+//             [lids returned could be controlled by vf.SecondaryRouteOnly]
 
+// srcVp/dstVp are the VPort endpoints (or NULL for the physical port itself).
+// For a VPort endpoint, VF membership and Full/Limited status are taken from
+// that VPort's own Partition Table (CA18-17), never from its parent port.
 Status_t
-smGetValidatedVFs(Port_t* srcport, Port_t* dstport, uint16_t pkey, uint8_t reqSL, uint8_t respSL,
+smGetValidatedVFs(Port_t* srcport, VPort_t* srcVp, Port_t* dstport, VPort_t* dstVp,
+					uint16_t pkey, uint8_t reqSL, uint8_t respSL,
 					uint64_t serviceId, uint8_t checkServiceId, bitset_t* vfs) {
 	int			vf;
 	uint8_t		appFound=0;
@@ -1054,13 +1373,13 @@ smGetValidatedVFs(Port_t* srcport, Port_t* dstport, uint16_t pkey, uint8_t reqSL
 
 		if (sm_config.enforceVFPathRecs) {
 			// One is full?
-			if (srcport != dstport &&
-				!bitset_test(&srcport->portData->fullPKeyMember, vf) &&
-				!bitset_test(&dstport->portData->fullPKeyMember, vf)) continue;
+			if (!sm_same_endpoint(srcport, srcVp, dstport, dstVp) &&
+				!smEndpointVfFull(srcport, srcVp, VirtualFabrics, vf) &&
+				!smEndpointVfFull(dstport, dstVp, VirtualFabrics, vf)) continue;
 
 			// Are both src and dst part of this VF?
-			if (!bitset_test(&srcport->portData->vfMember, vf)) continue;
-			if (!bitset_test(&dstport->portData->vfMember, vf)) continue;
+			if (!smEndpointVfMember(srcport, srcVp, VirtualFabrics, vf)) continue;
+			if (!smEndpointVfMember(dstport, dstVp, VirtualFabrics, vf)) continue;
 
 			bitset_set(vfs, vf);
 		}
@@ -1070,9 +1389,10 @@ smGetValidatedVFs(Port_t* srcport, Port_t* dstport, uint16_t pkey, uint8_t reqSL
 			// then need to check that pkey shared between the source and destination ports
 			int	vf2;
 			Port_t*  tstport = 0;
-			if (srcport == dstport) tstport = dstport;
-			else if (bitset_test(&srcport->portData->fullPKeyMember, vf)) tstport = dstport;
-			else if (bitset_test(&dstport->portData->fullPKeyMember, vf)) tstport = srcport;
+			VPort_t* tstVp = NULL;
+			if (sm_same_endpoint(srcport, srcVp, dstport, dstVp)) { tstport = dstport; tstVp = dstVp; }
+			else if (smEndpointVfFull(srcport, srcVp, VirtualFabrics, vf)) { tstport = dstport; tstVp = dstVp; }
+			else if (smEndpointVfFull(dstport, dstVp, VirtualFabrics, vf)) { tstport = srcport; tstVp = srcVp; }
 
 			if (tstport == 0) continue; // Case where neither port is a full member of this VF
 
@@ -1102,7 +1422,7 @@ smGetValidatedVFs(Port_t* srcport, Port_t* dstport, uint16_t pkey, uint8_t reqSL
 				uint32_t qos_idx2 = VirtualFabrics->v_fabric_all[vf2].qos_index;
 				if (qos_idx != qos_idx2) continue;
 
-				if (bitset_test(&tstport->portData->vfMember, vf2)) {
+				if (smEndpointVfMember(tstport, tstVp, VirtualFabrics, vf2)) {
 					bitset_set(vfs, vf2);
 				}
 			}
@@ -1136,7 +1456,7 @@ int mgidMatch(uint64_t mgid[2], VFAppMgid_t * app) {
 	return 0;
 }
 
-// is MGID explictly in VF
+// is MGID explicitly in VF
 // does not cover unmatchedMGid option
 static bool_t
 smCheckMGid(VF_t* vfp, uint64_t mGid[2])
@@ -1196,7 +1516,8 @@ smVFValidateVfMGid(VirtualFabrics_t *VirtualFabrics, int vf, uint64_t mGid[2])
 // rather than a subset of the parameters.
 //
 Status_t
-smVFValidateMcGrpCreateParams(Port_t * joiner, Port_t * requestor,
+smVFValidateMcGrpCreateParams(Port_t * joiner, VPort_t * joinVp,
+                              Port_t * requestor, VPort_t * reqVp,
                               STL_MCMEMBER_RECORD * mcMemberRec, bitset_t * groupVf)
 {
 	VFAppMgid_t 	*app;
@@ -1277,9 +1598,9 @@ smVFValidateMcGrpCreateParams(Port_t * joiner, Port_t * requestor,
 		if (  // McGroup Pkey matches VF Pkey
 		   (PKEY_VALUE(mcMemberRec->P_Key) != PKEY_VALUE(vfp->pkey))
 		      // Check to see if the joiner/creator port is a member of this VF
-		   || (!bitset_test(&joiner->portData->vfMember, vf))
+		   || !smEndpointVfMember(joiner, joinVp, VirtualFabrics, vf)
 		      // Check to see if the (optional) requestor port is a member of this VF
-		   || (requestor != NULL && !bitset_test(&requestor->portData->vfMember, vf))) {
+		   || (requestor != NULL && !smEndpointVfMember(requestor, reqVp, VirtualFabrics, vf))) {
 			continue;
 		}
 
@@ -1290,7 +1611,7 @@ smVFValidateMcGrpCreateParams(Port_t * joiner, Port_t * requestor,
 			continue;
 
 		if (vfp->security &&
-		   !bitset_test(&joiner->portData->fullPKeyMember, vf)) {
+		   !smEndpointVfFull(joiner, joinVp, VirtualFabrics, vf)) {
 			// Joiner must be full member
 			continue;
 		}
@@ -1351,7 +1672,8 @@ char* smGetVfName(uint16_t pKey) {
 }   
  
 void
-smGetVfMaxMtu(Port_t *portp, Port_t *reqportp, STL_MCMEMBER_RECORD *mcmp, uint8_t *maxMtu, uint8_t *maxRate) {
+smGetVfMaxMtu(Port_t *portp, VPort_t *joinVp, Port_t *reqportp, VPort_t *reqVp,
+	STL_MCMEMBER_RECORD *mcmp, uint8_t *maxMtu, uint8_t *maxRate) {
 
 	int			vf;
 	uint64_t	mGid[2];
@@ -1385,11 +1707,11 @@ smGetVfMaxMtu(Port_t *portp, Port_t *reqportp, STL_MCMEMBER_RECORD *mcmp, uint8_
 		if (PKEY_VALUE(mcmp->P_Key) != PKEY_VALUE(VirtualFabrics->v_fabric_all[vf].pkey)) continue;
 		if (!((mcmp->SL == VirtualFabrics->qos_all[qos_idx].base_sl) ||
 			(mcmp->SL == VirtualFabrics->qos_all[qos_idx].resp_sl))) continue;
-		if (!bitset_test(&portp->portData->vfMember, vf)) continue;
-		if (!bitset_test(&reqportp->portData->vfMember, vf)) continue;
+		if (!smEndpointVfMember(portp, joinVp, VirtualFabrics, vf)) continue;
+		if (!smEndpointVfMember(reqportp, reqVp, VirtualFabrics, vf)) continue;
 
 		if (VirtualFabrics->v_fabric_all[vf].security &&
-		    !bitset_test(&portp->portData->fullPKeyMember, vf)) {
+		    !smEndpointVfFull(portp, joinVp, VirtualFabrics, vf)) {
 			// Create/joiner must be full member
 			continue;
 		}
@@ -1578,7 +1900,7 @@ smEvaluateNodeDG(Node_t* nodep, int dgIdxToEvaluate, PortRangeInfo_t* portInfo) 
 
 								int bracketGroupNum = regexInfoPtr->bracketGroupNum[bracketIdx];
 
-								//verify the string index of the group we are evaluting isn't -1
+								//verify the string index of the group we are evaluating isn't -1
 								if (regExprPtr->groupArray[bracketGroupNum].rm_so != (size_t)-1) {
 
 									//Make a copy of the node name, which we will manipulate to extract the number out of using the regmatch_t struct fields
@@ -1586,7 +1908,7 @@ smEvaluateNodeDG(Node_t* nodep, int dgIdxToEvaluate, PortRangeInfo_t* portInfo) 
 									StringCopy(nodeName, sm_nodeDescString(nodep), sizeof(nodeName));
 									nodeName[regExprPtr->groupArray[bracketGroupNum].rm_eo] = 0;
 
-									//Get the number to evalute by incrementing the node name to the position of the number
+									//Get the number to evaluate by incrementing the node name to the position of the number
 									char* numberToEval = nodeName + regExprPtr->groupArray[bracketGroupNum].rm_so;
 
 									isMatch = isNumberInRange(numberToEval, regexInfoPtr, bracketIdx);
@@ -1786,7 +2108,7 @@ smSetupNodeDGs(Node_t *nodep) {
 		Port_t* portp=NULL;
 
 		// If the description hasn't changed, we might be able to reuse
-		// the exsting bitset.
+		// the existing bitset.
 		oldnp = sm_find_guid(&old_topology, nodep->nodeInfo.NodeGUID);
 		if (oldnp &&
 			(old_topology.vfs_ptr == sm_topop->vfs_ptr) &&
@@ -1814,6 +2136,7 @@ smSetupNodeDGs(Node_t *nodep) {
 
 				// if the port changed capabilities, we should re-evaluate.
 				if (oldpp->portData->capmask != portp->portData->capmask){ reuseDGs = 0; break; }
+				if (oldpp->portData->capmask2 != portp->portData->capmask2){ reuseDGs = 0; break; }
 				if (oldpp->portData->capmask3 != portp->portData->capmask3){ reuseDGs = 0; break; }
 			}
 
@@ -1911,6 +2234,316 @@ smSetupNodeDGs(Node_t *nodep) {
 	}
 }
 
+/*
+ * TRUE if DeviceGroup dgIdx (or a group it includes) names the VPort by
+ * PortGUID, or by VNode NodeGUID when that differs from the physical HFI's.
+ * Selects/NodeType/NodeDesc criteria describe the physical node and are not
+ * applied to VPorts.  depth bounds the include walk.
+ */
+static boolean
+_dg_names_vport(DGXmlConfig_t *dgc, int dgIdx, const VPort_t *vport,
+	uint64_t physNodeGuid, uint32_t depth)
+{
+	DGConfig_t *dgp;
+	XmlIncGroup_t *group;
+
+	if (dgIdx < 0 || dgIdx >= (int)dgc->number_of_dgs || depth > dgc->number_of_dgs)
+		return FALSE;
+	dgp = dgc->dg[dgIdx];
+	if (dgp->number_of_port_guids &&
+		cl_qmap_get(&dgp->port_guid, vport->vnodeInfo.PortGUID) != cl_qmap_end(&dgp->port_guid))
+		return TRUE;
+	if (dgp->number_of_node_guids && vport->nodeGUID != physNodeGuid &&
+		cl_qmap_get(&dgp->node_guid, vport->nodeGUID) != cl_qmap_end(&dgp->node_guid))
+		return TRUE;
+	for (group = dgp->included_group; group; group = group->next) {
+		if (_dg_names_vport(dgc, group->dg_index, vport, physNodeGuid, depth + 1))
+			return TRUE;
+	}
+	return FALSE;
+}
+
+/* TRUE if DeviceGroup dgIdx selects every HFI (Select All or NodeType FI). */
+static boolean
+_dg_selects_all_hfis(DGXmlConfig_t *dgc, int dgIdx, uint32_t depth)
+{
+	DGConfig_t *dgp;
+	XmlIncGroup_t *group;
+
+	if (dgIdx < 0 || dgIdx >= (int)dgc->number_of_dgs || depth > dgc->number_of_dgs)
+		return FALSE;
+	dgp = dgc->dg[dgIdx];
+	if (dgp->select_all || dgp->node_type_fi)
+		return TRUE;
+	for (group = dgp->included_group; group; group = group->next) {
+		if (_dg_selects_all_hfis(dgc, group->dg_index, depth + 1))
+			return TRUE;
+	}
+	return FALSE;
+}
+
+static boolean
+_vport_bitset_alloc(bitset_t *bs)
+{
+	if (bs->bits_m)
+		return TRUE;
+	return bitset_init(&sm_pool, bs, MAX_VFABRICS) ? TRUE : FALSE;
+}
+
+/*
+ * Membership of one VPort (index > 0) that a vFabric DeviceGroup names.
+ * vport->vfMember gets the named vFabrics plus the parent's own All-member
+ * vFabrics; the parent port gets the named ones too (tracked in
+ * vportOnlyVfMember/vportOnlyFullMember) so its table and its neighbor
+ * switch port's enforcement table carry the P_Key.  A VPort never raises
+ * its parent to Full management membership.
+ */
+static void
+_vport_setup_vfs(Node_t *nodep, Port_t *portp, VPort_t *vport,
+	VirtualFabrics_t *vfs, bitset_t *allMemberVfs)
+{
+	PortData_t *pd = portp->portData;
+	DGXmlConfig_t *dgc = &vfs->dg_config;
+	uint32_t vf, i;
+
+	for (vf = 0; vf < vfs->number_of_vfs_all && vf < MAX_VFABRICS; ++vf) {
+		VF_t *vfp = &vfs->v_fabric_all[vf];
+		boolean named = FALSE, full = FALSE;
+
+		if (vfp->standby)
+			continue;
+		for (i = 0; i < vfp->number_of_full_members; ++i) {
+			if (_dg_names_vport(dgc, vfp->full_member[i].dg_index, vport,
+				nodep->nodeInfo.NodeGUID, 0)) {
+				named = full = TRUE;
+				break;
+			}
+		}
+		for (i = 0; !full && i < vfp->number_of_limited_members; ++i) {
+			if (_dg_names_vport(dgc, vfp->limited_member[i].dg_index, vport,
+				nodep->nodeInfo.NodeGUID, 0)) {
+				named = TRUE;
+				full = !vfp->security;
+				break;
+			}
+		}
+		if (!named)
+			continue;
+
+		if (!vport->vfExplicit) {
+			if (!_vport_bitset_alloc(&vport->vfMember) ||
+				!_vport_bitset_alloc(&vport->fullPKeyMember)) {
+				IB_LOG_ERROR_FMT(__func__,
+					"Out of memory; VPort "FMT_U64" vFabric membership not applied",
+					vport->vnodeInfo.PortGUID);
+				bitset_free(&vport->vfMember);
+				bitset_free(&vport->fullPKeyMember);
+				return;
+			}
+			vport->vfExplicit = 1;
+		}
+		bitset_set(&vport->vfMember, vf);
+		if (full)
+			bitset_set(&vport->fullPKeyMember, vf);
+
+		if (!bitset_test(&pd->vfMember, vf)) {
+			if (!_vport_bitset_alloc(&pd->vportOnlyVfMember)) {
+				IB_LOG_ERROR_FMT(__func__,
+					"Out of memory; VPort "FMT_U64" vFabric %s not added to parent port",
+					vport->vnodeInfo.PortGUID, vfp->name);
+				continue;
+			}
+			bitset_set(&pd->vportOnlyVfMember, vf);
+			bitset_set(&pd->vfMember, vf);
+			bitset_set(&pd->qosMember, vfp->qos_index);
+			bitset_set(&nodep->vfMember, vf);
+		}
+		if (full && PKEY_VALUE(vfp->pkey) != DEFAULT_PKEY &&
+			!bitset_test(&pd->fullPKeyMember, vf) &&
+			_vport_bitset_alloc(&pd->vportOnlyFullMember)) {
+			bitset_set(&pd->vportOnlyFullMember, vf);
+			bitset_set(&pd->fullPKeyMember, vf);
+			bitset_set(&nodep->fullPKeyMember, vf);
+		}
+	}
+
+	if (!vport->vfExplicit)
+		return;
+
+	for (vf = 0; (vf = bitset_find_next_one(allMemberVfs, vf)) != (uint32_t)-1; ++vf) {
+		if (!bitset_test(&pd->vfMember, vf) || bitset_test(&pd->vportOnlyVfMember, vf) ||
+			bitset_test(&vport->vfMember, vf))
+			continue;
+		bitset_set(&vport->vfMember, vf);
+		if (bitset_test(&pd->fullPKeyMember, vf) && !bitset_test(&pd->vportOnlyFullMember, vf))
+			bitset_set(&vport->fullPKeyMember, vf);
+	}
+
+	IB_LOG_VERBOSE_FMT(__func__,
+		"%s port %u VPort %u GUID "FMT_U64" named in vFabric DeviceGroups (%u vFabrics)",
+		sm_nodeDescString(nodep), portp->index, vport->vportIndex,
+		vport->vnodeInfo.PortGUID, (unsigned int)bitset_nset(&vport->vfMember));
+}
+
+/*
+ * Evaluate vFabric membership of VPorts named by DeviceGroups.  Runs once per
+ * sweep after discovery (physical DG/VF membership) and before any Partition
+ * Table is computed.  No-op unless SR-IOV is enabled and VPorts exist.
+ */
+void
+smSetupVPortVFs(Topology_t *topop)
+{
+	VirtualFabrics_t *vfs = topop->vfs_ptr;
+	bitset_t allMemberVfs;
+	Node_t *nodep;
+	Port_t *portp;
+	uint32_t vf, i;
+
+	if (!sm_config.sriov_enabled || !vfs)
+		return;
+	if (!bitset_init(&sm_pool, &allMemberVfs, MAX_VFABRICS)) {
+		IB_LOG_ERROR0("can't allocate VPort vFabric bitset");
+		return;
+	}
+
+	for (vf = 0; vf < vfs->number_of_vfs_all && vf < MAX_VFABRICS; ++vf) {
+		VF_t *vfp = &vfs->v_fabric_all[vf];
+
+		if (vfp->standby)
+			continue;
+		for (i = 0; i < vfp->number_of_full_members; ++i) {
+			if (_dg_selects_all_hfis(&vfs->dg_config, vfp->full_member[i].dg_index, 0))
+				bitset_set(&allMemberVfs, vf);
+		}
+		for (i = 0; i < vfp->number_of_limited_members; ++i) {
+			if (_dg_selects_all_hfis(&vfs->dg_config, vfp->limited_member[i].dg_index, 0))
+				bitset_set(&allMemberVfs, vf);
+		}
+	}
+
+	for_all_nodes(topop, nodep) {
+		if (nodep->nodeInfo.NodeType != NI_TYPE_CA)
+			continue;
+		for_all_physical_ports(nodep, portp) {
+			PortData_t *pd;
+			uint32_t v;
+
+			if (!sm_valid_port(portp) || portp->state <= IB_PORT_DOWN)
+				continue;
+			pd = portp->portData;
+			if (!pd->virtualizationEnabled || !pd->vports)
+				continue;
+			/* VPort0 is the physical port identity; DGs already matched it. */
+			for (v = 1; v < pd->numVPorts; ++v) {
+				if (pd->vports[v].guidValid)
+					_vport_setup_vfs(nodep, portp, &pd->vports[v], vfs, &allMemberVfs);
+			}
+		}
+	}
+
+	bitset_free(&allMemberVfs);
+}
+
+/*
+ * VPort table entry for one parent table entry, or 0 to leave it out.
+ * Management P_Keys are taken from the parent as is.
+ */
+static uint16_t
+_vport_pkey_entry(PortData_t *pd, VPort_t *vport, VirtualFabrics_t *vfs, uint16_t parentEntry)
+{
+	uint16_t pk = PKEY_VALUE(parentEntry);
+	boolean mapped = FALSE, member = FALSE, full = FALSE;
+	uint32_t vf;
+
+	if (!parentEntry || pk == DEFAULT_PKEY)
+		return parentEntry;
+
+	for (vf = 0; vf < vfs->number_of_vfs_all && vf < MAX_VFABRICS; ++vf) {
+		VF_t *vfp = &vfs->v_fabric_all[vf];
+
+		if (vfp->standby || PKEY_VALUE(vfp->pkey) != pk || !bitset_test(&pd->vfMember, vf))
+			continue;
+		mapped = TRUE;
+		if (vport->vfExplicit) {
+			if (!bitset_test(&vport->vfMember, vf))
+				continue;
+			member = TRUE;
+			full |= bitset_test(&vport->fullPKeyMember, vf) || PKEY_TYPE(vfp->pkey);
+		} else {
+			if (bitset_test(&pd->vportOnlyVfMember, vf))
+				continue;
+			member = TRUE;
+			full |= (bitset_test(&pd->fullPKeyMember, vf) &&
+				!bitset_test(&pd->vportOnlyFullMember, vf)) || PKEY_TYPE(vfp->pkey);
+		}
+	}
+
+	if (!mapped)
+		return vport->vfExplicit ? 0 : parentEntry;
+	if (!member)
+		return 0;
+	return pk | (full ? FULL_MEMBER : 0);
+}
+
+/*
+ * Build a VPort's Partition Table (out[0..outLen-1], outLen a whole number of
+ * blocks) from its parent physical port's computed table.
+ *  - A VPort no DeviceGroup names mirrors the parent, minus P_Keys the parent
+ *    holds only for a named sibling VPort.  With no named VPorts on the port
+ *    this is the plain block mirror the SM has always programmed.
+ *  - A named VPort gets the parent's management P_Keys plus vport->vfMember
+ *    (see _vport_setup_vfs()), Full/Limited per its own membership.
+ * Entries keep the parent's index when below VNodeInfo.PartitionCap; the
+ * rest are packed into free non-management slots.  Returns the number of
+ * P_Keys left out for lack of room (here or on the parent).
+ */
+int
+sm_compute_vport_pkeys(Port_t *physPortp, VPort_t *vport, VirtualFabrics_t *vfs,
+	STL_PKEY_ELEMENT *out, uint16_t outLen)
+{
+	PortData_t *pd = physPortp->portData;
+	uint16_t cap = MIN(vport->vnodeInfo.PartitionCap, outLen);
+	uint16_t i, slot = 0;
+	int dropped = 0;
+
+	/* VPort0 is the physical port identity and always mirrors it. */
+	if (!vfs || vport->vportIndex == 0 ||
+		(!vport->vfExplicit && !bitset_nset(&pd->vportOnlyVfMember) &&
+		!bitset_nset(&pd->vportOnlyFullMember))) {
+		memcpy(out, pd->pPKey, outLen * sizeof(STL_PKEY_ELEMENT));
+		return 0;
+	}
+
+	memset(out, 0, outLen * sizeof(STL_PKEY_ELEMENT));
+	for (i = 0; i < cap; ++i)
+		out[i].AsReg16 = _vport_pkey_entry(pd, vport, vfs, pd->pPKey[i].AsReg16);
+
+	for (i = cap; i < SM_PKEYS; ++i) {
+		uint16_t e = _vport_pkey_entry(pd, vport, vfs, pd->pPKey[i].AsReg16);
+
+		if (!e)
+			continue;
+		while (slot < cap && (out[slot].AsReg16 || slot == STL_DEFAULT_CLIENT_PKEY_IDX ||
+			slot == STL_DEFAULT_FM_PKEY_IDX))
+			++slot;
+		if (slot < cap)
+			out[slot++].AsReg16 = e;
+		else
+			++dropped;
+	}
+
+	if (vport->vfExplicit) {
+		uint32_t vf;
+
+		/* Named vFabrics the parent could not hold (parent table truncated). */
+		for (vf = 0; (vf = bitset_find_next_one(&vport->vfMember, vf)) != (uint32_t)-1; ++vf) {
+			if (!bitset_test(&pd->vfMember, vf))
+				++dropped;
+		}
+	}
+	return dropped;
+}
+
 void smLogVFs() {
 	int					vf, qos;
 	VFAppSid_t*			sidp;
@@ -1918,7 +2551,7 @@ void smLogVFs() {
 	VFDg_t*				mcastGrpp;
 	Node_t*				nodep;
 	Port_t*				portp;
-	int 				i;
+	int 				i, vl;
 	char				*vfp, *qosp;
 	cl_map_item_t 		*cl_map_item;
 	VirtualFabrics_t *VirtualFabrics = sm_topop->vfs_ptr;
@@ -1950,6 +2583,12 @@ void smLogVFs() {
 		IB_LOG_INFINI_INFO_FMT_VF( qosp, "smLogVFs", "pkt_lifetime_mult= %d, hoqlife= %d",
 				VirtualFabrics->qos_all[qos].pkt_lifetime_mult,
 				VirtualFabrics->qos_all[qos].hoqlife_qos);
+		for (vl = 0; vl < STL_MAX_VLS; vl++) {
+			if (vl < sm_config.operationalVLs || vl == 15) {
+				IB_LOG_INFINI_INFO_FMT_VF( qosp, "smLogVFs", "VL%d hoqlife= %d",
+					vl, VirtualFabrics->qos_all[qos].hoqlife_vl_qos[vl]);
+			}
+		}
 	}
 
 	IB_LOG_INFINI_INFO_FMT(__func__, "Number of VFs %d",
@@ -2028,7 +2667,8 @@ void smLogVFs() {
 				if (sm_valid_port(portp) &&
 					(portp->state > IB_PORT_DOWN) &&
 					(bitset_nset(&portp->portData->vfMember))) {
-					IB_LOG_INFINI_INFO_FMT(__func__, "Node %s, port= %d", sm_nodeDescString(nodep), portp->index);
+					IB_LOG_INFINI_INFO_FMT(__func__, "Node %s, port= %d"FMT_PN,
+						sm_nodeDescString(nodep), portp->index, sm_GetLogPortName(portp));
 				bitset_info_log(&portp->portData->vfMember, "member of VFs");
 					bitset_info_log(&portp->portData->fullPKeyMember, "member is FULL");
 				}

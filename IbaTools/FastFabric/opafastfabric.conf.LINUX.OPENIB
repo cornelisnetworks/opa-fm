@@ -167,7 +167,7 @@ export FF_CHASSIS_ADMIN_PASSWORD=${FF_CHASSIS_ADMIN_PASSWORD:-adminpass}
 
 #base device number for IPoIB devices - IPoIB devices in the systems will
 # be named "ib($FF_IPOIB_BASE_DEV_NUM) ib($FF_IPOIB_BASE_DEV_NUM+1) ..."
-# On Silvertstorm stack it will be "ib1 ib2 ...."
+# On Silverstorm stack it will be "ib1 ib2 ...."
 # On OFED stack it will be "ib0 ib1 ..."
 export FF_IPOIB_BASE_DEV_NUM=${FF_IPOIB_BASE_DEV_NUM:-0}
 
@@ -179,7 +179,7 @@ then
 	function ff_ipoib_base_dev_num()
 	{
 		# No arguments to this function
-        # $host is supplied as an arguemnt when this function is called
+        # $host is supplied as an argument when this function is called
         # but it is ignored here. This is a hack to limit the number of
 		# changes required.
 		echo "$FF_IPOIB_BASE_DEV_NUM"
@@ -196,7 +196,7 @@ export FF_FABRIC_HEALTH=${FF_FABRIC_HEALTH:- -s -C -o errors -o slowlinks}
 export FF_CHASSIS_CMDS=${FF_CHASSIS_CMDS:-showAllConfig}
 
 # single CLI command to issue to check overall health during opachassisanalysis
-# hwCheck is prefered, but is not supported on older chassis FW
+# hwCheck is preferred, but is not supported on older chassis FW
 export FF_CHASSIS_HEALTH=${FF_CHASSIS_HEALTH:-hwCheck}
 
 # list of CLI commands to issue during opaesmanalysis
