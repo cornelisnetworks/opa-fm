@@ -3,7 +3,8 @@ Maintainer: Cornelis Networks Open Source <opensource@cornelisnetworks.com>
 Section: admin
 Priority: optional
 Standards-Version: 3.9.8
-Build-Depends: debhelper (>= 10)
+Build-Depends: debhelper (>= 10), libexpat1-dev, libibumad-dev,
+ libibverbs-dev, libssl-dev, zlib1g-dev
 
 Package: opa-fm
 Architecture: linux-any

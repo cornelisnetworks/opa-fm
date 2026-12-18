@@ -23,3 +23,9 @@ OPA Fabric Manager
   export BUILD_CONFIG=debug
 
   prior to either of the aforementioned build procedures.
+
+* Building Debian / Ubuntu Packages:
+
+  1. cp -r Esm/debian debian
+  2. dpkg-buildpackage -us -uc -b
+  3. rm -rf debian
